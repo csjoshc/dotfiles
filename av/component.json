@@ -86,5 +86,11 @@
  ],
  "deps": [
   "lib"
- ]
+ ],
+ "links": {
+  "shared": [
+   ["av/av.py", "~/.local/bin/av"],
+   ["av/av_attach.py", "~/.local/bin/av-attach"]
+  ]
+ }
 }

@@ -77,7 +77,7 @@ class Box:
         if template is not None:
             shutil.copytree(template, root, symlinks=True, dirs_exist_ok=True)
             return
-        (self.repo / "skills").mkdir(parents=True, exist_ok=True)
+        (self.repo / "skills").mkdir(parents=True)
         shutil.copy2(REPO / "skills/skills.sh", self.repo / "skills/skills.sh")
         self.bin.mkdir()
         self.pristine.mkdir()
@@ -130,16 +130,6 @@ class Box:
         lines = self.calls.read_text().splitlines()
         self.calls.unlink()
         return lines
-
-    def clear_skills(self) -> None:
-        """Empties the skills source except skills.sh itself, which now lives there."""
-        for entry in (self.repo / "skills").iterdir():
-            if entry.name == "skills.sh":
-                continue
-            if entry.is_dir() and not entry.is_symlink():
-                shutil.rmtree(entry)
-            else:
-                entry.unlink()
 
     def tree(self) -> list[str]:
         return sorted(str(p.relative_to(self.root)) for p in self.root.rglob("*"))
@@ -391,8 +381,9 @@ def test_apply_drops_a_retired_skill_from_a_pack_profile_with_the_real_binary(bo
     assert SKILLSHARE is not None
     (box.bin / "skillshare").unlink()
     (box.bin / "skillshare").symlink_to(SKILLSHARE)
-    box.clear_skills()
+    shutil.rmtree(box.repo / "skills")
     (box.repo / "skills/kept").mkdir(parents=True)
+    shutil.copy2(REPO / "skills/skills.sh", box.repo / "skills/skills.sh")  # the script lives in the tree it rebuilds
     (box.repo / "skills/kept/SKILL.md").write_text("---\nname: kept\ndescription: fixture\n---\n")
     config = box.root / "skillshare.yaml"
     config.write_text(f"sources:\n  skills: {box.repo / 'skills'}\nmode: merge\n"
@@ -437,8 +428,10 @@ def test_apply_restores_a_bumped_pin_with_the_real_binary(box: Box) -> None:
     assert SKILLSHARE is not None
     (box.bin / "skillshare").unlink()
     (box.bin / "skillshare").symlink_to(SKILLSHARE)
-    box.clear_skills()
-    (box.repo / "skills").mkdir(exist_ok=True)
+    shutil.rmtree(box.repo / "skills")
+    (box.repo / "skills").mkdir()
+    shutil.copy2(REPO / "skills/skills.sh", box.repo / "skills/skills.sh")  # the script lives in the tree it rebuilds
+    shutil.copy2(REPO / "skills/skills.sh", box.repo / "skills/skills.sh")  # the script lives in the tree it rebuilds
     config = box.root / "skillshare.yaml"
     config.write_text(f"sources:\n  skills: {box.repo / 'skills'}\nmode: merge\n"
                       f"targets:\n  claude:\n    skills:\n      path: {box.root / 'home/.claude/skills'}\n")
@@ -553,6 +546,17 @@ def test_project_style_config_in_cwd_never_redirects_skillshare(box: Box) -> Non
 
 
 @pytest.mark.slow  # about 1.3 s
+def test_skills_root_resolves_through_a_symlink(box: Box) -> None:
+    # Executed through a link, the forced REPO is the checkout the link resolves to, not the
+    # link's folder: before the fix apply named a root under the link's parent.
+    link = box.bin / "skills-link"
+    link.symlink_to(box.repo / "skills/skills.sh")
+    result = subprocess.run([str(link), "apply", "--dry-run"], env=box.env(), cwd=box.repo,
+                              capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines()[0] == f"Skills: {box.repo}/skills", result.stdout
+
+
 def test_skills_root_follows_the_script_not_the_cwd(box: Box) -> None:
     dirs = start_dirs(box)
     names = ("plain", "home", "worktree")

@@ -295,7 +295,7 @@ class RealRepoTests(unittest.TestCase):
 
 
     def test_skills_component_checks_and_applies_through_skillshare(self):
-        """The real manifest's skills row: utils/lib/check.sh skills and skills/skills.sh apply, both through skillshare.
+        """The real manifest's skills row: dt runs skills/skills.sh status to check and skills/skills.sh apply to repair, both through skillshare.
 
         The pinned install is removed first, as a fresh clone lacks it, so the apply installs it before the sync.
         """
@@ -389,7 +389,7 @@ class RealRepoTests(unittest.TestCase):
 
     def test_dt_installs_its_own_name_and_fix_links_leaves_it_alone(self):
         link = self.home / ".local/bin/dt"
-        # dt is not a links_tables.sh row: naming it there made links -> dt, half of the utils cycle.
+        # dt is not a declared link row: naming it there made links -> dt, half of the utils cycle.
         self.assertFalse(os.path.lexists(link), "admin.sh fix-links still links dt; dt owns its installed name")
         self.restrict("omp")
         recorded = self.dt("up", "--record")

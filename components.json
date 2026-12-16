@@ -1,4 +1,53 @@
 {
+ "ids": [
+  "agent-links",
+  "av",
+  "av-client",
+  "av-runtime",
+  "brew",
+  "brew-shadow",
+  "cc-safety-net",
+  "freebuff-herdr",
+  "fresh",
+  "gh-guard",
+  "git",
+  "harness",
+  "herdr-runtime",
+  "iterm2",
+  "linux-base",
+  "linux-deadman",
+  "linux-harness",
+  "linux-host",
+  "linux-paseo",
+  "linux-rex",
+  "linux-tailscale",
+  "linux-watchdog",
+  "local-llm",
+  "macos-defaults",
+  "modern-web-guidance",
+  "obsidian",
+  "omp",
+  "opencode-plugin",
+  "packs",
+  "python-tooling",
+  "rex",
+  "secrets",
+  "skills",
+  "vaults",
+  "vscode",
+  "wezterm-build",
+  "wezterm-entry",
+  "wezterm-herdr",
+  "wezterm-lib",
+  "wezterm-shadow",
+  "wezterm-tmux",
+  "windows-host",
+  "windows-wezterm",
+  "wsl-base",
+  "wsl-harness",
+  "wsl-packages",
+  "zsh"
+ ],
  "unowned": [
   "*.md",
   "*.ps1",
@@ -16,164 +65,5 @@
   "uv.lock",
   "work_template/**"
  ],
- "components": [
-  {
-   "id": "rex",
-   "title": "Rex frontend (opt-in: dt setup --rex)",
-   "platforms": [
-    "mac"
-   ],
-   "installed": "rex-installed",
-   "owns": [
-    "rex/**"
-   ],
-   "check": "rex",
-   "apply": null,
-   "activate": {
-    "kind": "reload",
-    "safe": true,
-    "command": [
-     "rex/cli.sh",
-     "config",
-     "reload"
-    ],
-    "hint": "Rex does not watch its config: rex/cli.sh config reload"
-   },
-   "risk": "safe"
-  },
-  {
-   "id": "skills",
-   "title": "agent skill links (skillshare)",
-   "platforms": [
-    "mac",
-    "linux",
-    "wsl"
-   ],
-   "owns": [
-    "skills/**"
-   ],
-   "check": "skills",
-   "apply": [
-    "skills/skills.sh",
-    "apply"
-   ],
-   "activate": {
-    "kind": "none",
-    "safe": true
-   },
-   "risk": "safe"
-  },
-  {
-   "id": "wsl-base",
-   "title": "WSL shell, Git and terminal runtime",
-   "platforms": [
-    "wsl"
-   ],
-   "owns": [
-    "bin/**",
-    "bootstrap-wsl.sh",
-    "config/**",
-    "freebuff/**",
-    "fresh/**",
-    "git/**",
-    "herdr/**",
-    "lib/platform/agents.sh",
-    "lib/platform/config.sh",
-    "lib/platform/packages.sh",
-    "lib/platform/packs.sh",
-    "lib/platform/shell.sh",
-    "lib/python_runtime.py",
-    "lib/terminal_target.py",
-    "lib/tmux/base.conf",
-    "lib/tmux/theme-dark.conf",
-    "lib/tmux/theme-light.conf",
-    "lib/tools/tidy.py",
-    "linux/check.sh",
-    "linux/wsl/**",
-    "theme/palette.json",
-    "utils/lib/links.sh",
-    "utils/lib/links_tables.sh",
-    "utils/tools/dt.py",
-    "utils/tools/dt_admin.py",
-    "utils/tools/dt_core.py",
-    "utils/tools/dt_process.py",
-    "utils/tools/dt_setup.py",
-    "wezterm/herdr/**",
-    "wezterm/tmux/**",
-    "wsl/*.py",
-    "wsl/*.sh",
-    "wsl/claude-status/**",
-    "wsl/omp/**",
-    "wsl/opencode/**",
-    "zsh/starship.toml"
-   ],
-   "check": [
-    "wsl/check.sh",
-    "wsl-base"
-   ],
-   "apply": [
-    "bash",
-    "bootstrap-wsl.sh",
-    "--no-packages",
-    "--no-sync"
-   ],
-   "activate": {
-    "kind": "reload",
-    "safe": false,
-    "hint": "open a fresh WSL shell; for a default-socket tmux run tmux source-file ~/.tmux.conf, for WezTerm tmux run tmux -L wezterm source-file ~/dotfiles/wezterm/tmux/tmux.conf"
-   },
-   "risk": "ask"
-  },
-  {
-   "id": "windows-wezterm",
-   "title": "native Windows WezTerm",
-   "platforms": [
-    "windows"
-   ],
-   "owns": [
-    "harness/managed.json",
-    "herdr/**",
-    "lib/python_runtime.py",
-    "lib/terminal_target.py",
-    "lib/tmux/base.conf",
-    "lib/tmux/theme-dark.conf",
-    "lib/tmux/theme-light.conf",
-    "theme/palette.json",
-    "wezterm/herdr/**",
-    "wezterm/lib/**",
-    "wezterm/notify.ps1",
-    "wezterm/tmux/**",
-    "wezterm/wezterm.lua",
-    "wezterm/wsl_bridge.py",
-    "windows/install-wezterm.ps1",
-    "windows/lib/host.ps1",
-    "wsl/*.py"
-   ],
-   "check": [
-    "pwsh",
-    "-NoProfile",
-    "-NonInteractive",
-    "-ExecutionPolicy",
-    "Bypass",
-    "-File",
-    "windows/install-wezterm.ps1",
-    "-Check"
-   ],
-   "apply": [
-    "pwsh",
-    "-NoProfile",
-    "-NonInteractive",
-    "-ExecutionPolicy",
-    "Bypass",
-    "-File",
-    "windows/install-wezterm.ps1"
-   ],
-   "activate": {
-    "kind": "restart",
-    "safe": false,
-    "hint": "open a fresh WezTerm window; for a running WezTerm tmux server run tmux -L wezterm source-file ~/dotfiles/wezterm/tmux/tmux.conf in WSL"
-   },
-   "risk": "ask"
-  }
- ]
+ "components": []
 }

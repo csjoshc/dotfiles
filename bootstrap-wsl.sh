@@ -39,8 +39,8 @@ link_to "$REPO/utils/tools/dt.py" "$HOME/.local/bin/dt" backup
 # Rex is a la carte (BOM.md): its config link is the opt-in, and the Linux server reads it.
 if ((REX)); then
   . "$REPO/utils/lib/status.sh"
-  . "$REPO/rex/status.sh"  # link-ok: the caller names the files the setup libraries install
-  . "$REPO/rex/setup.sh"  # link-ok: the caller names the files the setup libraries install
+  . "$REPO/rex/status.sh"
+  . "$REPO/rex/setup.sh"
   rex_setup
 fi
 # Keep the inference endpoint profile available on every WSL machine; model files remain opt-in.

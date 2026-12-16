@@ -237,7 +237,7 @@ def test_the_base_phase_writes_the_managed_gitconfig_and_links_the_global_ignore
     # red-first: exempt characterization of the install's calls into lib/shell/git_setup.sh and links.sh.
     # The "no ~/.gitconfig.local" notice and the absence of hooks without the flag are bootstrap.sh's own
     # lines, asserted on the full run in fix_links_test.py.
-    box = phase("git/gitconfig", "git/ignore", libs=("lib/shell/common.sh", "lib/shell/git_setup.sh", "utils/lib/links.sh"))
+    box = phase("git/gitconfig", "git/ignore", "git/component.json", libs=("lib/shell/common.sh", "lib/shell/git_setup.sh", "lib/shell/links.sh"))
     h = box.home
     ignore = h / ".config/git/ignore"
     ignore.parent.mkdir(parents=True)
@@ -247,7 +247,7 @@ def test_the_base_phase_writes_the_managed_gitconfig_and_links_the_global_ignore
     stub.mkdir()
     (stub / "gh").write_text("#!/bin/sh\nexit 0\n")
     (stub / "gh").chmod(0o755)
-    result = box.run("git_global_setup; base_links_install", env={"PATH": f"{stub}{os.pathsep}{os.environ['PATH']}"})
+    result = box.run('git_global_setup; links_load shared mac; base_links_install "${LINKS_ROWS[@]}"', env={"PATH": f"{stub}{os.pathsep}{os.environ['PATH']}"})
     assert result.returncode == 0, result.stdout
     assert git_config(h, "--get-all", "include.path").splitlines()[:1] == [str(box.repo / "git/gitconfig")]
     assert ignore.samefile(box.repo / "git/ignore")

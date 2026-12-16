@@ -1,6 +1,21 @@
+#!/usr/bin/env bash
 # shellcheck shell=bash
-# Rex drift checks dispatched by the dt check dispatcher (rex, rex-installed).
-# Needs REPO and link_target_matches from the caller.
+# Rex drift checks dt runs for the rex component (rex/component.json); rex/setup.sh writes
+# the same settings. Executed, REPO is forced from this file's folder so an inherited
+# wrong REPO cannot redirect the audit; sourced, the caller's REPO stands.
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  # Resolve a linked execution to the physical script first (the ~/.local/bin shape), with
+  # plain readlink only: readlink -f is absent on macOS. Physical runs never reach the loop.
+  _src=${BASH_SOURCE[0]}
+  _n=0
+  while [[ -L $_src && $_n -lt 40 ]]; do
+    _dst=$(readlink "$_src") || break
+    [[ $_dst == /* ]] || _dst="$(dirname "$_src")/$_dst"
+    _src=$_dst
+    _n=$((_n + 1))
+  done
+  REPO="$(cd "$(dirname "$_src")/.." && pwd -P)"
+fi
 
 # Rex is a la carte (dt setup --rex, BOM.md): the config link is the opt-in. The app reads
 # these settings when it starts, except Remote Control, which a running app picks up.
@@ -48,3 +63,14 @@ rex_status() {
   if (( cli != 0 && cli != 127 )); then echo "DRIFT    rex config check fails: ${out##*$'\n'} (see rex/cli.sh config check)"; rc=1; fi
   return "$rc"
 }
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  # shellcheck disable=SC2034  # read by the shared shell library
+  STAMP=none DRY=0
+  . "$REPO/lib/shell/common.sh"  # link-ok: base package owns the shared shell library
+  case ${1:-} in
+    rex) rex_status ;;
+    rex-installed) rex_installed ;;
+    *) echo "usage: rex/status.sh <rex|rex-installed>" >&2; exit 2 ;;
+  esac
+fi

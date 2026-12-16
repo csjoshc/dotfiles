@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The one caller of skillshare: bootstrap.sh (phase 4), wsl/agents.sh and dt through utils/lib/check.sh skills.
+# The one caller of skillshare: bootstrap.sh (phase 4), wsl/agents.sh and dt (the skills
+# component's check and apply in skills/component.json).
 # Usage: skills/skills.sh status | apply [--dry-run]; sourced, it defines skills_status and skills_apply.
 #   status  silent and 0 when every target is in sync and every pin matches; 1 with one line per
 #           problem: a target `skillshare diff` reports unsynced, or an entry of
@@ -16,7 +17,7 @@
 # before anything is linked, before and after the rehydrate. skillshare's audit is not that gate: it
 # blocks only its CRITICAL class (tag payloads), classes bidi and zero-width HIGH, and the no-arg
 # rehydrate runs none. The rule is skill_audit.py's for owned skills.
-# The config is the ~/.config/skillshare/config.yaml link to config/skillshare.yaml (utils/lib/links.sh,
+# The config is the ~/.config/skillshare/config.yaml link to config/skillshare.yaml (lib/shell/links.sh,
 # wsl/shell.sh). -g follows every subcommand (before it, skillshare prints its help and exits 1)
 # so a project config in the caller's cwd never redirects a call. Drift is read from `diff --json`,
 # never from an exit code: `sync --dry-run` exits 0 either way.
@@ -25,8 +26,21 @@
 # with one in place; sync removes it.
 # A missing skills/.metadata.json means no pins.
 
-# Run directly, REPO is this checkout; sourced, the caller's (utils/lib/check.sh sets it).
-[[ ${BASH_SOURCE[0]} != "$0" ]] || REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Run directly, REPO is forced from this file's folder so an inherited wrong REPO cannot
+# redirect the audit; sourced, the caller's REPO stands.
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  # Resolve a linked execution to the physical script first (the ~/.local/bin shape), with
+  # plain readlink only: readlink -f is absent on macOS. Physical runs never reach the loop.
+  _src=${BASH_SOURCE[0]}
+  _n=0
+  while [[ -L $_src && $_n -lt 40 ]]; do
+    _dst=$(readlink "$_src") || break
+    [[ $_dst == /* ]] || _dst="$(dirname "$_src")/$_dst"
+    _src=$_dst
+    _n=$((_n + 1))
+  done
+  REPO="$(cd "$(dirname "$_src")/.." && pwd -P)"
+fi
 
 skills_tools() {
   command -v skillshare >/dev/null || { echo "skills: skillshare not installed (Brewfile / wsl/packages.tsv)"; return 1; }

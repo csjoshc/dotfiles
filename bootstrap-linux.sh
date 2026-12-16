@@ -48,8 +48,8 @@ native_paseo_startup || INCOMPLETE=1
 linux_configure_shared linux
 # Rex is a la carte (BOM.md): its config link is the opt-in, and the Linux server reads it.
 if ((REX)); then
-  . "$REPO/rex/status.sh"  # link-ok: the caller names the files the setup libraries install
-  . "$REPO/rex/setup.sh"  # link-ok: the caller names the files the setup libraries install
+  . "$REPO/rex/status.sh"
+  . "$REPO/rex/setup.sh"
   rex_setup
 fi
 native_freebuff_build || INCOMPLETE=1

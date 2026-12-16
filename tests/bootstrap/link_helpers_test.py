@@ -4,6 +4,7 @@ The oracle holds those one-liners verbatim. Each corpus case builds a layout und
 /bin/bash (3.2 on macOS, 5 on Linux) runs every call; a verdict is each call's exit status and stdout.
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -234,7 +235,7 @@ def test_link_to_under_a_dangling_parent_fails_and_creates_nothing(tmp_path: Pat
 
 
 class LinkedHome:
-    """Every BASE_LINKS link made absolute, as check_test.py's World does, and a python3 that logs and fails."""
+    """Every declared shared+mac link made absolute, as check_test.py's World does, and a python3 that logs and fails."""
 
     def __init__(self, root: Path) -> None:
         self.home, self.log = root / "home", root / "python3.log"
@@ -245,8 +246,8 @@ class LinkedHome:
         self.home.mkdir()
         self.env = {"HOME": str(self.home), "PATH": f"{root}/bin:{SYSTEM_PATH}"}
         pairs = subprocess.run(
-            ["/bin/bash", "-c", '. utils/lib/links.sh; for ((i=0; i<${#BASE_LINKS[@]}; i+=2)); do\n'
-                                '  abs_src "${BASE_LINKS[i]}"; printf "%s\\0%s\\0" "$REPLY" "${BASE_LINKS[i+1]}"; done'],
+            ["/bin/bash", "-c", '. lib/shell/links.sh; links_load shared mac; for ((i=0; i<${#LINKS_ROWS[@]}; i+=2)); do\n'
+                                '  abs_src "${LINKS_ROWS[i]}"; printf "%s\\0%s\\0" "$REPLY" "${LINKS_ROWS[i+1]}"; done'],
             cwd=REPO, env={**self.env, "REPO": str(REPO)}, capture_output=True, text=True, check=True).stdout
         fields = pairs.split("\0")[:-1]
         for src, dst in zip(fields[::2], fields[1::2], strict=True):
@@ -263,6 +264,165 @@ def test_base_links_starts_no_python_on_a_linked_home(tmp_path: Path) -> None:
     home = LinkedHome(tmp_path)
     result = home.base_links()
     assert (result.returncode, result.stdout + result.stderr, home.log.read_text()) == (0, "", "")
+
+
+def load_rows(repo: Path, *partitions: str) -> subprocess.CompletedProcess[str]:
+    """links_load against a synthetic REPO holding only the manifests the case wrote."""
+    # set -e, as every real caller runs: a failed load ends the run, never a vacuous empty load.
+    script = f'set -e; . "{REPO}/lib/shell/links.sh"; links_load {" ".join(partitions)}; printf "%s\\n" "${{LINKS_ROWS[@]}}"'
+    return subprocess.run(["/bin/bash", "-c", script], capture_output=True, text=True, timeout=120,
+                          env={"REPO": str(repo), "HOME": str(repo / "home"), "PATH": "/usr/bin:/bin"})
+
+
+def manifest_repo(tmp_path: Path, *texts: str) -> Path:
+    repo = tmp_path / "repo"
+    (repo / "home").mkdir(parents=True)
+    for i, text in enumerate(texts):
+        pkg = repo / f"pkg{i}"
+        pkg.mkdir()
+        (pkg / "component.json").write_text(text)
+    return repo
+
+
+def links_manifest(body: str) -> str:
+    return '{\n "components": [],\n "links": {\n' + body + '\n }\n}\n'
+
+
+@pytest.mark.parametrize("body", [
+    # A row split over two lines: neither line is a complete row.
+    '  "shared": [\n   ["pkg/a.sh",\n    "~/.local/bin/a"]\n  ]',
+    # An escaped quote inside a path.
+    '  "shared": [\n   ["pkg/a\\"b.sh", "~/.local/bin/a"]\n  ]',
+    # A JSON unicode escape, which the line reader would otherwise load literally.
+    '  "shared": [\n   ["pkg/\\u0061.sh", "~/.local/bin/a"]\n  ]',
+    # Two rows on one line.
+    '  "shared": [\n   ["pkg/a.sh", "~/.local/bin/a"], ["pkg/b.sh", "~/.local/bin/b"]\n  ]',
+    # A space after the opening bracket.
+    '  "shared": [\n   [ "pkg/a.sh", "~/.local/bin/a"]\n  ]',
+    # A space before the partition colon.
+    '  "shared" : [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ]',
+    # The opening bracket on the line after the partition key.
+    '  "shared":\n  [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ]',
+    # An unknown partition key under links.
+    '  "bogus": [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ]',
+    # A partition that never closes.
+    '  "shared": [\n   ["pkg/a.sh", "~/.local/bin/a"]',
+    # A partition key spelled with a JSON unicode escape.
+    '  "shar\\u0065d": [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ]',
+    # The same partition declared twice: JSON keeps the last, the loader must not union them.
+    '  "shared": [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ],\n  "shared": [\n   ["pkg/b.sh", "~/.local/bin/b"]\n  ]',
+    # A literal tab inside a quoted source (the row separator in the loader's storage).
+    '  "shared": [\n   ["pkg/a\tb.sh", "~/.local/bin/a"]\n  ]',
+    # A literal tab inside a quoted target.
+    '  "shared": [\n   ["pkg/a.sh", "~/.local/bin/a\tb"]\n  ]',
+])
+@pytest.mark.slow
+def test_links_load_fails_loudly_on_a_malformed_row(tmp_path: Path, body: str) -> None:
+    # The registry test enforces these shapes for committed manifests; the runtime loader must
+    # refuse them itself, or base_links_status would pass vacuously over rows never loaded.
+    repo = manifest_repo(tmp_path, links_manifest(body))
+    result = load_rows(repo, "shared")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert str(repo / "pkg0" / "component.json") in result.stderr, result.stderr
+
+
+@pytest.mark.slow
+def test_links_load_fails_on_an_escaped_links_key(tmp_path: Path) -> None:
+    # json.loads sees this links key and its row; the literal-spelling reader must refuse it
+    # loudly instead of loading zero rows (the F-001 silent-skip class, one level up).
+    text = '{\n "components": [],\n "lin\\u006bs": {\n  "shared": [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ]\n }\n}\n'
+    repo = manifest_repo(tmp_path, text)
+    result = load_rows(repo, "shared")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert str(repo / "pkg0" / "component.json") in result.stderr, result.stderr
+
+
+@pytest.mark.slow
+def test_links_load_fails_on_an_escaped_links_key_with_colon_on_the_next_line(tmp_path: Path) -> None:
+    # The colon-agnostic literal guard fails this shape loudly; the escaped spelling must too,
+    # or python sees links+row while the loader loads zero rows at rc 0.
+    text = ('{\n "components": [],\n "lin\\u006bs"\n : {\n  "shared": [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ]\n }\n}\n')
+    repo = manifest_repo(tmp_path, text)
+    result = load_rows(repo, "shared")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert str(repo / "pkg0" / "component.json") in result.stderr, result.stderr
+
+
+@pytest.mark.slow
+def test_links_load_tolerates_an_escaped_quote_colon_inside_a_check_value(tmp_path: Path) -> None:
+    # Outside links the guard keys on the first quoted token only (key position): a check
+    # string whose value carries an escaped quote before a colon is valid JSON the loader
+    # ignores, and the load must succeed with the declared rows.
+    text = ('{\n "components": [\n  {\n   "id": "x",\n   "check": "echo \\"a\\": b"\n  }\n ],\n'
+            ' "links": {\n  "shared": [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ]\n }\n}\n')
+    repo = manifest_repo(tmp_path, text)
+    result = load_rows(repo, "shared")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines() == ["pkg/a.sh", f"{repo}/home/.local/bin/a"], result.stdout
+
+
+@pytest.mark.slow
+def test_links_load_fails_on_an_escaped_non_links_key(tmp_path: Path) -> None:
+    # Manifests are machine-written in one fixed format: an escaped key at key position is a
+    # spelling this reader cannot see (python would read a different key), so it fails loud
+    # even though the key is not links. Escapes inside values load fine (previous test).
+    text = ('{\n "tit\\u006ce": "x",\n "components": [],\n'
+            ' "links": {\n  "shared": [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ]\n }\n}\n')
+    repo = manifest_repo(tmp_path, text)
+    result = load_rows(repo, "shared")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert str(repo / "pkg0" / "component.json") in result.stderr, result.stderr
+
+
+@pytest.mark.slow
+def test_links_load_fails_on_a_duplicate_links_key(tmp_path: Path) -> None:
+    text = ('{\n "components": [],\n "links": {\n  "shared": [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ]\n },\n'
+            ' "links": {\n  "shared": [\n   ["pkg/b.sh", "~/.local/bin/b"]\n  ]\n }\n}\n')
+    repo = manifest_repo(tmp_path, text)
+    result = load_rows(repo, "shared")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert str(repo / "pkg0" / "component.json") in result.stderr, result.stderr
+
+
+@pytest.mark.slow
+def test_links_load_rows_match_the_python_json_rows(tmp_path: Path) -> None:
+    # The real loader against the same bytes parsed by json: any loader/python drift fails here.
+    text = links_manifest(
+        '  "shared": [\n   ["~/AGENTS.md", "~/.AGENTS.md"],\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ],\n'
+        '  "mac": [\n   ["pkg/b.sh", "~/.local/bin/b"]\n  ]')
+    repo = manifest_repo(tmp_path, text)
+    result = load_rows(repo, "shared", "mac")
+    assert result.returncode == 0, result.stdout + result.stderr
+    home = repo / "home"
+
+    def expand(value: str) -> str:
+        return f"{home}/{value[2:]}" if value.startswith("~/") else value
+
+    want = sorted(
+        (expand(src), expand(dst))
+        for part in ("shared", "mac")
+        for src, dst in json.loads(text)["links"].get(part, []))
+    lines = result.stdout.splitlines()
+    got = sorted(zip(lines[::2], lines[1::2], strict=True))
+    assert got == want, result.stdout
+
+
+@pytest.mark.slow
+def test_links_load_fails_on_an_unknown_partition(tmp_path: Path) -> None:
+    repo = manifest_repo(tmp_path, links_manifest('  "shared": [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ]'))
+    result = load_rows(repo, "bogus")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "bogus" in result.stderr, result.stderr
+
+
+@pytest.mark.slow
+def test_links_load_reads_a_valid_manifest_and_dedupes_exact_rows(tmp_path: Path) -> None:
+    row = '  "shared": [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ]'
+    repo = manifest_repo(tmp_path, links_manifest(row), links_manifest(row))
+    result = load_rows(repo, "shared")
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = result.stdout.splitlines()
+    assert lines == ["pkg/a.sh", f"{repo}/home/.local/bin/a"], result.stdout
 
 
 @pytest.mark.slow

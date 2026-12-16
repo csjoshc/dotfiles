@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,15 @@ class RunTests(unittest.TestCase):
             capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("Ran 1 test", result.stderr)
+
+    def test_run_sets_repo_env_to_the_childs_checkout(self):
+        # dt_process is the one env a probe inherits: REPO must name the checkout dt is auditing
+        # (the run cwd), not whatever the caller's shell exported.
+        with tempfile.TemporaryDirectory() as root, unittest.mock.patch.dict(os.environ, {"REPO": "/nonexistent"}):
+            result = load_dt().run([sys.executable, "-c", "import os; print(os.environ['REPO'])"],
+                                   root, None)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["output"].strip(), root)
 
     def run_with_detached_child(self, *, timeout=None):
         with tempfile.TemporaryDirectory() as root:

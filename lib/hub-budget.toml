@@ -8,5 +8,7 @@
 # from impact.dir_reader_counts, both over newest records for the pushed tree. One entry per line.
 
 hub = [
+{ path = "lib/shell/links.sh", kind = "classified", plan = "keep manifest parsing separate from link installation if more callers need only the rows", reason = "bootstrap and drift checks share the same link installer across platforms" },
 { path = "lib/testsupport/shared_tree.py", kind = "classified", plan = "narrow as the S6 co-location waves move suites into their owning packages importing support directly; until then classified", reason = "shared test support read across suites since the S1 extraction; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
+{ path = "lib/tools/coupling.py", kind = "classified", plan = "group coupling tests in their own batch if unrelated tooling tests keep inheriting the import", reason = "the package graph tests and repository contract tests both exercise the generated coupling module" },
 ]

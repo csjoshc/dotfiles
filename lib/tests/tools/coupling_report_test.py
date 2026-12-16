@@ -3,7 +3,7 @@
 The reader cases are short texts over a made-up tree; the report runs on a throwaway git repo."""
 # ruff: noqa: F401, F811 - fixtures are imported for pytest to discover, and a test may shadow one
 
-from coupling_support import (
+from tooling.coupling_support import (
     BACK,
     LOOP,
     SHADOWED,

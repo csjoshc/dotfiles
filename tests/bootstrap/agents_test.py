@@ -14,7 +14,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 # Each harness reads its own name for the one memory file; all of them go through ~/AGENTS.md.
-BASE = ("lib/shell/common.sh", "utils/lib/links.sh")  # link-ok: base package owns the shared shell library
+BASE = ("lib/shell/common.sh", "lib/shell/links.sh")  # link-ok: base package owns the shared shell library
 POINTERS = (".codex/AGENTS.md", ".config/opencode/AGENTS.md", ".AGENTS.md")
 
 
@@ -26,7 +26,7 @@ def named(word: str, out: str) -> list[str]:
 @pytest.fixture
 def base(phase):
     """The base layer's links, run alone on a HOME holding only the agents file they point at."""
-    box = phase("config/global-agent-rules.md", libs=BASE)
+    box = phase("config/global-agent-rules.md", "config/component.json", libs=BASE)
     return box, box.repo / "config/global-agent-rules.md"
 
 
@@ -37,7 +37,7 @@ def test_the_repo_owns_a_non_empty_global_agents_file():
 def test_a_dry_run_creates_no_agent_files_and_names_the_links(base):
     box, master = base
     h = box.home
-    out = box.run("base_links_install", dry=True).stdout
+    out = box.run('links_load shared mac; base_links_install "${LINKS_ROWS[@]}"', dry=True).stdout
     assert not os.path.lexists(h / "AGENTS.md")
     assert not os.path.lexists(h / ".skills")
     assert f"link     {h}/AGENTS.md -> {os.path.relpath(master, os.path.realpath(h))}" in out, out
@@ -48,7 +48,7 @@ def test_a_dry_run_creates_no_agent_files_and_names_the_links(base):
 def test_a_fresh_home_links_agents_md_to_the_repo_and_every_harness_through_it(base):
     box, master = base
     h = box.home
-    assert box.run("base_links_install").returncode == 0
+    assert box.run('links_load shared mac; base_links_install "${LINKS_ROWS[@]}"').returncode == 0
     assert box.points_at("AGENTS.md") == str(master)
     assert {p: box.points_at(p) for p in POINTERS} == dict.fromkeys(POINTERS, str(h / "AGENTS.md"))
     assert {p: (h / p).read_text() for p in POINTERS} == dict.fromkeys(POINTERS, master.read_text())
@@ -62,7 +62,7 @@ def test_a_real_agents_md_is_backed_up_and_an_own_claude_md_is_left_alone(base):
     (h / ".claude").mkdir()
     (h / "AGENTS.md").write_text("my old notes\n")
     (h / ".claude/CLAUDE.md").write_text("my own claude file\n")
-    assert box.run("base_links_install").returncode == 0
+    assert box.run('links_load shared mac; base_links_install "${LINKS_ROWS[@]}"').returncode == 0
     assert [p.read_text() for p in h.glob("AGENTS.md.pre-bootstrap.*")] == ["my old notes\n"]
     assert box.points_at("AGENTS.md") == str(master)
     assert (h / ".claude/CLAUDE.md").read_text() == "my own claude file\n"
@@ -72,7 +72,7 @@ def test_an_edit_through_agents_md_lands_in_the_repo_and_every_pointer(base):
     # What the memory skill does: it writes ~/AGENTS.md, which is the repo file.
     box, master = base
     h = box.home
-    assert box.run("base_links_install").returncode == 0
+    assert box.run('links_load shared mac; base_links_install "${LINKS_ROWS[@]}"').returncode == 0
     with (h / "AGENTS.md").open("a") as f:
         f.write("<!-- harness probe -->\n")
     assert {p: "<!-- harness probe -->" in (h / p).read_text() for p in POINTERS} == dict.fromkeys(POINTERS, True)

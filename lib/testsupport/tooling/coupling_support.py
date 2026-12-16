@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-HERE = Path(__file__).resolve().parents[2] / "lib/tools"  # link-ok: base package owns the repository tooling
+HERE = Path(__file__).resolve().parents[3] / "lib/tools"  # link-ok: base package owns the repository tooling
 
 sys.path.insert(0, str(HERE))
 

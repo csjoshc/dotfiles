@@ -1,6 +1,21 @@
+#!/usr/bin/env bash
 # shellcheck shell=bash
-# Local-LLM drift checks dispatched by the dt check dispatcher (local-llm, local-llm-installed).
-# Needs REPO and link_target_matches from the caller.
+# Local-LLM drift checks dt runs for the local-llm component (llm/component.json).
+# Executed, REPO is forced from this file's folder so an inherited wrong REPO cannot
+# redirect the audit; sourced, the caller's REPO stands. Needs link_target_matches then.
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  # Resolve a linked execution to the physical script first (the ~/.local/bin shape), with
+  # plain readlink only: readlink -f is absent on macOS. Physical runs never reach the loop.
+  _src=${BASH_SOURCE[0]}
+  _n=0
+  while [[ -L $_src && $_n -lt 40 ]]; do
+    _dst=$(readlink "$_src") || break
+    [[ $_dst == /* ]] || _dst="$(dirname "$_src")/$_dst"
+    _src=$_dst
+    _n=$((_n + 1))
+  done
+  REPO="$(cd "$(dirname "$_src")/.." && pwd -P)"
+fi
 
 # The qwen-38 CLI and client profiles are normal bootstrap content; only local model files are opt-in.
 LOCAL_LLM_LINK=$HOME/.local/bin/qwen-38
@@ -25,3 +40,14 @@ local_llm_status() {
   [[ -z $out ]] || printf '%s\n' "$out"
   return "$rc"
 }
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  # shellcheck disable=SC2034  # read by the shared shell library
+  STAMP=none DRY=0
+  . "$REPO/lib/shell/common.sh"  # link-ok: base package owns the shared shell library
+  case ${1:-} in
+    local-llm) local_llm_status ;;
+    local-llm-installed) local_llm_installed ;;
+    *) echo "usage: llm/status.sh <local-llm|local-llm-installed>" >&2; exit 2 ;;
+  esac
+fi

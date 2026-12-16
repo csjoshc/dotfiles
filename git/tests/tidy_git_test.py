@@ -166,7 +166,7 @@ def bin_dir(tmp_path_factory) -> Path:
     # merged PRs recorded in $TIDY_PRS/merged/<sha>; a commit with none is GitHub's 422.
     (d / "gh").write_text('#!/bin/sh\ncase $2 in */commits/*/pulls) sha=${2#*/commits/}; sha=${sha%/pulls} ;; esac\n'
                           'cat "$TIDY_PRS/merged/$sha" 2>/dev/null || exit 1\n')
-    (d / "git-tidy").symlink_to(REPO / "git/tidy.sh")  # as utils/lib/links.sh installs it
+    (d / "git-tidy").symlink_to(REPO / "git/tidy.sh")  # as the declared link rows install it
     (d / "noauth").mkdir()
     (d / "noauth/gh").write_text('#!/bin/sh\necho "gh auth login" >&2\nexit 4\n')
     for stub in (d / "gh", d / "noauth/gh"):

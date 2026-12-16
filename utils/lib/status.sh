@@ -1,36 +1,10 @@
 # shellcheck shell=bash
 # Shared predicates (MACOS_DEFAULTS, login_home) plus the read-only drift
 # checks dispatched by utils/lib/check.sh for dt. Each *_status prints only problem lines and returns 1 on drift.
-# Needs REPO, BASE_LINKS, MAC_LINKS and abs_src (utils/lib/links.sh) and link_target_matches.
-
-# Reports each base link that is not a live link to its source: one problem line per link, nothing
-# when all is well. Returns 1 if any problem was found.
-base_links_status() {
-  local i j src dst bad=0 links=("${BASE_LINKS[@]}")
-  # MAC_LINKS are installed on the Mac only; elsewhere drop just those rows from the caller's
-  # list, so a native caller's extra links (gh, zshrc) are still checked.
-  if [[ $(uname -s) != Darwin ]]; then
-    local kept=()
-    for (( i = 0; i < ${#links[@]}; i += 2 )); do
-      for (( j = 0; j < ${#MAC_LINKS[@]}; j += 2 )); do
-        if [[ ${links[i]} == "${MAC_LINKS[j]}" && ${links[i + 1]} == "${MAC_LINKS[j + 1]}" ]]; then continue 2; fi
-      done
-      kept+=("${links[i]}" "${links[i + 1]}")
-    done
-    links=("${kept[@]}")
-  fi
-  for (( i = 0; i < ${#links[@]}; i += 2 )); do
-    abs_src "${links[i]}"
-    src=$REPLY dst=${links[i + 1]}
-    if [[ -L $dst ]] && link_target_matches "$dst" "$src" && [[ -e $dst ]]; then continue; fi
-    bad=$((bad + 1))
-    if [[ -L $dst ]] && link_target_matches "$dst" "$src"; then echo "BROKEN   $dst -> $src (source missing)"
-    elif [[ -L $dst ]]; then echo "WRONG    $dst -> $(readlink "$dst") (want $src)"
-    elif [[ -e $dst ]]; then echo "REPLACED $dst is a real file, not a link to $src"
-    else echo "MISSING  $dst (want a link to $src)"; fi
-  done
-  (( bad == 0 ))
-}
+# Needs REPO and link_target_matches. The base-links status moved to lib/shell/links.sh
+# with the link mechanism; check.sh passes it only the caller's platform rows. The gh-guard,
+# local-LLM and rex probes moved to their owners (git/status.sh, llm/status.sh, rex/status.sh),
+# run by dt from their own component manifests; this file keeps what no owner package claims.
 
 # Reports things that make WezTerm read a different config than the linked one.
 wezterm_shadow_status() {
@@ -47,7 +21,6 @@ wezterm_shadow_status() {
   (( bad == 0 ))
 }
 
-
 # The tab bar inset and pill layout were checked on this nightly build; another build can shift
 # them. Prints one line and returns 1 when the installed WezTerm differs; silent when it matches
 # or is not installed. WEZTERM_APP overrides the binary (tests).
@@ -61,7 +34,6 @@ wezterm_build_status() {
   echo "BUILD    WezTerm is ${ver:-unknown}, the config was checked on $WEZTERM_KNOWN_GOOD; check the tab bar, then update WEZTERM_KNOWN_GOOD"
   return 1
 }
-
 
 # OMP is not a cask, so brew bundle cannot install it. Any version counts: `omp update` moves it,
 # as /update does for the other agents, and the live tests are what catch a breaking release.

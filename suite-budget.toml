@@ -44,7 +44,7 @@ min_covered_fraction = 0.9
 # rebaselined from the retired all-files folder measures (av 1.47, harness 1.61) to shipped-only
 # internal measures when this section landed: a definition change, the file graph unchanged.
 [nccd_packages]
-prod = 1.20
+prod = 1.00
 av = 1.51
 harness = 1.49
 packages = 1.09
