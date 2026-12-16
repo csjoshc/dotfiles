@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # Rex drift checks dt runs for the rex component (rex/component.json); rex/setup.sh writes
-# the same settings. REPO arrives from the caller when sourced; standalone, derive it
-# from this file's folder. Needs link_target_matches when sourced.
-REPO=${REPO:-"$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"}
+# the same settings. Executed, REPO is forced from this file's folder so an inherited
+# wrong REPO cannot redirect the audit; sourced, the caller's REPO stands.
+[[ ${BASH_SOURCE[0]} != "$0" ]] || REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # Rex is a la carte (dt setup --rex, BOM.md): the config link is the opt-in. The app reads
 # these settings when it starts, except Remote Control, which a running app picks up.
