@@ -333,6 +333,20 @@ describe("the owner's presses", () => {
     ]);
   });
 
+  it("a success with no sentence clears the task's earlier confirmations, and no other's", () => {
+    const loaded = after(store.snapshot(board("r1/a", "r1/b")));
+    const reviewed = [
+      store.settled("r1/a", "review", "Review was requested.", true),
+      store.settled("r1/b", "review", "Review was requested.", true),
+    ].reduce(reducer, loaded);
+    expect(reviewed.refusals).toHaveLength(2);
+
+    // Open succeeds with no sentence by design: the Review sentence beside the buttons would
+    // otherwise stay as the latest confirmation after this press settled.
+    const opened = reducer(reviewed, store.settled("r1/a", "open", "", true));
+    expect(opened.refusals).toEqual([{ uid: "r1/b", verb: "review", said: "Review was requested.", done: true }]);
+  });
+
   it("keeps a refusal the pressed view tells itself marked inline, and a press again still answers it", () => {
     const loaded = after(store.snapshot(board("r1/a")));
     const refused = [store.pending("r1/a", "release"), store.settled("r1/a", "release", "Held", false, true)].reduce(reducer, loaded);

@@ -172,12 +172,14 @@ const dialogOf = (action) => ({ name: action.name, uid: action.uid ?? null, seed
 
 // The settled case of the reducer below: a refusal keeps the server's words, and `inline` when the view
 // that was pressed tells it, so the toasts leave it out. A success with a sentence is kept marked done,
-// so the pressed view confirms inline beside its button; the toasts leave a done one out too.
+// so the pressed view confirms inline beside its button; the toasts leave a done one out too. A success
+// with no sentence (Open, Copy) by design clears the task's confirmed entries across verbs, or an
+// earlier press's sentence would stay as the latest confirmation.
 function settledOf(state, { uid, verb, said, done, inline }) {
   const { [uid]: out = [], ...pending } = state.pending;
   const still = out.filter((each) => each !== verb);
   if (still.length) pending[uid] = still;
-  if (done && !said) return { ...state, pending, refusals: state.refusals };
+  if (done && !said) return { ...state, pending, refusals: pruneList(state.refusals, (each) => each.done && each.uid === uid) };
   const refusal = { uid, verb, said, ...(done ? { done: true } : {}), ...(inline ? { inline } : {}) };
   const kept = done ? state.refusals.filter((each) => !(each.done && each.uid === uid && each.verb === verb)) : state.refusals;
   return { ...state, pending, refusals: [...kept, refusal] };
