@@ -431,7 +431,6 @@ def test_apply_restores_a_bumped_pin_with_the_real_binary(box: Box) -> None:
     shutil.rmtree(box.repo / "skills")
     (box.repo / "skills").mkdir()
     shutil.copy2(REPO / "skills/skills.sh", box.repo / "skills/skills.sh")  # the script lives in the tree it rebuilds
-    shutil.copy2(REPO / "skills/skills.sh", box.repo / "skills/skills.sh")  # the script lives in the tree it rebuilds
     config = box.root / "skillshare.yaml"
     config.write_text(f"sources:\n  skills: {box.repo / 'skills'}\nmode: merge\n"
                       f"targets:\n  claude:\n    skills:\n      path: {box.root / 'home/.claude/skills'}\n")
