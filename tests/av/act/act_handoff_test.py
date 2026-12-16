@@ -187,3 +187,26 @@ def test_open_refuses_without_a_link_when_the_hand_off_cannot_be_recorded(
     assert not answer.done and "still held" in answer.said
     assert "av-attach://" not in answer.said and "codex resume" not in answer.said
     assert supervisor.holds(session) and "av_terminal" not in meta(tracker, bead)
+
+
+def test_open_refuses_without_a_link_when_its_agent_cannot_be_released(
+        tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    """Release refused, agent still held: the hand-off just recorded is forgotten again and Open
+    answers no link, since launching it would open a second writer on a session this server holds.
+    Copy attach answers the by-hand command in this branch; Open must not."""
+    from attach_support import IDENTITY
+    from avlib import attach
+
+    monkeypatch.setattr(attach, "identity", lambda: IDENTITY)
+    bead = tracker.bd.create("one task")
+    assert step(tracker.project, "start", bead).done
+    session = meta(tracker, bead)["av_session"]
+    monkeypatch.setattr(supervisor, "release", lambda held: supervisor.Refusal("the agent did not end"))
+
+    answer = step(tracker.project, "open", bead)
+
+    assert not answer.done and "was not released" in answer.said and "did not end" in answer.said
+    assert "av-attach://" not in answer.said and "codex resume" not in answer.said
+    # Written, then forgotten: no marker or hand-off time survives the refused release.
+    assert "av_terminal" not in meta(tracker, bead) and "av_handoff_at" not in meta(tracker, bead)
+    assert supervisor.holds(session)
