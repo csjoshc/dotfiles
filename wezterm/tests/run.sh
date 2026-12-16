@@ -15,6 +15,7 @@
 #   tmux_wsl_test.py  the overlay over lib/tmux/base.conf: Meta keys reach programs,
 #                     no root Alt macros (also run in WSL by wsl/tests/run.sh and run.ps1)
 #   codex_notify_test.sh  codex-notify.sh against a fake wezterm-notify and chained client
+#   codex_hook_test.py  codex_hook.py pane ownership against a mocked process table (headless, via uv pytest)
 #   omp/e2e_test.py  production WezTerm config, zsh launcher and the live OMP profile contract
 #   opencode/test.mjs  the opencode plugin against a fake opencode (needs node)
 #   omp/notify_test.mjs  the OMP notify extension's verb mapping (needs node)
@@ -90,6 +91,10 @@ done
 if ((${#herdr[@]})); then
   echo "== Herdr frontend and generated config (headless)"
   uv run --frozen --project "$here/../.." pytest -q -p no:xdist "${herdr[@]}" || status=1
+fi
+if want tests/codex_hook_test.py; then
+  echo "== Codex hook (headless)"
+  uv run --frozen --project "$here/../.." pytest -q -p no:xdist "$here/codex_hook_test.py" || status=1
 fi
 
 lua logic logic_test.lua "LOGIC TEST|FAIL"

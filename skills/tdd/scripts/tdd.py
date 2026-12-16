@@ -40,7 +40,8 @@ from pathlib import Path
 # directly in the folder was invisible (10 parked cases, 2026-12-03). `skills/*.py` has the shape.
 TEST_PATTERNS = ("tests/*.py", "tests/**/*.py", "harness/tests/*.py", "lib/tests/*.py", "lib/tests/**/*.py",
                  "llm/tests/*.py", "llm/tests/**/*.py", "git/tests/*.py", "git/tests/**/*.py",
-                 "bin/tests/*.py", "bin/tests/**/*.py", "skills/*.py", "skills/**/*.py", "work_template/tests/*.py")
+                 "bin/tests/*.py", "bin/tests/**/*.py", "zsh/tests/*.py", "zsh/tests/**/*.py",
+                 "skills/*.py", "skills/**/*.py", "work_template/tests/*.py")
 # The pushed base: a ceiling may not rise above the count there, or one change raises both.
 BASE = "origin/main"
 # The cheat PR #810 used: keep the body, comment out the def, and the collected count drops.
