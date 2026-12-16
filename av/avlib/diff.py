@@ -474,7 +474,7 @@ def build(request: Request, run: Runner = _run) -> Built:
     return Built(request.page, files, head, base, f"{when:%Y-%m-%d %H:%M}", note)
 
 
-# Colours only through the palette's variables (theme/palette.json). The page defines them itself, ahead
+# Colours only through the palette's variables (the generated block in avlib/doc_css.py). The page defines them itself, ahead
 # of these rules (doc_css.colour_variables): it runs in a frame, where no stylesheet of the shell reaches.
 _CSS = """
 body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 -apple-system, sans-serif;

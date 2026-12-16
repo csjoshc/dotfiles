@@ -1,7 +1,7 @@
 """Page templates: the shell, av's own page. It holds the panel, the comment box and the
 stylesheet, beside a markdown doc's rendered text or the frame an HTML page runs in.
 Nothing of an HTML page's markup is in the shell: the page is on another origin, in the frame.
-Colors come from theme/palette.json (repo rule): Tokyo Night, its Night for dark and its Day for
+Colors come from the generated palette block in avlib/doc_css.py (repo rule: one authored list, theme/palette.json): Tokyo Night, its Night for dark and its Day for
 light (colour_variables).
 
 The client that drives the panel is av/client/shell.js. A page loads it from
