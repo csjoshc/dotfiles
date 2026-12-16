@@ -83,6 +83,21 @@ describe("Header", () => {
     expect(tool.querySelectorAll(".tool-count")).toHaveLength(1);
   });
 
+  it("shows stream staleness in the header: a dropped stream, and a newer build, each only while true", () => {
+    const state = reducer(initialState(), snapshot(board()));
+    const calm = render(<Header state={state} dispatch={vi.fn()} tasks={state.tasks} now={0} />);
+    expect(calm.container.querySelector("#conn-status")).toBeNull();
+    expect(calm.container.querySelector("#board-stale")).toBeNull();
+    calm.unmount();
+
+    const { container } = render(<Header state={state} dispatch={vi.fn()} tasks={state.tasks} now={0} down stale />);
+    const header = container.querySelector("#app-header");
+    expect(header.querySelector("#conn-status")?.textContent).toMatch(/out of date/);
+    const built = header.querySelector("#board-stale");
+    expect(built?.textContent).toMatch(/newer board has been built/);
+    expect(built?.querySelector("button")?.textContent).toBe("Reload");
+  });
+
   it("served version skew named", () => {
     // Two versions served: a handover left a page of one and its data from the other.
     const { container } = draw([snapshot({ ...board(), serving: ["aaaa1111", "bbbb2222"] })]);

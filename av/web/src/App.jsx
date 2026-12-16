@@ -50,8 +50,12 @@ const TESTED = BOOT_PARAMS.has("test");
 const FIXED_NOW = (TESTED && Number(BOOT_PARAMS.get("now"))) || 0;
 // The mark on the history entry a drawer's opening added: closing that drawer steps back over it.
 const OPENED = "avDrawerOpened";
-/** Exponential backoff delays (ms) for retrying a failed board.json read; stops once exhausted. */
-export const RETRY_WAITS = [2_000, 4_000, 8_000, 16_000, 32_000];
+/**
+ * Exponential backoff delays (ms) for retrying a failed board.json read, capped at 30s: once the
+ * ladder runs out the last wait repeats, for the page's lifetime, so a page left open recovers on
+ * its own whenever the server comes back.
+ */
+export const RETRY_WAITS = [2_000, 4_000, 8_000, 16_000, 30_000];
 
 /** What an address shows of a state: its fragment, and the two things a change of which Back undoes. */
 const shownBy = (state) => ({
@@ -164,7 +168,7 @@ function Board() {
 
   // The page's own states, beside the store: none of them is board data.
   const [load, setLoad] = useState("loading"); // loading, loaded or failed: what came of board.json
-  // The reads that failed: each one sets the next retry up to RETRY_WAITS.length, then stops.
+  // The reads that failed: each one sets the next retry, along RETRY_WAITS then at its 30s cap.
   const [failures, setFailures] = useState(0);
   const [down, setDown] = useState(false); // the event stream dropped and has not opened again
   const [stale, setStale] = useState(false); // the server serves a newer build than this page is of
@@ -183,8 +187,8 @@ function Board() {
     abortBoard.current?.abort();
     const controller = new AbortController();
     abortBoard.current = controller;
-    // A retry behind the streamed board leaves it shown, with its notice, until the read answers.
-    setLoad((was) => (was === "failed" && latest.current.repos.length > 0 ? was : "loading"));
+    // A retry behind a board already shown leaves it shown, with its notice, until the read answers.
+    setLoad((was) => (was !== "loading" && latest.current.repos.length > 0 ? was : "loading"));
     api.board({ signal: controller.signal }).then(
       (answer) => {
         if (controller.signal.aborted) return;
@@ -205,8 +209,9 @@ function Board() {
   }, [fetchBoard]);
   useEffect(fetchBoard, [fetchBoard]);
   useEffect(() => {
-    if (load !== "failed" || failures < 1 || failures > RETRY_WAITS.length) return;
-    const timer = setTimeout(fetchBoard, RETRY_WAITS[failures - 1]);
+    if (load !== "failed" || failures < 1) return;
+    const wait = RETRY_WAITS[Math.min(failures - 1, RETRY_WAITS.length - 1)];
+    const timer = setTimeout(fetchBoard, wait);
     return () => clearTimeout(timer);
   }, [load, failures, fetchBoard]);
 
@@ -224,15 +229,17 @@ function Board() {
         dropped = true;
         streamed.current = false;
       } else if (dropped) {
-        // Open again after a drop: the server may be another one by now. A newer build is offered,
+        // Open again after a drop: the server may be another one by now, and events heard while
+        // the stream was down are simply gone. Refetch the whole board; a newer build is offered,
         // never taken, and a stamp that cannot be read offers nothing.
         dropped = false;
+        fetchBoard();
         Promise.all([built, api.build()]).then(([was, now]) => {
           if (was && now && was !== now) setStale(true);
         });
       }
     });
-  }, []);
+  }, [fetchBoard]);
 
   // The time the filters read is held between draws, so what they answer keeps its identity.
   const [now, setNow] = useState(() => FIXED_NOW || Date.now());
@@ -265,31 +272,14 @@ function Board() {
   const Overlay = state.dialog && OVERLAYS[state.dialog.name];
   return (
     <div className="board">
-      <Header {...board} />
+      <Header {...board} down={down} stale={stale} />
       <FilterBar {...board} />
       <div role="status">
-        {down && (
-          <p id="conn-status" className="board-notice">
-            Reconnecting… What the board shows may be out of date.
-          </p>
-        )}
         {load === "failed" && repos.length > 0 && (
           <p id="board-read" className="board-notice">
-            {failures <= RETRY_WAITS.length
-              ? "The board's full read failed — it is tried again."
-              : "The board's full read failed."}
-            {failures > RETRY_WAITS.length && (
-              <button type="button" onClick={retryBoard}>
-                Retry
-              </button>
-            )}
-          </p>
-        )}
-        {stale && (
-          <p id="board-stale" className="board-notice">
-            A newer board has been built.
-            <button type="button" onClick={() => location.reload()}>
-              Reload
+            The board's full read failed - it is tried again.
+            <button type="button" onClick={retryBoard}>
+              Retry
             </button>
           </p>
         )}

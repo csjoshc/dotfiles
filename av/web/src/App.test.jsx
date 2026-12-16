@@ -1,6 +1,6 @@
 // An address read again goes through the store's own actions: Back and a hand-edited hash alike.
 // The List's sort is the store's, so an address that names none puts it back to the default.
-// A failing board.json retries along a bounded exponential backoff schedule and stops once exhausted.
+// A failing board.json retries along an exponential backoff capped at 30s, for the page's lifetime.
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 
 import * as api from "./api.js";
@@ -42,7 +42,8 @@ describe("board.json retry backoff", () => {
     vi.restoreAllMocks();
   });
 
-  it("backs off exponentially along RETRY_WAITS and stops once exhausted, resetting on manual Retry", async () => {
+  it("backs off along RETRY_WAITS, caps at 30s and keeps trying, resetting on manual Retry", async () => {
+    expect(Math.max(...RETRY_WAITS)).toBeLessThanOrEqual(30_000);
     const board = vi.spyOn(api, "board").mockRejectedValue(new Error("down"));
     const { getByRole } = render(<App />);
 
@@ -58,10 +59,15 @@ describe("board.json retry backoff", () => {
       expect(board).toHaveBeenCalledTimes(i + 2);
     }
 
-    // Once exhausted, no more automatic retries fire even after a long wait.
-    const total = 1 + RETRY_WAITS.length;
-    await act(async () => { await vi.advanceTimersByTimeAsync(600_000); });
-    expect(board).toHaveBeenCalledTimes(total);
+    // Past the ladder the wait holds at the 30s cap and retries keep coming, for the page's lifetime.
+    let total = 1 + RETRY_WAITS.length;
+    for (let cycle = 0; cycle < 3; cycle++) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(29_999); });
+      expect(board).toHaveBeenCalledTimes(total);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      total += 1;
+      expect(board).toHaveBeenCalledTimes(total);
+    }
 
     // Pressing Retry resets the backoff and starts a fresh attempt.
     fireEvent.click(getByRole("button", { name: "Retry" }));
@@ -69,6 +75,35 @@ describe("board.json retry backoff", () => {
     expect(board).toHaveBeenCalledTimes(total + 1);
     await act(async () => { await vi.advanceTimersByTimeAsync(RETRY_WAITS[0]); });
     expect(board).toHaveBeenCalledTimes(total + 2);
+  });
+
+  it("refetches board.json when the stream reopens after a drop, and says so in the header while down", async () => {
+    let connected;
+    vi.spyOn(live, "listen").mockImplementation((_dispatch, up) => {
+      connected = up;
+      return () => {};
+    });
+    const board = vi.spyOn(api, "board").mockResolvedValue({ version: 1, repos: [], tasks: [], epics: [] });
+    const { container } = render(<App />);
+    await act(async () => { await Promise.resolve(); });
+    expect(board).toHaveBeenCalledTimes(1);
+
+    // A first open is not a reopen: the mount read already covers it.
+    await act(async () => { connected(true); });
+    expect(board).toHaveBeenCalledTimes(1);
+
+    // The drop is shown in the header, where the tools stand.
+    await act(async () => { connected(false); });
+    const notice = container.querySelector("#app-header #conn-status");
+    expect(notice?.textContent).toMatch(/out of date/);
+
+    // Reopening refetches the whole board; a second open with no drop between does not.
+    await act(async () => { connected(true); });
+    await act(async () => { await Promise.resolve(); });
+    expect(board).toHaveBeenCalledTimes(2);
+    expect(container.querySelector("#conn-status")).toBeNull();
+    await act(async () => { connected(true); });
+    expect(board).toHaveBeenCalledTimes(2);
   });
 });
 
