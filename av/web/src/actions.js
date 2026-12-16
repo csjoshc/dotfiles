@@ -66,7 +66,15 @@ async function start(task, { harness, plan }) {
 async function openLink(task) {
   const answer = await api.post("/act", { task, verb: "open" });
   if (!answer.done) return answer;
-  window.open(answer.said, "_blank", "noopener");
+  // The hand-off has landed by now, so a blocked launch leaves the task handed with no terminal:
+  // say so, and name the fallback, which answers the same link.
+  const launched = window.open(answer.said, "_blank", "noopener");
+  if (!launched) {
+    return {
+      done: false,
+      said: "The browser blocked the terminal window. Use Copy attach command instead: it answers the same link.",
+    };
+  }
   return answer;
 }
 
