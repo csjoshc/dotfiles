@@ -546,6 +546,17 @@ def test_project_style_config_in_cwd_never_redirects_skillshare(box: Box) -> Non
 
 
 @pytest.mark.slow  # about 1.3 s
+def test_skills_root_resolves_through_a_symlink(box: Box) -> None:
+    # Executed through a link, the forced REPO is the checkout the link resolves to, not the
+    # link's folder: before the fix apply named a root under the link's parent.
+    link = box.bin / "skills-link"
+    link.symlink_to(box.repo / "skills/skills.sh")
+    result = subprocess.run([str(link), "apply", "--dry-run"], env=box.env(), cwd=box.repo,
+                              capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines()[0] == f"Skills: {box.repo}/skills", result.stdout
+
+
 def test_skills_root_follows_the_script_not_the_cwd(box: Box) -> None:
     dirs = start_dirs(box)
     names = ("plain", "home", "worktree")
