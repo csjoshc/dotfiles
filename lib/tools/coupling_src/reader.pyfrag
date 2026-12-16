@@ -621,25 +621,31 @@ def _pkg_call_name(expr: ast.expr) -> str | None:
 
 
 def _pkg_built_fragment(expr: ast.expr, rooted: set[str], assigned: dict[str, ast.expr],
-                        tops: set[str], depth: int = 0, fixture: set[str] | None = None,
+                        tops: set[str], fixture: set[str] | None = None,
                         surface_divs: bool = True,
-                        returns: dict[str, list[ast.expr]] | None = None) -> str | None:
-    if depth > 4:
-        return None
-    if isinstance(expr, ast.Name) and expr.id in assigned:
-        return _pkg_built_fragment(assigned[expr.id], rooted, assigned, tops, depth + 1,
-                                   fixture, surface_divs, returns)
+                        returns: dict[str, list[ast.expr]] | None = None,
+                        seen_helpers: frozenset[str] = frozenset(),
+                        seen_names: frozenset[str] = frozenset()) -> str | None:
+    # Seen sets, not a depth cap: a delegation chain of any length resolves, and a cycle through
+    # helpers or returned names terminates per path and spells no fragment.
+    if isinstance(expr, ast.Name) and expr.id in assigned and expr.id not in seen_names:
+        return _pkg_built_fragment(assigned[expr.id], rooted, assigned, tops,
+                                   fixture, surface_divs, returns,
+                                   seen_helpers, seen_names | {expr.id})
     if isinstance(expr, ast.JoinedStr):
         return _pkg_joined_fragment(expr, tops, rooted, fixture or set(), surface_divs)
     if isinstance(expr, ast.BinOp) and isinstance(expr.op, (ast.Div, ast.Add)):
         return _pkg_binop_fragment(expr, rooted, tops, surface_divs)
     # A call to a helper defined in this file spells what its returns spell, scope-blind like the
     # rooted/fixture fixpoints: the return parameters carry whatever the call sites passed them.
-    for returned in returns.get(_pkg_call_name(expr) or "", []) if returns else []:
-        fragment = _pkg_built_fragment(returned, rooted, assigned, tops, depth + 1,
-                                       fixture, surface_divs, returns)
-        if fragment:
-            return fragment
+    helper = _pkg_call_name(expr)
+    if helper and helper not in seen_helpers:
+        for returned in returns.get(helper, []) if returns else []:
+            fragment = _pkg_built_fragment(returned, rooted, assigned, tops,
+                                           fixture, surface_divs, returns,
+                                           seen_helpers | {helper}, seen_names)
+            if fragment:
+                return fragment
     return None
 
 
@@ -757,17 +763,26 @@ def _pkg_binop_first_fragment(expr: ast.BinOp, rooted: set[str], fixture: set[st
 def _pkg_first_segment_fragment(expr: ast.expr, rooted: set[str], fixture: set[str],
                                 tops: set[str],
                                 returns: dict[str, list[ast.expr]] | None = None,
-                                depth: int = 0) -> str | None:
-    if depth > 4:
-        return None
+                                assigned: dict[str, ast.expr] | None = None,
+                                seen_helpers: frozenset[str] = frozenset(),
+                                seen_names: frozenset[str] = frozenset()) -> str | None:
+    # A returned bare name resolves through the same assigned map the built path uses (a helper
+    # assigning locally then returning the name spells the assigned form); seen sets replace the
+    # depth cap, so chains of any length resolve and cycles terminate per path.
+    if isinstance(expr, ast.Name) and assigned and expr.id in assigned and expr.id not in seen_names:
+        return _pkg_first_segment_fragment(assigned[expr.id], rooted, fixture, tops, returns,
+                                           assigned, seen_helpers, seen_names | {expr.id})
     if isinstance(expr, ast.JoinedStr):
         return _pkg_joined_first_fragment(expr, rooted, fixture, tops)
     if isinstance(expr, ast.BinOp) and isinstance(expr.op, (ast.Div, ast.Add)):
         return _pkg_binop_first_fragment(expr, rooted, fixture, tops)
-    for returned in returns.get(_pkg_call_name(expr) or "", []) if returns else []:
-        fragment = _pkg_first_segment_fragment(returned, rooted, fixture, tops, returns, depth + 1)
-        if fragment:
-            return fragment
+    helper = _pkg_call_name(expr)
+    if helper and helper not in seen_helpers:
+        for returned in returns.get(helper, []) if returns else []:
+            fragment = _pkg_first_segment_fragment(returned, rooted, fixture, tops, returns,
+                                                   assigned, seen_helpers | {helper}, seen_names)
+            if fragment:
+                return fragment
     return None
 
 
@@ -793,7 +808,7 @@ def _py_unresolved(tree: ast.Module, tops: set[str], surface_divs: bool = True) 
         if name not in _PKG_LOAD_NAMES:
             continue
         for target in _pkg_call_targets(node):
-            fragment = _pkg_built_fragment(target, rooted, assigned, tops, 0, fixture, surface_divs,
+            fragment = _pkg_built_fragment(target, rooted, assigned, tops, fixture, surface_divs,
                                            returns)
             if not fragment and surface_divs:
                 # Follow an assigned program name to the end of its chain: a program bound twice
@@ -804,7 +819,8 @@ def _py_unresolved(tree: ast.Module, tops: set[str], surface_divs: bool = True) 
                         and candidate.id not in seen:
                     seen.add(candidate.id)
                     candidate = assigned[candidate.id]
-                fragment = _pkg_first_segment_fragment(candidate, rooted, fixture, tops, returns)
+                fragment = _pkg_first_segment_fragment(candidate, rooted, fixture, tops, returns,
+                                                      assigned)
             if fragment and (node.lineno, fragment) not in found:
                 found.append((node.lineno, fragment))
     return found
