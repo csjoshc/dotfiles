@@ -5,7 +5,7 @@ the report on a throwaway committed repo, as the folder report tests do."""
 # ruff: noqa: F401, F811 - fixtures are imported for pytest to discover, and a test may shadow one
 import json
 
-from coupling_support import Path, committed, coupling, git_time, pytest
+from tooling.coupling_support import Path, committed, coupling, git_time, pytest
 
 
 def manifest(deps=(), dev_deps=None, components=({"id": "x", "owns": []},)):

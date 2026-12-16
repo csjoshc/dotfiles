@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-HERE = Path(__file__).resolve().parents[2] / "lib/tools"  # link-ok: base package owns the repository tooling
+HERE = Path(__file__).resolve().parents[3] / "lib/tools"  # link-ok: base package owns the repository tooling
 
 sys.path.insert(0, str(HERE))
 
@@ -192,7 +192,7 @@ ACT_SIGNATURE = ("def step(project: Path, verb: Any, bead: Any, harness: Any = N
 def shipped_ratchet(tmp_path: Path) -> Path:
     """A repo carrying this repo's own pyproject, so the ratchet rules under test are the shipped ones."""
     root = new_repo(tmp_path / "shipped")
-    shutil.copyfile(Path(__file__).resolve().parents[2] / "pyproject.toml", root / "pyproject.toml")
+    shutil.copyfile(Path(__file__).resolve().parents[3] / "pyproject.toml", root / "pyproject.toml")
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "base")
     return root

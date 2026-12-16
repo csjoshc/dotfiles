@@ -67,7 +67,7 @@ def test_it_names_the_test_files_that_read_a_path_by_kind(monkeypatch, capsys):
     everything = [f"skills/s{i}/page.md" for i in range(scope.WIDE * 2)]
     page = "av/avlib/pages.py"
     wide = {p: "h" for p in everything} | {page: "h"}
-    inputs = {"dt lint": {page: "h"}, "tests/tools/edit_check_test.py": {page: "h"},
+    inputs = {"dt lint": {page: "h"}, "lib/tests/tools/edit_check_test.py": {page: "h"},
               "tests/av/pages_test.py": {page: "h"}, "tests/repo/line_endings_test.py": wide,
               "wezterm/tests/logic_test.lua": {page: "h"}, "wsl": wide}
 
@@ -82,7 +82,7 @@ def test_it_names_the_test_files_that_read_a_path_by_kind(monkeypatch, capsys):
     assert len(everything) > scope.WIDE
     assert scope.main(["--paths", "av/avlib/pages.py"]) == 0
     # Not a test that reads the whole repo, and not a suite, which is no file to list.
-    assert capsys.readouterr().out == ("pytest: tests/av/pages_test.py tests/tools/edit_check_test.py wezterm/tests/logic_test.lua\n"
+    assert capsys.readouterr().out == ("pytest: lib/tests/tools/edit_check_test.py tests/av/pages_test.py wezterm/tests/logic_test.lua\n"
                                        "skills: \n")
     assert scope.main(["--paths", "docs/dt.md"]) == 0
     assert capsys.readouterr().out == "pytest: \nskills: \n"
