@@ -9,6 +9,22 @@ import { ConfirmDialog, mergedSummary } from "./ConfirmDialog.jsx";
 
 vi.mock("../api.js", () => ({ base: "", post: vi.fn() }));
 
+// The passkey window stands for the owner: each challenge it is handed is recorded and answered at
+// once, so a Confirm reaches its merge post without a window no test can answer.
+const tickets = vi.hoisted(() => []);
+vi.mock("./passkey.js", () => ({
+  CHROME_FLOOR: "Merging from the board needs Chrome.",
+  canPasskey: () => true,
+  usePasskey: () => ({
+    phase: "idle",
+    open: (ticket, heard) => {
+      tickets.push(ticket);
+      heard({ answer: {} });
+      return "";
+    },
+  }),
+}));
+
 const pull = { repo: "csjoshc/dotfiles", number: 7, base: "main" };
 const TICKET = "A".repeat(43);
 
@@ -86,6 +102,47 @@ describe("ConfirmDialog retry", () => {
     await waitFor(() => expect(document.getElementById("confirm-merge-go")).not.toBeNull());
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     expect(api.post).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads the pull again when Retry follows a failed merge, and confirms with the fresh ticket", async () => {
+    tickets.length = 0;
+    const pullAnswer = (ticket, head) => ({
+      repo: "north/app",
+      base: "main",
+      number: 12,
+      title: "Fix thing",
+      state: "open",
+      mergeable: "MERGEABLE",
+      head,
+      checks: [],
+      passkey: { ready: "", registered: true, ticket, register: "" },
+    });
+    const freshTicket = "B".repeat(43);
+    api.post
+      .mockResolvedValueOnce(pullAnswer(TICKET, "a".repeat(40)))
+      .mockResolvedValueOnce({ done: false, said: "gh refused: the pull is not mergeable" })
+      .mockResolvedValueOnce(pullAnswer(freshTicket, "b".repeat(40)))
+      .mockResolvedValueOnce({ done: true, said: "Merged pull request #12." });
+
+    open("merge");
+    const user = userEvent.setup();
+    await waitFor(() => expect(document.getElementById("confirm-merge-go")).not.toHaveAttribute("aria-disabled"), { timeout: 3000 });
+    await user.click(document.getElementById("confirm-merge-go"));
+
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(document.getElementById("confirm-merge-said").textContent).toContain("gh refused");
+    await user.click(retry);
+
+    // Retry posts /pull again: the head and ticket shown are the fresh read's, not the spent one's.
+    await waitFor(() => expect(document.getElementById("confirm-merge-head").textContent).toBe("b".repeat(40)), { timeout: 3000 });
+    expect(api.post.mock.calls.map(([route]) => route)).toEqual(["/pull", "/merge", "/pull"]);
+
+    await waitFor(() => expect(document.getElementById("confirm-merge-go")).not.toHaveAttribute("aria-disabled"), { timeout: 3000 });
+    await user.click(document.getElementById("confirm-merge-go"));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(4));
+    expect(api.post.mock.calls.map(([route]) => route)).toEqual(["/pull", "/merge", "/pull", "/merge"]);
+    expect(api.post.mock.calls[3][1]).toMatchObject({ number: 12, ticket: freshTicket });
+    expect(tickets).toEqual([TICKET, freshTicket]);
   });
 
   it("keeps a failed Cancel confirmable in the dialog until a press lands", async () => {
