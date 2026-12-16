@@ -49,7 +49,7 @@ def test_pi():
 ## Fast suites
 
 For scripts and runners, wall time is process starts, not CPU work.
-The old shell suite for `git tidy` ran 30 s wall for 17.6 s of CPU and started 1,200 processes; its replacement in `tests/git/` starts 44 and takes 2.8 s (https://github.com/csjoshc/dotfiles/pull/118).
+The old shell suite for `git tidy` ran 30 s wall for 17.6 s of CPU and started 1,200 processes; its replacement in `git/tests/` starts 44 and takes 2.8 s (https://github.com/csjoshc/dotfiles/pull/118).
 At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms, lsof 100 ms, `bash -c` 22 ms and `sh -c` 30-47 ms.
 
 - **Measure.** `/usr/bin/time -l` gives wall against user + sys; a wide gap means waiting on process starts or on one long test.
