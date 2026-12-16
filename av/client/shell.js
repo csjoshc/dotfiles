@@ -178,6 +178,9 @@ es.addEventListener("doc", (ev) => {
   // as `drawn` and with `keep(node, place)`, which it calls for a node of the doc that must not leave the
   // page. `place`, when the keeper gives one, is its own function that puts the node where it belongs in
   // the new render.
+  // A connect snapshot (`replay`) resyncs a dropped page only: on a first connect the page already
+  // shows the doc it was served, as it keeps to its own read for a note's thoughts below.
+  if (drawn.replay && !lost) return;
   const kept = [];
   document.dispatchEvent(new CustomEvent("av:beforedoc", { detail: { drawn, keep: (node, place) => kept.push({ node, place }) } }));
   const stays = kept.filter(({ node }) => node instanceof Node && node !== doc && doc.contains(node));

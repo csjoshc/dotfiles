@@ -309,9 +309,12 @@ def _deliver_riddle(page_ids: list[str], seqs: dict[str, int], event: dict[str, 
         _trim(_SENT_SEQ, _PAGES_KEPT, served)
 
 
-def _publish(page_ids: list[str], path: Path) -> None:
+def _publish(page_ids: list[str], path: Path, replay: bool = False) -> None:
     """Render `path` once outside `_SENDING` and deliver one `doc` event to each page in `page_ids`
-    that has not already been sent this revision (or a newer publish)."""
+    that has not already been sent this revision (or a newer publish). A `replay` marks the event as
+    the snapshot a reconnecting stream is sent: the page draws it only if its stream had dropped, and
+    the plain branch's `_SENT` dedupe is passed, since a render sent while that stream was dead is
+    marked sent here though the page never drew it. Live publishes keep the dedupe as they were."""
     if not page_ids:
         return
     served = set(registry.load_pages())
@@ -324,17 +327,17 @@ def _publish(page_ids: list[str], path: Path) -> None:
         _trim(_STARTED, _PAGES_KEPT, served)
     raw = path.read_bytes()
     if riddle_sent.layout(raw) == "riddle" and riddle.tell_doc_event(
-        path, lambda event: _deliver_riddle(page_ids, seqs, event), raw=raw
+        path, lambda event: _deliver_riddle(page_ids, seqs, {**event, "replay": True} if replay else event), raw=raw
     ):
         return
     shown, rendered = drawn(path)
-    event = {**shown, "layout": "plain"}
+    event = {**shown, "layout": "plain", **({"replay": True} if replay else {})}
     with _SENDING:
         for page_id in page_ids:
             if seqs[page_id] < _SENT_SEQ.get(page_id, 0):
                 continue
             _SENT_SEQ[page_id] = seqs[page_id]
-            if not rendered or _SENT.get(page_id) != rendered:
+            if replay or not rendered or _SENT.get(page_id) != rendered:
                 _SENT[page_id] = rendered
                 deliver.publish(core.sign(page_id), "doc", event)
         _trim(_SENT, _PAGES_KEPT, served)
@@ -348,3 +351,16 @@ def publish(page_id: str, path: Path) -> None:
     that the page has it, so a doc with no revision is drawn at each change the watcher sees, and a render
     that never settled is made again at the next."""
     _publish([page_id], path)
+
+
+def replay(page_id: str, row: str) -> None:
+    """Send a page that has just connected the doc its row names as it is now, marked `replay`, so a
+    page whose stream dropped draws the current text and layout in place (shell.js gates it like the
+    thoughts replay). A page of any other kind is sent nothing, and a render that fails is printed,
+    as `_told` prints one: the stream itself carries on without it."""
+    try:
+        _publish([page_id], _doc(row), replay=True)
+    except core.Refused:
+        return
+    except Exception as error:
+        print(f"av: the doc of {row} was not sent on reconnect: {error!r}", flush=True)
