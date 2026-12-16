@@ -60,6 +60,39 @@ describe("Drawer", () => {
     expect(container.querySelector(".drawer-empties")).toBeNull();
   });
 
+  it("names a handed task's delivery channel and held count on its hand-off chip", () => {
+    const task = view(1, {
+      state: "stopped",
+      column: "working",
+      handoff: { at: "", age: 300, aged: false, channel: "the codex queue", held: 2 },
+    });
+    const { container } = drawn([task], task, empty(task));
+    expect(container.querySelector("#drawer-1-handoff").textContent).toContain("Replies by the codex queue: 2 held");
+  });
+
+  it("shows 0 held for a handed task with nothing waiting", () => {
+    const task = view(1, {
+      state: "stopped",
+      column: "working",
+      handoff: { at: "", age: 300, aged: false, channel: "the codex queue", held: 0 },
+    });
+    const { container } = drawn([task], task, empty(task));
+    expect(container.querySelector("#drawer-1-handoff").textContent).toContain("Replies by the codex queue: 0 held");
+  });
+
+  it("hides the held suffix when the count was never filled", () => {
+    const task = view(1, {
+      state: "stopped",
+      column: "working",
+      handoff: { at: "", age: 300, aged: false, channel: "the codex queue" },
+    });
+    const { container } = drawn([task], task, empty(task));
+    const chip = container.querySelector("#drawer-1-handoff").textContent;
+    expect(chip).toContain("Handed to a terminal");
+    expect(chip).not.toContain("Replies by");
+    expect(chip).not.toContain("held");
+  });
+
   it("names each prerequisite and dependent by short id, title and state, one a line", () => {
     const done = view(2, { column: "done", state: "done", label: "Done" });
     const after = view(3, { state: "waiting", label: "Waiting on north-1" });

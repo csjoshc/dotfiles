@@ -237,6 +237,39 @@ def test_every_state_has_one_column(monkeypatch):
 
 
 
+def test_a_permission_card_notes_only_a_card_with_no_answer_to_press():
+    data = _shape([_issue("p-1", status="in_progress", **_started("task/p-1", av_session="s1"))])
+    [task] = data["issues"]
+
+    def view(allow, deny):
+        data["agents"] = {"p-1": {"status": "waiting", "request": {
+            "id": 7, "kind": "execute", "title": "Run it", "shown": "rm -rf build", "allow": allow, "deny": deny,
+        }}}
+        return views.task_view(task, data, "dot")
+
+    assert view("y", "n")["request"]["note"] == ""
+    assert view("y", "")["request"]["note"] == ""
+    # Deny alone is an answer to press: no note may claim only an always-allow is offered.
+    assert view("", "n")["request"]["note"] == ""
+    # Neither to press: the note says so beside the Reply the drawer now offers for that case.
+    neither = view("", "")
+    assert neither["request"]["note"] == (
+        "This agent offers no Allow or Deny the board can send; Reply waits for its next turn, "
+        "or answer it in its terminal (Copy attach command)."
+    )
+    assert "reply" in {a["verb"] for a in neither["actions"]}
+
+
+def test_a_handed_task_view_carries_the_channel_and_held_when_filled():
+    data = _shape([_issue("p-1", status="in_progress", **_started("task/p-1", av_terminal="copied"))])
+    [task] = data["issues"]
+    data["delivery"] = {"p-1": {"harness": "codex", "subject": "/x.md"}}
+    unfilled = views.task_view(task, data, "dot")["handoff"]
+    assert unfilled["channel"] == "the codex queue" and "held" not in unfilled
+    data["delivery"]["p-1"]["held"] = 0
+    assert views.task_view(task, data, "dot")["handoff"]["held"] == 0
+
+
 def test_a_permission_request_in_review_makes_answer_primary():
     data = _shape([_issue("p-1", status="in_progress", **_started("task/p-1", av_session="s1"))])
     [task] = data["issues"]

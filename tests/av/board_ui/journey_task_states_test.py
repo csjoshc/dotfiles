@@ -175,7 +175,7 @@ SHOWS = {
     "failed": ("needs_you", "Failed", "Try again", ["Try again", "View changes", "Cancel"]),
     "stopped": ("needs_you", "Stopped", "Resume", ["Resume", "Reply", "View changes", "Open", "Copy attach command", "Cancel"]),
     "in_review": ("in_review", "In review", "Merge", ["Merge", "View changes", "Request review", "Reply", "Open", "Copy attach command", "Cancel"]),
-    "done": ("done", "Done", "", []),
+    "done": ("done", "Done", "Reopen", ["Reopen"]),
     "cancelled": ("done", "Cancelled", "Reopen", ["Reopen"]),
 }
 # The two answers to a permission request: the permission card draws them, never the bar.

@@ -73,8 +73,22 @@ _WANTS = {
     "move": "move a file",
     "fetch": "open a web page",
 }
-# The line of a card whose agent offers no Allow but one that always allows, which the board never sends.
-ONLY_ALWAYS = "This agent only offers to always allow; answer it in its terminal (Copy attach command)."
+# The line of a card whose agent offers no Allow or Deny the board can send (an always-allow only,
+# which the board never sends): Reply waits for its next turn, or the terminal answers it.
+NO_ANSWER = (
+    "This agent offers no Allow or Deny the board can send; Reply waits for its next turn, "
+    "or answer it in its terminal (Copy attach command)."
+)
+
+# How a reply reaches a session handed to a terminal, by its harness (`avlib.harness`): the word the
+# drawer's hand-off chip shows beside how many of the task's requests are held on that channel.
+_CHANNELS = {
+    "claude": "the claude inbox socket",
+    "codex": "the codex queue",
+    "freebuff": "freebuff's next turn",
+    "omp": "the omp inbox socket",
+    "opencode": "the opencode service",
+}
 
 # The verb of the fix beside a finding, by the bd call its command makes: one safe call on one bead,
 # which the av server runs on a press (act/landing.py). An export and a prune are of the whole tracker, and a
@@ -136,6 +150,11 @@ def task_view(i: dict, data: dict, repo_key: str) -> dict:
     name = state.task_state(i, data)
     column = "working" if name == "stopped" and state.handed(i) else COLUMNS[name]
     hand = _handoff(i)
+    if hand and (sent := data.get("delivery", {}).get(bead)):
+        via = sent.get("harness", "")
+        hand = hand | {"channel": _CHANNELS.get(via, via)}
+        if "held" in sent:  # filled by the board routes/CLI, where the thread journals are read
+            hand = hand | {"held": sent["held"]}
     # Reclaim is drawn by the drawer's hand-off chip, once the hand-off is aged, never as a bar button.
     offered = tuple(verb for verb in state.actions(i, data) if verb != "take_back")
     # `answer` names no board action: the card's hover button opens the permission request.
@@ -252,7 +271,7 @@ def _card(agent: dict | None) -> dict | None:
         "shown": card["shown"],
         "allow": card["allow"],
         "deny": card["deny"],
-        "note": "" if card["allow"] else ONLY_ALWAYS,
+        "note": "" if card["allow"] or card["deny"] else NO_ANSWER,
     }
 
 

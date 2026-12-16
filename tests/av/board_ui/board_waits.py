@@ -21,6 +21,20 @@ def armed(page, element_id: str) -> None:
     until(page, read, f"{element_id} to take a press")
 
 
+def stop_now(page: Any, drawer: str) -> None:
+    """Press Stop, then its Confirm once the guard lifts: the two presses a stop now takes."""
+    page("click", f"#{drawer}-action-stop")
+    until(page, "document.getElementById('confirm-stop-go') !== null", "Confirm stop")
+    armed(page, "confirm-stop-go")
+    page("click", "#confirm-stop-go")
+
+
+def close_dialog(page: Any, verb: str) -> None:
+    """Press a confirm dialog's safe choice and wait for it to close, running nothing."""
+    page("click", f"#confirm-{verb}-keep")
+    until(page, f"document.getElementById('confirm-{verb}') === null", f"the {verb} dialog to close")
+
+
 def shown(page: Any, element_id: str, what: str = "", seconds: float = 30) -> None:
     """Wait until the page draws the element; `what` names it, or the id does."""
     until(

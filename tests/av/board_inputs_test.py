@@ -7,8 +7,10 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from avlib import deliver, pulls, threads
 from avlib.board import inputs
-from board_support import _NOON, _collected, _issue, _pull, _tracked
+from avlib.board.paths import task_subject
+from board_support import _NOON, _collected, _issue, _pull, _started, _tracked
 from fake_bd import answer_reads
 
 pytestmark = pytest.mark.pure
@@ -156,6 +158,34 @@ def test_from_a_worktree_the_export_goes_to_the_checkout_that_holds_the_tracker(
     assert found["command"] == "bd prune --older-than 90d --force"
 
 
+def test_from_a_worktree_the_delivery_subject_is_spelled_from_the_tracker_home(tmp_path: Path, monkeypatch):
+    # A brief is bound under the tracker home at start, but the CLI collects from its own git top: from a
+    # linked worktree that top is the worktree's, so the subject must be spelled from the tracker home (as
+    # the archive is) or the held replies read off another journal as none.
+    main, worktree = tmp_path / "main", tmp_path / "worktree"
+    (main / ".git").mkdir(parents=True)
+    (worktree / ".beads").mkdir(parents=True)
+    handed_issue = _issue("p-1", status="in_progress", **_started("task/p-1", av_terminal="copied"))
+    subject = task_subject(main, "p-1")
+    threads.Thread(subject).add_request("chat", "a reply waiting")
+    answers = {
+        "export": json.dumps(handed_issue),
+        "ready": "[]",
+        "where": json.dumps({"path": str(main / ".agent-local" / "beads")}),
+    }
+    answer_reads(monkeypatch, lambda project, *args: answers[args[0]])
+    monkeypatch.setattr(pulls, "_gh", lambda project: "[]")
+    from_main = inputs.collect(main, main / "out" / "index.html", _NOON)
+    from_worktree = inputs.collect(worktree, worktree / "out" / "index.html", _NOON)
+    assert from_main is not None and from_worktree is not None
+    spelled_main = from_main[1]["delivery"]["p-1"]["subject"]
+    spelled_worktree = from_worktree[1]["delivery"]["p-1"]["subject"]
+    assert spelled_main == spelled_worktree == subject
+    assert threads.journal_path(spelled_worktree) == threads.journal_path(subject)
+    deliver.fill_delivery(from_worktree[1])
+    assert from_worktree[1]["delivery"]["p-1"]["held"] == 1
+
+
 
 def test_bd_is_asked_what_a_prune_would_take_only_when_a_bead_is_old_enough(tmp_path: Path, monkeypatch):
     calls: list[tuple[str, ...]] = []
@@ -180,15 +210,17 @@ def test_bd_is_asked_what_a_prune_would_take_only_when_a_bead_is_old_enough(tmp_
 
 
 def test_collect_callers_unchanged_shape(tmp_path: Path, monkeypatch):
-    """The shaped dict gained a revision and nothing else moved: every caller's keys and values are
-    the ones collect shaped before it, so a read layer consumer needs no rewriting."""
+    """The shaped dict gained a revision, then a delivery entry, and nothing else moved: every
+    caller's keys and values are the ones collect shaped before it, so a read layer consumer needs
+    no rewriting."""
     issues = [_issue("p-1"), _issue("p-2", deps=[("p-1", "blocks")])]
     _, data = _collected(tmp_path, monkeypatch, issues, _NOON)
     assert set(data) == {
         "issues", "by_id", "children", "prerequisites", "dependents", "ready", "runs", "agents",
-        "trust", "blocked", "parents", "edges", "layers", "specs", "landed", "pulls", "reviews",
-        "prunable", "archive", "findings", "prefix", "merge", "revision",
+        "trust", "delivery", "blocked", "parents", "edges", "layers", "specs", "landed", "pulls",
+        "reviews", "prunable", "archive", "findings", "prefix", "merge", "revision",
     }
+    assert data["delivery"] == {}
     assert data["revision"] == 0
     assert [i["id"] for i in data["issues"]] == ["p-1", "p-2"]
     assert data["prerequisites"] == {"p-2": ["p-1"]} and data["blocked"] == {"p-2": ["p-1"]}
@@ -206,8 +238,11 @@ def test_trim_closed_hook(tmp_path: Path, monkeypatch):
         _issue("p-old", status="closed", closed_at="2026-11-01T00:00:00Z"),
     ]
     _, data = _collected(tmp_path, monkeypatch, issues, _NOON)
+    data["delivery"] = {"p-open": {"held": 1}, "p-old": {"held": 2}}
     trimmed = inputs.trim_closed(data, _NOON)
     assert [i["id"] for i in trimmed["issues"]] == ["p-open", "p-recent"]
+    # The bead-keyed delivery lookup is filtered with the rest; the handed-in dict keeps its copy.
+    assert set(trimmed["delivery"]) == {"p-open"} and set(data["delivery"]) == {"p-open", "p-old"}
     assert set(trimmed["by_id"]) == {"p-open", "p-recent"} and trimmed["layers"] == {"p-open": 0, "p-recent": 0}
     # The open bead is the same object, with what it held, and the original is untouched.
     assert trimmed["by_id"]["p-open"] is data["by_id"]["p-open"]

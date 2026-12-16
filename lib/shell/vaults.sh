@@ -56,8 +56,8 @@ vault_files() {
     src=
     while read -r l; do [[ -f $l/$rel ]] && src=$l/$rel; done <<<"$layers"
     printf '%s\t%s\n' "$rel" "$src"
-  # component.json is dt's manifest in a layer, not an Obsidian setting; never seed it into a vault.
-  done < <(while read -r l; do (cd "$l" && find . -type f ! -name .DS_Store ! -path './component.json' | sed 's|^\./||'); done <<<"$layers" | sort -u)
+  # component.json is dt's manifest, syntax_check.py a repo tool and __pycache__ bytecode, not Obsidian settings; never seed any of them into a vault.
+  done < <(while read -r l; do (cd "$l" && find . -type f ! -name .DS_Store ! -path './component.json' ! -path './syntax_check.py' ! -path '*/__pycache__/*' | sed 's|^\./||'); done <<<"$layers" | sort -u)
 }
 
 # Same content, ignoring per-vault sync keys, skipped plugins and platform-removed plugins.

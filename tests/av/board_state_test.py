@@ -116,6 +116,34 @@ def test_needs_you_offers_allow_and_deny_only_for_a_permission():
 
 
 
+def test_done_offers_reopen_like_cancelled():
+    data = _shape([_issue("p-landed", status="closed"), _issue("p-cancelled", status="closed", close_reason=state.CANCEL_REASON)])
+    landed, cancelled = data["issues"]
+    assert state.task_state(landed, data) == "done"
+    assert state.actions(landed, data) == ("reopen",)
+    assert views.task_view(landed, data, "r")["primary"] == "reopen"
+    assert state.actions(cancelled, data) == ("reopen",)
+
+
+def test_a_merged_done_offers_no_reopen():
+    # Merge clean-up deletes a started task's branch, so Reopen would strand it open in Stopped.
+    # The sweep's merged close reason and a merged pull in the shaped data say it merged; a manual
+    # close, a cancel and a task that never started keep their Reopen.
+    by_reason = _issue("p-by-reason", status="closed", close_reason="PR #7 merged", **_started("task/p-by-reason"))
+    by_pull = _issue("p-by-pull", status="closed", **_started("task/p-by-pull"))
+    never = _issue("p-never", status="closed")
+    cancelled = _issue("p-cancelled", status="closed", close_reason=state.CANCEL_REASON, **_started("task/p-cancelled"))
+    manual = _issue("p-manual", status="closed", close_reason="Closed from the board", **_started("task/p-manual"))
+    data = _shape([by_reason, by_pull, never, cancelled, manual])
+    data["pulls"] = {"p-by-pull": {"number": 9, "state": "merged", "url": "https://github.com/o/r/pull/9",
+                                   "branch": "task/p-by-pull"}}
+    assert state.actions(by_reason, data) == ()
+    assert state.actions(by_pull, data) == ()
+    assert state.actions(never, data) == ("reopen",)
+    assert state.actions(cancelled, data) == ("reopen",)
+    assert state.actions(manual, data) == ("reopen",)
+
+
 def test_layers_count_the_longest_chain_before_an_issue():
     edges = [("a", "b", "blocks"), ("b", "c", "blocks"), ("a", "c", "blocks"), ("e", "e.1", "parent-child")]
     assert state.layers({"a", "b", "c", "e", "e.1", "z"}, edges) == {"a": 0, "b": 1, "c": 2, "e": 0, "e.1": 1, "z": 0}

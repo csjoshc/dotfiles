@@ -71,10 +71,15 @@ def cancel(project: Path, issue: dict, data: dict, press: Press) -> Answer:
 
 def reopen(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     bead = press.bead
+    run = runs.read(issue)
+    # Before anything is reopened: a merged task's branch was deleted with the merge, so opening
+    # the bead would strand it in Stopped with no branch to resume from. It stays closed.
+    if run is not None and state.merged(issue, data):
+        return Answer(False, f"Not reopened: {bead} already merged, and its branch was deleted with the merge: "
+                             "reopening it would strand it open with no branch to resume from.")
     status, out = ask(project, ["bd", "reopen", bead])
     if status:
         return Answer(False, f"Not reopened: {out}")
-    run = runs.read(issue)
     if run is None:
         said = f"{bead} is open again and Ready: it never started."
     elif isinstance(restored := bring_back(project, run), Answer):
@@ -100,6 +105,8 @@ def cancel_plan(project: Path, bead: Any) -> dict:
         "worktree": run.worktree if run and Path(run.worktree).exists() else "",
         "kept": kept,
         "branch": run.branch if run else "",
+        # Whether origin holds the branch: the panel promises GitHub only where this is true.
+        "origin": bool(run and on_origin(project, run.branch)),
     } | ({} if under is None else {"children": [{"id": i["id"], "title": i["title"]} for i in under]})
 
 

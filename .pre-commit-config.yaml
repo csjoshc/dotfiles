@@ -146,7 +146,7 @@ repos:
         name: syntax check (Lua, PowerShell, zsh, bash, JavaScript, JSON, TOML, plist, YAML)
         # Pre-push only: parses every shipped config so Windows/WSL breakage shows up on the Mac.
         # luac, pwsh, node and PyYAML are optional; a missing one prints SKIP and does not fail.
-        entry: python -B utils/tools/syntax_check.py
+        entry: python -B obsidian/syntax_check.py
         language: python
         stages: [pre-push]
         types_or: [lua, powershell, zsh, shell, javascript, json, toml, plist, yaml]

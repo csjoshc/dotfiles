@@ -51,11 +51,11 @@ export const initialState = (fromUrl = {}) => ({
   bulk: [], // uids checked for a bulk action
   hovered: null, // a uid
   drawer: null, // {uid, part}: part is the drawer part to scroll to, or null
-  dialog: null, // {name, uid, seed}: name is new-task, cancel, merge, help or attention
+  dialog: null, // {name, uid, seed}: name is new-task, cancel, merge, stop, help or attention
   zoom: 100, // per cent; the app loads and saves it, and alerts, in localStorage
   alerts: true, // the owner's switch, not whether the browser allows a notification
   pending: {}, // uid -> the verbs pressed and not yet answered
-  refusals: [], // {uid, verb, said}: presses the server refused, in the server's words
+  refusals: [], // {uid, verb, said, done?}: a press's answer in the server's words; refusals are toasted, a done one confirms inline
   notices: [], // {uid, requestId}: permission requests not yet shown as a notification
   restart: { state: "idle", version: "", reason: "" }, // what the server says of a restart
   serving: [], // versions that served recently: more than one is a page and its data apart
@@ -170,6 +170,21 @@ function context(state, back) {
 // The dialog an openDialog action names: `uid` for cancel and merge, `seed` for a seeded New task.
 const dialogOf = (action) => ({ name: action.name, uid: action.uid ?? null, seed: action.seed ?? null });
 
+// The settled case of the reducer below: a refusal keeps the server's words, and `inline` when the view
+// that was pressed tells it, so the toasts leave it out. A success with a sentence is kept marked done,
+// so the pressed view confirms inline beside its button; the toasts leave a done one out too. A success
+// with no sentence (Open, Copy) by design clears the task's confirmed entries across verbs, or an
+// earlier press's sentence would stay as the latest confirmation.
+function settledOf(state, { uid, verb, said, done, inline }) {
+  const { [uid]: out = [], ...pending } = state.pending;
+  const still = out.filter((each) => each !== verb);
+  if (still.length) pending[uid] = still;
+  if (done && !said) return { ...state, pending, refusals: pruneList(state.refusals, (each) => each.done && each.uid === uid) };
+  const refusal = { uid, verb, said, ...(done ? { done: true } : {}), ...(inline ? { inline } : {}) };
+  const kept = done ? state.refusals.filter((each) => !(each.done && each.uid === uid && each.verb === verb)) : state.refusals;
+  return { ...state, pending, refusals: [...kept, refusal] };
+}
+
 function reducer(state, action) {
   switch (action.type) {
     case "snapshot":
@@ -261,16 +276,8 @@ function reducer(state, action) {
       const refusals = state.refusals.filter((each) => each.uid !== uid || each.verb !== verb);
       return { ...state, pending: { ...state.pending, [uid]: [...out, verb] }, refusals };
     }
-    case "settled": {
-      const { uid, verb, said, done, inline } = action;
-      const { [uid]: out = [], ...pending } = state.pending;
-      const still = out.filter((each) => each !== verb);
-      if (still.length) pending[uid] = still;
-      // Success says nothing, because the live event moves the card. A refusal keeps the server's words,
-      // and `inline` when the view that was pressed tells it, so the toasts leave it out.
-      const refusal = inline ? { uid, verb, said, inline } : { uid, verb, said };
-      return { ...state, pending, refusals: done ? state.refusals : [...state.refusals, refusal] };
-    }
+    case "settled":
+      return settledOf(state, action);
     case "dismissNotice": {
       const others = (each) => each !== action.notice;
       return { ...state, notices: state.notices.filter(others), refusals: state.refusals.filter(others) };

@@ -35,7 +35,10 @@ function ageWords(seconds) {
   return `for ${Math.floor(seconds / 86400)} d`;
 }
 
-/** The hand-off a task carries: how long its command has stood, and Reclaim once it may be lost. */
+/**
+ * The hand-off a task carries: how long its command has stood, the channel its replies travel by
+ * with how many are held on it, and Reclaim once the command may be lost.
+ */
 function HandedChip({ task, root }) {
   const hand = task.handoff;
   if (!hand) return null;
@@ -43,6 +46,7 @@ function HandedChip({ task, root }) {
     <div id={`${root}-handoff`} className="drawer-handoff">
       <span className="drawer-chip" data-aged={hand.aged || undefined}>
         Handed to a terminal {ageWords(hand.age)}
+        {hand.channel && hand.held != null ? ` · Replies by ${hand.channel}: ${hand.held} held` : ""}
       </span>
       {hand.aged && (
         <button
