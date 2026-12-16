@@ -61,6 +61,15 @@ async function start(task, { harness, plan }) {
   return api.post("/act", { task, ...startBody(read.plan, picked) });
 }
 
+// Open answers the av-attach link alone, and only once the server's hand-off has landed: launch it
+// then, never on a refusal, so no terminal opens on a session the server still holds.
+async function openLink(task) {
+  const answer = await api.post("/act", { task, verb: "open" });
+  if (!answer.done) return answer;
+  window.open(answer.said, "_blank", "noopener");
+  return answer;
+}
+
 // The answer is the command alone. A browser that refuses the clipboard leaves the command to be
 // copied by hand, so the refusal carries it.
 async function copy(task) {
@@ -78,6 +87,16 @@ async function changes(task) {
   const answer = await api.post("/diff", { task });
   if (answer.done && answer.url) window.open(answer.url, "_blank", "noopener");
   return answer;
+}
+
+// What a press posts, by verb: the ones this client has a case for, and every other verb a step of
+// the server's, a verb this client has no case for included.
+async function answerFor(task, verb, extra) {
+  if (STARTS.includes(verb)) return start(task, extra);
+  if (verb === "open") return openLink(task);
+  if (verb === "terminal") return copy(task);
+  if (verb === "diff") return changes(task);
+  return api.post("/act", { task, verb, ...(extra.request ? { request: extra.request } : {}) });
 }
 
 /**
@@ -101,12 +120,7 @@ export async function runAction(task, verb, extra = {}) {
   dispatch(pending(slot, verb));
   // A post that throws must not keep the slot pressed: the button would never answer again.
   try {
-    let answer;
-    if (STARTS.includes(verb)) answer = await start(task, extra);
-    else if (verb === "terminal") answer = await copy(task);
-    else if (verb === "diff") answer = await changes(task);
-    // Every other verb is a step of the server's, a verb this client has no case for included.
-    else answer = await api.post("/act", { task, verb, ...(extra.request ? { request: extra.request } : {}) });
+    const answer = await answerFor(task, verb, extra);
     const done = answer?.done === true;
     // Success says nothing: the live event moves the card.
     const said = done ? "" : answer?.said || "The server did not say why";

@@ -79,9 +79,9 @@ def test_a_started_plan_epic_is_a_task_with_an_agent():
     # red-first: exempt preservation; a plan the board started follows its agent and its pull as any task does.
     run = _started("csjoshc/x")
     epic, data = _plan_board(_issue("p-1.1", status="in_progress", deps=_CHILD), status="in_progress", **run)
-    assert (state.task_state(epic, data), state.actions(epic, data)) == ("stopped", ("resume", "reply", "diff", "terminal", "cancel"))
+    assert (state.task_state(epic, data), state.actions(epic, data)) == ("stopped", ("resume", "reply", "diff", "open", "terminal", "cancel"))
     data["agents"] = {"p-1": {"status": "working"}}
-    assert (state.task_state(epic, data), state.actions(epic, data)) == ("working", ("reply", "diff", "terminal", "stop", "cancel"))
+    assert (state.task_state(epic, data), state.actions(epic, data)) == ("working", ("reply", "diff", "open", "terminal", "stop", "cancel"))
     # Its pull request, the plan's, is open: In review, with the Merge.
     data["pulls"] = {"p-1": {"number": 9, "state": "open", "url": _url(9)}}
     assert state.task_state(epic, data) == "in_review" and state.actions(epic, data)[0] == "merge"

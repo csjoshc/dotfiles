@@ -187,7 +187,7 @@ def _action(i: dict, data: dict, name: str, verb: str, primary: str) -> dict:
     if verb == "resume" and state.handed(i):
         tip = state.TAKE_BACK
     disabled = ""
-    if verb == "terminal":
+    if verb in ("terminal", "open"):
         disabled = state.no_terminal(i, data)
     elif verb == "merge":
         disabled = data.get("merge") or ""

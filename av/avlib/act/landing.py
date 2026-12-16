@@ -55,7 +55,7 @@ from avlib import passkey, pulls, runs
 from avlib.acp import harnesses, supervisor
 from avlib.act import autocontinue, hooks, lifecycle, plans, press, refresher, review, teardown
 from avlib.act.cancelling import cancel, reopen
-from avlib.act.handoff import hand_off, reclaim
+from avlib.act.handoff import hand_off, open_in_terminal, reclaim
 from avlib.act.lifecycle import resume, start, stop, try_again
 from avlib.act.messages import DETAILS_CAP, TITLE_CAP, answer, still
 from avlib.act.press import FETCH_TIMEOUT, SAID_CAP, TIMEOUT, Answer, Press, Refused, ask, beads, named, offered, show
@@ -501,8 +501,8 @@ _CALLS: dict[str, Callable[[str], list[str]]] = {
     "release": lambda bead: ["bd", "update", bead, "--status", "open", "--assignee", "", "--force"],
 }
 # A task's actions this module runs, by the board's action words (board.ACTIONS). Merge has its own route.
-ACTIONS = ("start", "trust_start", "stop", "resume", "try_again", "allow", "deny", "cancel", "reopen", "terminal", "take_back", "review",
-           "still")
+ACTIONS = ("start", "trust_start", "stop", "resume", "try_again", "allow", "deny", "cancel", "reopen", "terminal", "open", "take_back",
+           "review", "still")
 
 # The most characters the permission request of an Allow or a Deny may hold: the cap a board's shell
 # cuts a press to (a bead's is press.BEAD_CAP). A longer one is refused before the tracker is read. A
@@ -585,6 +585,7 @@ _RUN: dict[str, Callable[[Path, dict, dict, Press], Answer]] = {
     "cancel": cancel,
     "reopen": reopen,
     "terminal": hand_off,
+    "open": open_in_terminal,
     "take_back": reclaim,
     "review": review.request_review,
     "still": still,

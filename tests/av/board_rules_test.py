@@ -70,7 +70,7 @@ def test_offer_rules_are_a_chain(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(state, "OFFERS", (first, second))
     assert state.actions(task, data) == ("one", "two")
-    assert seen == [("reply", "diff", "terminal", "stop", "cancel"), ("one",)]
+    assert seen == [("reply", "diff", "open", "terminal", "stop", "cancel"), ("one",)]
 
 
 
