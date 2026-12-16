@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import queue
 import secrets
+import sys
 import threading
 import urllib.parse
 from collections.abc import Iterable, Mapping
@@ -313,7 +314,9 @@ def fill_delivery(data: dict[str, Any]) -> None:
         try:
             sent["held"] = held_count(sent["subject"])
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
-            print(f"av: the held count for {sent['subject']} was not read: {err!r}", flush=True)
+            # Stderr, not stdout: `av task --json` fills delivery before printing its one JSON
+            # object there, and the server log takes the same stream.
+            print(f"av: the held count for {sent['subject']} was not read: {err!r}", file=sys.stderr, flush=True)
 
 
 def thread_rows() -> list[dict[str, Any]]:

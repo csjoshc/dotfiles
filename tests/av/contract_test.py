@@ -283,3 +283,19 @@ def test_a_malformed_journal_hides_one_subjects_held_count_and_no_others(tmp_pat
     deliver.fill_delivery(data)
     assert "held" not in data["delivery"]["bad"]
     assert data["delivery"]["good"]["held"] == 1
+
+
+@pytest.mark.pure
+def test_a_malformed_journal_fill_keeps_stdout_for_the_one_json_object(tmp_path, capsys):
+    # `av task --json` promises the one JSON object on stdout and fills delivery first (av.py
+    # cmd_task): a malformed journal's failure must land on stderr, never ahead of that object.
+    bad = str(tmp_path / "bad.md")
+    journal = threads.journal_path(bad)
+    journal.parent.mkdir(parents=True, exist_ok=True)
+    journal.write_text("123\n")
+    data = {"delivery": {"bad": {"subject": bad}}}
+    deliver.fill_delivery(data)
+    print(json.dumps({"ok": True, "tasks": []}))  # cmd_task's own stdout write, after the fill
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {"ok": True, "tasks": []}
+    assert "was not read" in captured.err and "was not read" not in captured.out
