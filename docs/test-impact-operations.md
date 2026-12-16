@@ -77,7 +77,7 @@ This repo sets `archive_generations = 3` and `max_bytes = 2147483648` (2GiB whol
 ## Staleness shape
 
 - Staleness is whole-file plus listing sensitivity: a unit reruns when a file it read changed, or a listing it read is sensitive to the change.
-- Line precision was retired 2026-12-11 (replay: 5 of 5753 selections avoided, median 0; see `tests/tools/REPLAY.md`).
+- Line precision was retired 2026-12-11 (replay: 5 of 5753 selections avoided, median 0; see `lib/tests/tools/REPLAY.md`).
 - Records written by older runs may carry executed-line maps; they are ignored, never trusted.
 - Adopters should drop `COVERAGE_FILE`, `COVERAGE_PROCESS_START` and `VITEST_COVERAGE_FILE` and any coverage wrapper from their `test-impact.toml`; keeping them is harmless but wastes the instrumentation.
 

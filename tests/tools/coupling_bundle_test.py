@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
-from coupling_support import committed, coupling
+from tooling.coupling_support import committed, coupling
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib/tools"))  # link-ok: base package owns the repository tooling
 
