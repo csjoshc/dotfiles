@@ -73,8 +73,12 @@ _WANTS = {
     "move": "move a file",
     "fetch": "open a web page",
 }
-# The line of a card whose agent offers no Allow but one that always allows, which the board never sends.
-ONLY_ALWAYS = "This agent only offers to always allow; answer it in its terminal (Copy attach command)."
+# The line of a card whose agent offers no Allow or Deny the board can send (an always-allow only,
+# which the board never sends): Reply waits for its next turn, or the terminal answers it.
+NO_ANSWER = (
+    "This agent offers no Allow or Deny the board can send; Reply waits for its next turn, "
+    "or answer it in its terminal (Copy attach command)."
+)
 
 # How a reply reaches a session handed to a terminal, by its harness (`avlib.harness`): the word the
 # drawer's hand-off chip shows beside how many of the task's requests are held on that channel.
@@ -267,7 +271,7 @@ def _card(agent: dict | None) -> dict | None:
         "shown": card["shown"],
         "allow": card["allow"],
         "deny": card["deny"],
-        "note": "" if card["allow"] else ONLY_ALWAYS,
+        "note": "" if card["allow"] or card["deny"] else NO_ANSWER,
     }
 
 
