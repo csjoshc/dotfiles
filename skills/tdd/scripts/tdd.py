@@ -41,6 +41,7 @@ from pathlib import Path
 TEST_PATTERNS = ("tests/*.py", "tests/**/*.py", "harness/tests/*.py", "lib/tests/*.py", "lib/tests/**/*.py",
                  "llm/tests/*.py", "llm/tests/**/*.py", "git/tests/*.py", "git/tests/**/*.py",
                  "bin/tests/*.py", "bin/tests/**/*.py", "zsh/tests/*.py", "zsh/tests/**/*.py",
+                 "wezterm/tests/*.py", "wezterm/tests/**/*.py",
                  "skills/*.py", "skills/**/*.py", "work_template/tests/*.py")
 # The pushed base: a ceiling may not rise above the count there, or one change raises both.
 BASE = "origin/main"
