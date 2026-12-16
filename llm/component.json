@@ -7,11 +7,19 @@
     "mac",
     "wsl"
    ],
-   "installed": "local-llm-installed",
+   "installed": [
+    "bash",
+    "llm/status.sh",
+    "local-llm-installed"
+   ],
    "owns": [
     "llm/**"
    ],
-   "check": "local-llm",
+   "check": [
+    "bash",
+    "llm/status.sh",
+    "local-llm"
+   ],
    "apply": [
     "python3",
     "llm/local_llm.py",
@@ -25,5 +33,7 @@
    "risk": "ask"
   }
  ],
- "deps": []
+ "deps": [
+  "lib"
+ ]
 }

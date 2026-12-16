@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The one caller of skillshare: bootstrap.sh (phase 4), wsl/agents.sh and dt through utils/lib/check.sh skills.
-# Usage: utils/lib/skills.sh status | apply [--dry-run]; sourced, it defines skills_status and skills_apply.
+# The one caller of skillshare: bootstrap.sh (phase 4), wsl/agents.sh and dt (the skills
+# component's check and apply in skills/component.json).
+# Usage: skills/skills.sh status | apply [--dry-run]; sourced, it defines skills_status and skills_apply.
 #   status  silent and 0 when every target is in sync and every pin matches; 1 with one line per
 #           problem: a target `skillshare diff` reports unsynced, or an entry of
 #           skills/.metadata.json whose directory is missing, is a symlink, whose files differ
@@ -26,7 +27,7 @@
 # A missing skills/.metadata.json means no pins.
 
 # Run directly, REPO is this checkout; sourced, the caller's (utils/lib/check.sh sets it).
-[[ ${BASH_SOURCE[0]} != "$0" ]] || REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+[[ ${BASH_SOURCE[0]} != "$0" ]] || REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 skills_tools() {
   command -v skillshare >/dev/null || { echo "skills: skillshare not installed (Brewfile / wsl/packages.tsv)"; return 1; }
@@ -148,14 +149,14 @@ skills_status() {
   pins=$(skills_pins) || { echo "DRIFT    skills/.metadata.json cannot be read"; return 1; }
   while IFS=$'\t' read -r name detail; do
     [[ -n $name ]] || continue
-    echo "DRIFT    skillshare target $name is not in sync ($detail); run utils/lib/skills.sh apply"
+    echo "DRIFT    skillshare target $name is not in sync ($detail); run skills/skills.sh apply"
     bad=1
   done <<<"$drift"
   while IFS=$'\t' read -r name state detail; do
     case $state in
-      missing) echo "MISSING  skills/$name (pinned in skills/.metadata.json); run utils/lib/skills.sh apply"; bad=1 ;;
-      symlink) echo "MISSING  skills/$name is a symlink, not the install pinned in skills/.metadata.json; run utils/lib/skills.sh apply"; bad=1 ;;
-      changed) echo "DRIFT    skills/$name differs from its pin in skills/.metadata.json; run utils/lib/skills.sh apply"; bad=1 ;;
+      missing) echo "MISSING  skills/$name (pinned in skills/.metadata.json); run skills/skills.sh apply"; bad=1 ;;
+      symlink) echo "MISSING  skills/$name is a symlink, not the install pinned in skills/.metadata.json; run skills/skills.sh apply"; bad=1 ;;
+      changed) echo "DRIFT    skills/$name differs from its pin in skills/.metadata.json; run skills/skills.sh apply"; bad=1 ;;
       hidden) skills_fail_hidden "$name" "$detail"; bad=1 ;;
     esac
   done <<<"$pins"
@@ -241,6 +242,6 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
   case "$*" in
     status) skills_status ;;
     apply | "apply --dry-run") skills_apply "${@:2}" ;;
-    *) echo "usage: utils/lib/skills.sh status | apply [--dry-run]" >&2; exit 2 ;;
+    *) echo "usage: skills/skills.sh status | apply [--dry-run]" >&2; exit 2 ;;
   esac
 fi

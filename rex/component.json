@@ -6,12 +6,19 @@
    "platforms": [
     "mac"
    ],
-   "installed": "rex-installed",
-   "owns": [
-    "rex/**",
-    "utils/lib/rex.sh"
+   "installed": [
+    "bash",
+    "rex/status.sh",
+    "rex-installed"
    ],
-   "check": "rex",
+   "owns": [
+    "rex/**"
+   ],
+   "check": [
+    "bash",
+    "rex/status.sh",
+    "rex"
+   ],
    "apply": null,
    "activate": {
     "kind": "reload",
@@ -27,6 +34,7 @@
   }
  ],
  "deps": [
-  "herdr"
+  "herdr",
+  "lib"
  ]
 }

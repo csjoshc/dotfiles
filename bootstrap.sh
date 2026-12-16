@@ -45,7 +45,8 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 . "$REPO/utils/lib/packs.sh"
 . "$REPO/vscode/vscode.sh"  # link-ok: the setup library lives with the settings it copies
 . "$REPO/lib/shell/links.sh"  # link-ok: base package owns the shared shell library
-. "$REPO/utils/lib/rex.sh"
+. "$REPO/rex/status.sh"
+. "$REPO/rex/setup.sh"
 . "$REPO/packages/brew_status.sh"
 . "$REPO/utils/lib/status.sh"
 # The base libraries name no folder's files; the root caller names the ones they install.
@@ -217,9 +218,9 @@ agent_sync() {
   echo "== agent-sync: skills into each agent"
   # A missing skillshare binary is reported inside skills.sh (Brewfile / wsl/packages.tsv).
   if (( DRY )); then
-    "$REPO/utils/lib/skills.sh" apply --dry-run || { echo "WARN     skills.sh apply --dry-run failed"; INCOMPLETE=1; }
+    "$REPO/skills/skills.sh" apply --dry-run || { echo "WARN     skills.sh apply --dry-run failed"; INCOMPLETE=1; }
   else
-    "$REPO/utils/lib/skills.sh" apply || { echo "WARN     skills.sh apply failed; re-run it by hand"; INCOMPLETE=1; }
+    "$REPO/skills/skills.sh" apply || { echo "WARN     skills.sh apply failed; re-run it by hand"; INCOMPLETE=1; }
   fi
   template=$sync/references/mcp.example.json
   if [[ ! -e $master && ! -L $master && ! -f $template ]]; then
