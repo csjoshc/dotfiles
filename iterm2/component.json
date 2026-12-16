@@ -21,6 +21,11 @@
    "apply": [
     "iterm2/install.sh"
    ],
+   "emit": [
+    "python3",
+    "-B",
+    "iterm2/emit_bindings.py"
+   ],
    "activate": {
     "kind": "rerun",
     "safe": true

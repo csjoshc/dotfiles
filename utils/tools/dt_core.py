@@ -51,7 +51,7 @@ def _validate_entry(raw: Any, where: str, shared_scripts: tuple[str, ...]) -> di
     # A string installed or check runs the shared dispatcher the adapter supplied: "check": "base-links" is
     # ["utils/lib/check.sh", "base-links"] spelled by the adapter, so a folder's fragment spells no path for it.
     probes = {}
-    for key in ("installed", "check", "apply"):
+    for key in ("installed", "check", "apply", "emit"):
         value = raw.get(key)
         if isinstance(value, str) and key in ("installed", "check"):
             if not value.split():
@@ -61,7 +61,7 @@ def _validate_entry(raw: Any, where: str, shared_scripts: tuple[str, ...]) -> di
             what = "an argv list or a check.sh dispatch string" if key in ("installed", "check") else "an argv list, not a string"
             raise ManifestError(f"{name}: {key} must be {what}")
         probes[key] = value
-    installed, check, apply = probes["installed"], probes["check"], probes["apply"]
+    installed, check, apply, emit = probes["installed"], probes["check"], probes["apply"], probes["emit"]
     if not owns and check is None:
         raise ManifestError(f"{name}: a check-only component (owns empty) needs a check")
     activate = raw.get("activate") or {"kind": "none", "safe": True}
@@ -79,7 +79,7 @@ def _validate_entry(raw: Any, where: str, shared_scripts: tuple[str, ...]) -> di
     if risk not in RISKS:
         raise ManifestError(f"{name}: risk must be one of {', '.join(RISKS)}")
     return {"id": cid, "title": raw.get("title", cid), "platforms": platforms, "installed": installed,
-            "owns": owns, "check": check, "apply": apply,
+            "owns": owns, "check": check, "apply": apply, "emit": emit,
             "activate": {"safe": True, **activate}, "risk": risk, "apply_timeout": raw.get("apply_timeout"),
             "check_timeout": raw.get("check_timeout")}
 
@@ -125,16 +125,16 @@ def lint(manifest: list[dict[str, Any]], unowned: list[str], files: list[str],
     for entry in manifest:
         if not entry["owns"]:
             continue
-        for key in ("check", "apply"):
-            for arg in entry[key] or []:
+        for key in ("check", "apply", "emit"):
+            for arg in entry.get(key) or []:
                 script = arg.removeprefix("./")
                 if script in tracked and script not in shared_scripts and not owned_files([script], entry["owns"]):
                     problems.append(f"component '{entry['id']}' {key} runs {script}, outside its owns")
     accounted = [g for e in manifest for g in e["owns"]] + unowned
     sourced = sourced or {}
     for entry in manifest:
-        for key in ("check", "apply"):
-            for script in sorted({a.removeprefix("./") for a in entry[key] or []} & set(sourced)):
+        for key in ("check", "apply", "emit"):
+            for script in sorted({a.removeprefix("./") for a in entry.get(key) or []} & set(sourced)):
                 problems += [f"component '{entry['id']}' {key} runs {script}, which sources {dep}: "
                              "owned by no component and not in unowned"
                              for dep in sourced[script] if dep in tracked and not owned_files([dep], accounted)]
@@ -252,7 +252,7 @@ def plan(manifest: list[dict[str, Any]], ledger: dict[str, Any], observations: d
         applied = stamp.get("applied") if isinstance(stamp, dict) else None
         components.append({
             "id": entry["id"], "title": entry["title"], "state": state, "reason": reason,
-            "apply": entry["apply"], "activate": entry["activate"], "risk": entry["risk"],
+            "apply": entry["apply"], "emit": entry.get("emit"), "activate": entry["activate"], "risk": entry["risk"],
             "stored_hash": applied.get("hash") if isinstance(applied, dict) else None,
             "current_hash": obs.get("hash"),
             "check_output": _digest_output((obs.get("check") or {}).get("output", "")),

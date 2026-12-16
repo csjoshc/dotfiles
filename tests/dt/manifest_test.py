@@ -29,6 +29,38 @@ def test_real_manifest_validates():
     assert len(entries()) >= 20
 
 
+def _entry(**extra):
+    return {"id": "x", "owns": ["x/**"], "check": ["true"], **extra}
+
+
+def test_emit_absent_validates_as_none():
+    [entry] = dt_core.validate_manifest({"components": [_entry()]}, shared_scripts=("utils/lib/check.sh",))
+    assert entry["emit"] is None
+    assert entry["apply"] is None
+
+
+@pytest.mark.parametrize("emit", ["x/emit.py", [123], [], 42])
+def test_malformed_emit_is_rejected(emit):
+    with pytest.raises(dt_core.ManifestError, match=r"component 'x': emit must be an argv list, not a string"):
+        dt_core.validate_manifest({"components": [_entry(emit=emit)]}, shared_scripts=("utils/lib/check.sh",))
+
+
+def test_valid_emit_is_preserved_without_string_dispatch():
+    [entry] = dt_core.validate_manifest({"components": [_entry(emit=["python3", "-B", "x/emit.py"])]},
+                                        shared_scripts=("utils/lib/check.sh",))
+    assert entry["emit"] == ["python3", "-B", "x/emit.py"]
+
+
+def test_generator_discovery_matches_validated_emit_entries():
+    """The generator discovers producers with its own minimal glob; pin it to the validated manifest."""
+    import terminal_bindings
+
+    discovered = terminal_bindings.discover_producers(ROOT)
+    validated = sorted((e["id"], e["emit"]) for e in entries() if e["emit"] is not None)
+    assert [(p["id"], p["emit"]) for p in discovered] == validated
+    assert discovered, "the real repo declares producers"
+
+
 @pytest.mark.parametrize("platform,supported", [("mac", True), ("linux", True), ("wsl", True), ("windows", False)])
 def test_av_runtime_can_be_checked_and_repaired_on_its_supported_hosts(monkeypatch, platform, supported):
     dt = load_dt()
@@ -55,7 +87,7 @@ def test_real_manifest_argv_scripts_inside_owns():
     for entry in entries():
         if not entry["owns"]:
             continue
-        for key in ("check", "apply"):
+        for key in ("check", "apply", "emit"):
             for arg in entry.get(key) or []:
                 rel = os.path.normpath(arg)
                 # utils/lib/check.sh is the shared dispatcher, owned by no single component (dt lint exempts it).

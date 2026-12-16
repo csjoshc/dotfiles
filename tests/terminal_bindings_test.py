@@ -1,6 +1,9 @@
 """Contract checks for generated terminal shortcut records."""
+import hashlib
+import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -16,7 +19,8 @@ sys.path.insert(0, str(ROOT / "utils" / "tools"))
 import terminal_bindings as matrix  # noqa: E402
 
 # tests/suites/wezterm.sh also runs this file under bare `python3 -I`, so it imports nothing outside the
-# stdlib and carries no pytest mark; it starts no process either way.
+# stdlib and carries no pytest mark. The producer tests start short python emits (fake ones, then the
+# real fingerprint emits); the native emit equality test starts WezTerm only when a binary is present.
 
 
 class NativeExportTests(unittest.TestCase):
@@ -103,19 +107,26 @@ class ReferenceTests(unittest.TestCase):
 
 
 class ValidationTests(unittest.TestCase):
-    def test_headless_check_is_specific_to_native_linux(self):
-        with mock.patch.dict(os.environ, {"WEZTERM_TEST_BIN": ""}):
-            for runtime in ("linux", "wsl", "windows", "mac"):
-                with self.subTest(runtime=runtime), \
-                        mock.patch.object(matrix, "current_host", return_value={"runtime": runtime}):
-                    self.assertEqual(matrix.headless_check(), runtime == "linux")
-                    self.assertFalse(matrix.headless_check("/path/to/wezterm"))
-
-    def test_stale_definitions_are_rejected(self):
-        # The reference carries a fingerprint per source, so a changed shortcut is caught before it ships.
-        with mock.patch.object(matrix, "definition_fingerprints", return_value={}):
-            with self.assertRaisesRegex(ValueError, "Stale terminal binding definitions"):
+    def test_stale_committed_record_fingerprint_is_rejected(self):
+        # Each committed producer record carries its sources' fingerprints, so a changed
+        # shortcut definition is caught against the live --fingerprint emits before it ships.
+        with mock.patch.object(matrix, "live_fingerprints", return_value={"iterm2": {}, "wezterm-herdr": {}}):
+            with self.assertRaisesRegex(ValueError, "Stale terminal binding"):
                 matrix.checked_reference()
+
+    def test_real_fingerprint_emits_match_the_committed_records_without_a_binary(self):
+        committed = matrix.committed_records(ROOT)
+        self.assertEqual(matrix.live_fingerprints(ROOT),
+                         {pid: env["source_fingerprint"] for pid, env in committed.items()})
+
+    def test_wezterm_emit_matches_the_committed_live_record(self):
+        # Native semantics freshness: the records-mode emit (which spawns WezTerm) must
+        # reproduce the committed record; the fingerprint check alone cannot see this.
+        mac = Path("/Applications/WezTerm.app/Contents/MacOS/wezterm")
+        if not (os.environ.get("WEZTERM_TEST_BIN") or shutil.which("wezterm") or mac.is_file()):
+            self.skipTest("no WezTerm binary on this host")
+        targets = matrix.assemble_targets(matrix.run_emits(ROOT))
+        self.assertEqual(targets, matrix.assemble_targets(matrix.committed_records(ROOT)))
 
     def test_duplicate_ids_collisions_and_missing_targets_fail_closed(self):
         row = {"id": "pane.close", "status": "configured", "chord": "⌘W"}
@@ -136,6 +147,148 @@ class ValidationTests(unittest.TestCase):
             matrix.validate_targets({**targets, "windows-terminal": [row]}, gaps)
         with self.assertRaisesRegex(ValueError, "unexpected gap targets"):
             matrix.validate_targets(targets, {**gaps, "windows-terminal": {}})
+
+
+def _row(behavior, chord):
+    return {"id": behavior, "status": "configured", "chord": chord}
+
+
+def _fake_script(pid, targets, mode="ok"):
+    lines = [
+        "import hashlib, json, pathlib, sys, time",
+        "here = pathlib.Path(__file__).resolve().parent",
+        f"with open(here.parent / 'order.log', 'a', encoding='utf-8') as log: log.write({pid!r} + '\\n')",
+    ]
+    if mode == "fail":
+        lines.append("sys.exit(3)")
+    if mode == "hang":
+        lines.append("time.sleep(5)")
+    if mode == "badjson":
+        lines.append("print('not json')")
+        lines.append("sys.exit(0)")
+    lines += [
+        "fp = hashlib.sha256((here / 'source.txt').read_text(encoding='utf-8').encode('utf-8')).hexdigest()",
+        f"env = {{'producer': {pid!r}, 'schema': 1, 'source_fingerprint': {{'source.txt': fp}}}}",
+    ]
+    if mode == "wrongid":
+        lines.append("env['producer'] = 'someone-else'")
+    if mode == "badschema":
+        lines.append("env['schema'] = 2")
+    if mode != "notargets":
+        lines.append(f"if '--fingerprint' not in sys.argv: env['targets'] = {targets!r}")
+    lines.append("print(json.dumps(env))")
+    return "\n".join(lines) + "\n"
+
+
+class ProducerTests(unittest.TestCase):
+    """Fake producers in a temp root: discovery order, all-or-nothing writes, stale records."""
+
+    def make_root(self, producers):
+        """producers: (folder, pid, targets, mode, timeout-or-None) tuples in a temp repo root."""
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        for folder, pid, targets, mode, timeout in producers:
+            folder_path = root / folder
+            folder_path.mkdir(parents=True)
+            (folder_path / "source.txt").write_text(f"source of {pid}\n", encoding="utf-8")
+            (folder_path / "emit.py").write_text(_fake_script(pid, targets, mode), encoding="utf-8")
+            entry = {"id": pid, "emit": ["python3", "-B", f"{folder}/emit.py"]}
+            if timeout is not None:
+                entry["apply_timeout"] = timeout
+            (folder_path / "component.json").write_text(json.dumps({"components": [entry]}), encoding="utf-8")
+        gaps = matrix.gaps_path(root)
+        gaps.parent.mkdir(parents=True)
+        gaps.write_text(json.dumps({target: {} for target in matrix.TARGETS}), encoding="utf-8")
+        generated = matrix.reference_path(root)
+        generated.parent.mkdir(parents=True, exist_ok=True)
+        generated.write_text("sentinel-reference\n", encoding="utf-8")
+        records = matrix.records_dir(root)
+        records.mkdir(parents=True)
+        (records / "producer-a.json").write_text("sentinel-record\n", encoding="utf-8")
+        return root
+
+    @staticmethod
+    def standard_producers(mode_a="ok", mode_b="ok", timeout_b=None, targets_b=None):
+        # Folder order (alpha, zeta) is the reverse of producer-id order (producer-a, producer-b).
+        return [
+            ("zeta", "producer-a", {"iterm2-mac": [_row("pane.close", "⌘W")]}, mode_a, None),
+            ("alpha", "producer-b", targets_b or {"wezterm-mac": [_row("pane.close", "⌘W")],
+                                                  "wezterm-windows": [_row("pane.close", "Alt+W")]}, mode_b, timeout_b),
+        ]
+
+    def sentinels(self, root):
+        return (matrix.reference_path(root).read_bytes(),
+                (matrix.records_dir(root) / "producer-a.json").read_bytes())
+
+    def assert_sentinels_unchanged(self, root, before):
+        self.assertEqual(self.sentinels(root), before)
+
+    def test_producers_run_sorted_by_id_before_assembly(self):
+        root = self.make_root(self.standard_producers())
+        envelopes = matrix.run_emits(root)
+        self.assertEqual((root / "order.log").read_text(encoding="utf-8").splitlines(),
+                         ["producer-a", "producer-b"])
+        targets = matrix.assemble_targets(envelopes)
+        data = matrix.build_matrix(targets, {target: {} for target in matrix.TARGETS})
+        [behavior] = data["behaviors"]
+        self.assertEqual(behavior["targets"]["wezterm-windows"]["chord"], "Alt+W")
+        # Fingerprint mode omits targets and hashes the producer's own source file.
+        fps = matrix.run_emits(root, fingerprint_only=True)
+        for pid, folder in (("producer-a", "zeta"), ("producer-b", "alpha")):
+            self.assertNotIn("targets", fps[pid])
+            expect = hashlib.sha256((root / folder / "source.txt").read_text(encoding="utf-8").encode("utf-8")).hexdigest()
+            self.assertEqual(fps[pid]["source_fingerprint"], {"source.txt": expect})
+
+    def test_failed_timed_out_and_malformed_producers_abort_before_any_write(self):
+        cases = [
+            ("producer exit", self.standard_producers(mode_b="fail"), None),
+            ("producer timeout", self.standard_producers(mode_b="hang", timeout_b=1), None),
+            ("bad json", self.standard_producers(mode_b="badjson"), None),
+            ("wrong producer id", self.standard_producers(mode_b="wrongid"), None),
+            ("unknown schema", self.standard_producers(mode_b="badschema"), None),
+            ("missing targets", self.standard_producers(mode_b="notargets"), None),
+            ("duplicate target", self.standard_producers(
+                targets_b={"iterm2-mac": [_row("pane.close", "⌘W")]}), "duplicate target"),
+        ]
+        for label, producers, needle in cases:
+            with self.subTest(label=label):
+                root = self.make_root(producers)
+                before = self.sentinels(root)
+                with self.assertRaisesRegex(ValueError, needle or "producer-b"):
+                    matrix.apply_generator(root)
+                self.assert_sentinels_unchanged(root, before)
+                self.assertEqual(sorted(p.name for p in matrix.records_dir(root).iterdir()),
+                                 ["producer-a.json"])
+
+    def test_apply_writes_records_then_check_catches_tampering(self):
+        root = self.make_root(self.standard_producers())
+        matrix.apply_generator(root)
+        record = matrix.records_dir(root) / "producer-a.json"
+        committed = json.loads(record.read_text(encoding="utf-8"))
+        self.assertEqual(committed["producer"], "producer-a")
+        self.assertEqual(committed["targets"]["iterm2-mac"][0]["chord"], "⌘W")
+        self.assertTrue(matrix.checked_reference(root))
+        script = matrix.reference_path(root)
+        self.assertIn("⌘W", script.read_text(encoding="utf-8"))
+        # A tampered committed fingerprint fails the check gate.
+        committed["source_fingerprint"]["source.txt"] = "0" * 64
+        record.write_text(json.dumps(committed), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Stale terminal binding"):
+            matrix.checked_reference(root)
+        # And so does a changed producer source after the record is restored.
+        record.write_text(json.dumps({**committed, "source_fingerprint": {"source.txt": hashlib.sha256(
+            (root / "zeta/source.txt").read_text(encoding="utf-8").encode("utf-8")).hexdigest()}}), encoding="utf-8")
+        (root / "zeta/source.txt").write_text("changed\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Stale terminal binding"):
+            matrix.checked_reference(root)
+
+    def test_apply_never_reads_committed_records(self):
+        root = self.make_root(self.standard_producers())
+        (matrix.records_dir(root) / "producer-a.json").write_text("not even json\n", encoding="utf-8")
+        matrix.apply_generator(root)
+        reference = matrix.reference_path(root).read_text(encoding="utf-8")
+        self.assertIn("⌘W", reference)
 
 
 class ArtifactTests(unittest.TestCase):

@@ -46,6 +46,9 @@ The brew components sit in packages/component.json: packages/brew_status.sh owns
 checks and dt runs it directly, so no utils file names packages/.
 In `check` or `installed`, a string dispatches through `utils/lib/check.sh`: `"check": "base-links"`
 means `["utils/lib/check.sh", "base-links"]`.
+An optional `emit` argv declares a producer: the `terminal-bindings` generator discovers emit entries from the fragments (sorted by component id), runs them before rendering, and writes their envelopes to `lib/data/binding-records/`; emits print one JSON envelope to stdout and write nothing.
+`dt up terminal-bindings` alone runs the emits inside its apply, and `dt up --record terminal-bindings` cannot stamp it while the fingerprint check fails on stale committed records.
+The generator check runs `--fingerprint` emits only, so it needs no live terminal; regeneration runs the WezTerm emit in records mode.
 `vscode` and `obsidian` are notify-only: `dt` writes nothing there and shows `pending-activation` with a hint.
 `dt up` never runs that command, because it is a networked third-party build.
 The `rex` component (Mac) is skipped until `dt setup --rex` has linked `~/.config/rex/init.lua`; then it checks the link, the app settings and `rex config check`, and `dt up rex` reloads the config after a pull changes `rex/`.

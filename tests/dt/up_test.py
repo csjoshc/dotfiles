@@ -329,6 +329,43 @@ class UpTests(DtCase):
         self.assertFalse(first.exists())
         self.assertEqual(list(self.ledger()["components"]), ["b"])
 
+    def test_up_generator_alone_runs_emit_before_render(self):
+        # The generator is first in the manifest on purpose: single-id up must still run the
+        # emit inside the generator apply, and must not run the producer component's own apply.
+        order = self.base / "order.log"
+        emit_marker = self.base / "emit.marker"
+        producer_applied = self.base / "producer-apply.marker"
+        self.write("prod/emit.py", "import pathlib\n"
+                                   f"pathlib.Path({str(order)!r}).write_text('emit\\n')\n"
+                                   f"pathlib.Path({str(emit_marker)!r}).write_text('emit\\n')\n"
+                                   "print('{}')\n")
+        self.write("gen/gen.py", "import pathlib, subprocess, sys\n"
+                                 f"base = pathlib.Path({str(self.base)!r})\n"
+                                 "subprocess.run([sys.executable, '-B', str(base / 'repo/prod/emit.py')], check=True, capture_output=True)\n"
+                                 "assert (base / 'emit.marker').exists()\n"
+                                 "with open(base / 'order.log', 'a') as log:\n    log.write('gen\\n')\n"
+                                 "(base / 'repo/out/result.txt').parent.mkdir(exist_ok=True)\n"
+                                 "(base / 'repo/out/result.txt').write_text('generated\\n')\n")
+        generator = component("terminal-bindings", owns=["out/**"],
+                              apply=["python3", "-B", "gen/gen.py"], check=["test", "-f", "out/result.txt"],
+                              emit=["python3", "-B", "prod/emit.py"])
+        producer = component("producer", owns=["prod/**"], apply=sh(f"touch '{producer_applied}'"))
+        self.set_manifest(generator, producer)
+        result = self.up("terminal-bindings")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(order.read_text().splitlines(), ["emit", "gen"])
+        self.assertFalse(producer_applied.exists())
+        self.assertEqual(list(self.ledger()["components"]), ["terminal-bindings"])
+
+    def test_record_gates_on_failing_generator_check(self):
+        self.write("out/result.txt", "stale\n")
+        self.set_manifest(component("terminal-bindings", owns=["out/**"], check=["false"],
+                                    apply=sh(f"touch '{self.base / 'ran.marker'}'")))
+        result = self.up("--record", "terminal-bindings")
+        self.assertIn("not recorded, check failed", result.stdout)
+        self.assertFalse((self.base / "ran.marker").exists())
+        self.assertFalse(self.state.exists())
+
     def test_up_unknown_id_exits_2(self):
         self.set_manifest(component("a"))
         for flag in ([], ["--yes"], ["--activate"]):

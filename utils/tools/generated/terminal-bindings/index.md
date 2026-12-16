@@ -36,23 +36,22 @@ None of these statuses proves GUI functionality.
 
 ## Sources and checks
 
-- iTerm2: [native definitions](../../../../iterm2/lib/iterm_profile.py). Inherited helper entries remain unverified.
-- WezTerm: `wezterm/lib/shortcuts.lua` and `wezterm/lib/herdr_frontend.lua`, evaluated for both platforms using `herdr/bindings.json`.
+- iTerm2: [producer record](../../../../lib/data/binding-records/iterm2.json). Inherited helper entries remain unverified.
+- WezTerm: [producer record](../../../../lib/data/binding-records/wezterm-herdr.json), evaluated for both platforms using the Herdr input the producer fingerprints as bindings.json.
 - WezTerm runs without GUI handlers or a running server.
-- Herdr owns attention, and broadcast typing is a popup relay (`herdr/herdr_broadcast.py`).
+- Herdr owns attention, and broadcast typing is a popup relay.
 - Explicit tmux/native backups retain their own semantics in `PARITY.md`.
 - Gap reasons: [coverage exceptions](../../terminal-binding-gaps.json).
 - New behaviors require a record or explicit gap in every target.
-- Definitions: `iterm2/lib/iterm_profile.py`, `wezterm/lib/shortcuts.lua`, `wezterm/lib/platform.lua`,
-  `wezterm/export_bindings.lua`, `wezterm/lib/herdr_frontend.lua` and `herdr/bindings.json`;
-  their fingerprints are recorded in `utils/tools/terminal-binding-definitions.json`.
+- Source fingerprints: each producer record names its sources by local name with sha256 hashes,
+  and the check compares them with live `--fingerprint` emits.
 - Machine-readable records: [terminal-bindings.json](../terminal-bindings.json).
 - Stable behavior IDs can select records for tests and lookups; expected behavior still needs independent assertions.
 
 Regenerate: `python utils/tools/terminal_bindings.py`.
 Check without writing: `python utils/tools/terminal_bindings.py --check`.
 Pass `--wezterm PATH` or set `WEZTERM_TEST_BIN` if WezTerm is not on PATH (the standard Mac app bundle is also detected).
-On native Linux, the check verifies source fingerprints and generated Markdown. Regeneration uses WezTerm.
+On every platform the check verifies source fingerprints and generated Markdown, with no live terminal. Regeneration uses the WezTerm export.
 Source fingerprints also detect action-only definition changes; behavioral tests establish their meaning.
 Run contract checks: `python -X utf8 -B -I tests/terminal_bindings_test.py`.
-Existing behavioral suites remain under `iterm2/tests/` and `wezterm/tests/`.
+Existing behavioral suites remain under each terminal's own tests folder.

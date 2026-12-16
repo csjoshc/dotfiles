@@ -46,6 +46,12 @@ class LintTests(DtCase):
         self.assertIn("b/two.txt", result.stdout + result.stderr)
 
     @pytest.mark.slow
+    def test_lint_fails_on_emit_script_outside_owns(self):
+        result = self.lint(component("a", emit=["./b/two.txt"]), component("b"), component("c"))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertRegex(result.stdout + result.stderr, r"component 'a' emit runs b/two\.txt, outside its owns")
+
+    @pytest.mark.slow
     def test_lint_exempts_shared_check_dispatcher(self):
         self.write("utils/lib/check.sh", "#!/bin/sh\n")
         result = self.lint(component("a", check=["utils/lib/check.sh", "x"]), component("b"), component("c"), unowned=["utils/lib/**"])

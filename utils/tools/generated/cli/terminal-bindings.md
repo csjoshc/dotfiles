@@ -8,7 +8,7 @@ Source: `utils/tools/terminal_bindings.py`.
 
 ## utils/tools/terminal_bindings.py
 
-Generate the terminal Rosetta stone from native definitions; --check rejects drift.
+Generate the terminal Rosetta stone from producer records; --check rejects drift.
 
 ```text
 utils/tools/terminal_bindings.py [-h] [--check] [--wezterm WEZTERM]
