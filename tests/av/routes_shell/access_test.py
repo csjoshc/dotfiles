@@ -219,6 +219,8 @@ def test_sse_snapshot(servers, tmp_path, monkeypatch):
     subject = tmp_path / "doc.md"
     subject.write_text("x")
     monkeypatch.setattr(claude, "socket_for", lambda sid: None)
+    # The connect replay renders the doc; stub it so a pure test starts no cmark process.
+    monkeypatch.setattr(render, "render_markdown", lambda text: text)
     c = http.client.HTTPConnection(core.HOST, servers)
     c.request(
         "POST",
