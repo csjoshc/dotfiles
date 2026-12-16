@@ -60,7 +60,7 @@ def test_a_merge_tells_each_running_task_once(tracker: Tracker, host: Host, tui:
 def test_a_merge_marks_a_stopped_task_behind(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
     merged = opened(tracker, host, monkeypatch)
     bead = stopped(tracker)
-    offered = ("resume", "reply", "diff", "terminal", "cancel")
+    offered = ("resume", "reply", "diff", "open", "terminal", "cancel")
     assert shown(tracker, bead) == ("stopped", "Stopped", offered)
 
     answer = merge(tracker, merged)

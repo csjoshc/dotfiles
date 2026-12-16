@@ -49,16 +49,16 @@ def test_an_agents_own_needs_come_before_the_review_in_the_label():
 def test_request_review_is_offered_in_every_in_review_case():
     # Its agent asks a permission: Allow and Deny answer it, and Request review still follows View changes.
     issue, data = _reviewing(agent=_asking())
-    assert state.actions(issue, data) == ("allow", "deny", "merge", "diff", "review", "terminal", "cancel")
+    assert state.actions(issue, data) == ("allow", "deny", "merge", "diff", "review", "open", "terminal", "cancel")
     # Its agent failed.
     issue, data = _reviewing(agent={"status": "failed", "cause": "lost its model"})
     assert state.actions(issue, data) == ("merge", "diff", "review", "try_again", "cancel")
     # Neither: its agent works.
     issue, data = _reviewing(agent={"status": "working"})
-    assert state.actions(issue, data) == ("merge", "diff", "review", "reply", "terminal", "cancel")
+    assert state.actions(issue, data) == ("merge", "diff", "review", "reply", "open", "terminal", "cancel")
     # And the pull request is a draft, which GitHub does not merge: no Merge, the review still offered.
     issue, data = _reviewing(agent={"status": "working"}, pull_state="draft")
-    assert state.actions(issue, data) == ("diff", "review", "reply", "terminal", "cancel")
+    assert state.actions(issue, data) == ("diff", "review", "reply", "open", "terminal", "cancel")
     # It is never the filled button.
     assert state.PRIMARY["in_review"] == ("allow", "deny", "merge")
 

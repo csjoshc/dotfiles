@@ -303,6 +303,13 @@ ACTIONS = {
     ),
     "allow": ("Allow", "Answers the agent's permission request: it may run the command or touch the file it named."),
     "deny": ("Deny", "Answers the agent's permission request: it may not run that command or touch that file."),
+    "open": (
+        "Open",
+        "Opens this conversation in a terminal, in its worktree, through the av-attach link. If this server's "
+        "agent holds it, the board hands it off first - recorded, and the agent released - so only that "
+        "terminal writes it; the task shows Handed to a terminal until Resume takes it back. Copy attach "
+        "command copies the command instead, as a fallback.",
+    ),
     "terminal": (
         "Copy attach command",
         "Copies the command that continues this conversation in the agent's own TUI, in its worktree: paste it in "
@@ -346,9 +353,9 @@ _OFFERS = {
     "starting": ("cancel",),
     "waiting": ("cancel",),
     "held": ("release",),
-    "working": ("reply", "diff", "terminal", "stop", "cancel"),
+    "working": ("reply", "diff", "open", "terminal", "stop", "cancel"),
     "failed": ("try_again", "diff", "cancel"),
-    "stopped": ("resume", "reply", "diff", "terminal", "cancel"),
+    "stopped": ("resume", "reply", "diff", "open", "terminal", "cancel"),
     "done": (),
     "cancelled": ("reopen",),
 }
@@ -371,7 +378,7 @@ def actions(i: dict, data: dict) -> tuple[str, ...]:
     each rule of `OFFERS` in order until one empties the offer. Ready offers Trust and start in Start's place when the task's
     harness needs the folder trusted. Needs you offers Allow and Deny when the agent asks a
     permission, else Reply. In review offers no Merge for a draft, which GitHub does not merge, and
-    Copy attach command while an agent runs, else Resume, beside it when the task was handed to a terminal.
+    Open and Copy attach command while an agent runs, else Resume, beside it when the task was handed to a terminal.
     Its agent's own needs are offered there too, each in Reply's place, since the agent would not read one: Allow
     and Deny when it asks a permission, Try again when it failed."""
     name, bead = task_state(i, data), i["id"]
@@ -385,15 +392,15 @@ def actions(i: dict, data: dict) -> tuple[str, ...]:
         answer = tuple(a for a in ("allow", "deny") if request[a]) if request else ("reply",)
         # A silent turn is the only one a Still working press can clear: it offers it after the answer.
         still = ("still",) if agent and "silent" in agent else ()
-        so_far = (*answer, *still, "diff", "terminal", "stop", "cancel")
+        so_far = (*answer, *still, "diff", "open", "terminal", "stop", "cancel")
     elif name == "in_review":
         merge = () if data["pulls"][bead]["state"] == "draft" else ("merge",)
         if request := request_of(agent):
-            so_far = (*(a for a in ("allow", "deny") if request[a]), *merge, "diff", "terminal", "cancel")
+            so_far = (*(a for a in ("allow", "deny") if request[a]), *merge, "diff", "open", "terminal", "cancel")
         elif agent and agent.get("status") == "failed":
             so_far = (*merge, "diff", "try_again", "cancel")
         else:
-            so_far = (*merge, "diff", "reply", *(("terminal",) if agent else ("resume", "terminal") if handed(i) else ("resume",)), "cancel")
+            so_far = (*merge, "diff", "reply", *(("open", "terminal") if agent else ("resume", "open", "terminal") if handed(i) else ("resume",)), "cancel")
     else:
         so_far = _OFFERS[name]
     # A handed-off task may have lost its command: reclaim takes the hand-off back without a resume.

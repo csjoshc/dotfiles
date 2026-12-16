@@ -9,13 +9,15 @@ any other.
 
 A link is a verb, never a command. It names a harness row and a session, and the helper takes the words to
 run from its own tables (harnesses.HARNESSES, PROMPTS). Any web page can open an av-attach link, so the most one
-can do is resume a known harness's session in some folder. `parse` is that boundary. A link that starts a
-harness is refused: no av writes one, and each verb a link may name is one more a page can ask for.
+can do is resume a known harness's session in some folder. `parse` is that boundary, and `link` writes only
+what `parse` accepts back. A link that starts a harness is refused: no av writes one, and each verb a link
+may name is one more a page can ask for.
 """
 
 from __future__ import annotations
 
 import getpass
+import os
 import re
 import secrets
 import shlex
@@ -212,6 +214,19 @@ def parse(url: str) -> Attach | Refusal:
     return _wrong(found) or Attach(
         found["machine"], found["host"], found["user"], found["cwd"], found["harness"], found["session"],
         prompt=found.get("prompt", ""))
+
+
+def link(identity: Identity, cwd: str | Path, harness: str, session: str, prompt: str = "") -> str | Refusal:
+    """The link a server writes to open `session` of `harness` in `cwd` on `identity`'s machine, or the
+    Refusal `parse` gives it: only a link `parse` accepts is ever written, so a folder a shell could
+    misread, a session that is not an id and a harness with no resume command answer why not, not a link."""
+    fields = {"v": "1", "machine": identity.machine, "host": identity.host, "user": identity.user,
+              "cwd": os.fspath(cwd), "harness": harness, "session": session}
+    if prompt:
+        fields["prompt"] = prompt
+    written = "av-attach://open?" + urllib.parse.urlencode(fields, safe="/", quote_via=urllib.parse.quote)
+    asked = parse(written)
+    return written if isinstance(asked, Attach) else asked
 
 
 def _quoted(text: str) -> str:

@@ -19,15 +19,15 @@ def test_a_tasks_state_follows_the_tracker_its_run_and_its_agent_through_its_lif
         ("a drive claims it", lambda: world.bd.run(f"bd update {task} --claim"), "held", ["release"]),
         ("the drive lets it go", lambda: world.bd.run(f"bd unclaim {task}"), "ready", ["start", "cancel"]),
         # Started from the board: the run record is there, and the agent is not yet.
-        ("the board starts it", lambda: world.start(task), "stopped", ["resume", "reply", "diff", "terminal", "cancel"]),
+        ("the board starts it", lambda: world.start(task), "stopped", ["resume", "reply", "diff", "open", "terminal", "cancel"]),
         ("its agent starts", lambda: world.agents.update({task: {"status": "starting"}}), "starting", ["cancel"]),
-        ("its agent works", lambda: world.agents.update({task: {"status": "working"}}), "working", ["reply", "diff", "terminal", "stop", "cancel"]),
+        ("its agent works", lambda: world.agents.update({task: {"status": "working"}}), "working", ["reply", "diff", "open", "terminal", "stop", "cancel"]),
         ("it asks a permission", lambda: world.agents.update({task: {"status": "waiting", "request": ASKING}}), "needs_you",
-         ["allow", "deny", "diff", "terminal", "stop", "cancel"]),
+         ["allow", "deny", "diff", "open", "terminal", "stop", "cancel"]),
         ("its turn fails", lambda: world.agents.update({task: {"status": "failed", "cause": "the login expired"}}), "failed",
          ["try_again", "diff", "cancel"]),
         ("its agent opens a pull", lambda: (world.heads.update({7: f"task/{task}"}), world.gh.update({7: "open"}), world.agents.update({task: {"status": "idle"}})),
-         "in_review", ["merge", "diff", "review", "reply", "terminal", "cancel"]),
+         "in_review", ["merge", "diff", "review", "reply", "open", "terminal", "cancel"]),
         ("the agent ends", lambda: world.agents.pop(task), "in_review", ["merge", "diff", "review", "reply", "resume", "cancel"]),
     ]
     for what, change, state, offered in life:
