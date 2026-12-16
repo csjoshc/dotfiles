@@ -83,6 +83,13 @@ def test_declared_links_are_sorted_partitioned_and_intra_package():
     shared_platform_rows = set(generated["mac"]) & set(generated["wsl"])
     assert not shared_platform_rows, \
         f"rows in both the mac and wsl partitions belong in shared: {shared_platform_rows}"
+    # The combinations installs actually load: no exact duplicate row (the loader dedupes, but a
+    # duplicated declaration belongs in one partition) and no target claimed by two sources.
+    for combo in (("shared", "mac"), ("shared", "wsl"), ("shared", "native")):
+        rows = [row for name in combo for row in generated[name]]
+        assert len(rows) == len(set(rows)), f"{'+'.join(combo)}: a row is declared twice"
+        targets = [dst for _, dst in rows]
+        assert len(targets) == len(set(targets)), f"{'+'.join(combo)}: two sources claim one target"
 
 
 @pytest.mark.pure

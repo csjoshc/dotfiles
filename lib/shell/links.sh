@@ -2,8 +2,16 @@
 # Generic link rows: install, repair and status for [source, target] pairs a caller passes in.
 # Rows are declared per package in its component.json under "links", partitioned as shared, mac,
 # wsl or native (native is the extra rows a headless Linux caller installs beside shared).
-# links_load is the one reader: it scans every package manifest in $REPO, the same discovery glob
-# dt merges, so this file names no folder and a package declares its own rows beside its code.
+# links_load is the one reader: it scans the depth-1 package manifests in $REPO
+# ("$REPO"/*/component.json), the same discovery glob dt.py merges, so this file names no
+# folder and a package declares its own rows beside its code. Depth-1 only, in loader, dt and
+# the tests alike: a package nested under a parent folder is invisible to all three until a
+# future slice widens the glob everywhere at once.
+# A declaration this reader cannot parse fails the load loudly (file and line on stderr,
+# nonzero return): a row must never vanish silently into a vacuous base-links ok. Exact
+# duplicate rows load once. Two rows with one target but different sources both load; install
+# order is sorted, so the later row wins by link_to's backup policy and status then reports
+# the loser WRONG (the registry test asserts target uniqueness per loaded combination).
 # A source is repo-relative, or ~/... for the home file another row of the same package creates
 # first (config/global-agent-rules.md is linked to ~/AGENTS.md, and the harness pointers read it
 # from there); targets are ~/... . Both expand at load. Needs REPO, HOME, DRY and STAMP, and
@@ -42,31 +50,69 @@ _links_lt() {
 
 # links_load <partition>... fills LINKS_ROWS with expanded [source, target] pairs: the named
 # partitions in the order given, rows sorted by source then target inside each partition, which
-# is the order the old central tables kept. The row format is one JSON row per line (the
-# registry test enforces it), so this reader needs no JSON parser and starts no other program.
+# is the order the old central tables kept, exact duplicates loaded once. The row format is one
+# JSON row per line; the registry test enforces it for committed manifests and this reader
+# refuses anything else at run time. No JSON parser and no external program: builtins only.
 links_load() {
   LINKS_ROWS=()
-  local part file line cur= src dst rows=() i j key=
+  local part file line cur= src dst rows=() kept=() dup=0 i=0 j=0 k=0 key= lineno=0 in_links=0
+  for part in "$@"; do
+    case $part in
+      shared|mac|wsl|native) ;;
+      *) echo "links_load: unknown partition '$part' (want shared, mac, wsl or native)" >&2; return 1 ;;
+    esac
+  done
   for part in "$@"; do
     rows=()
     for file in "$REPO"/*/component.json; do
       [[ -e $file ]] || continue
-      cur=
-      while IFS= read -r line; do
-        if [[ $line =~ ^[[:space:]]*\"(shared|mac|wsl|native)\":[[:space:]]*\[ ]]; then
+      cur= in_links=0 lineno=0
+      while IFS= read -r line || [[ -n $line ]]; do
+        lineno=$((lineno + 1))
+        if [[ $line =~ ^[[:space:]]*\"links\":[[:space:]]*\{[[:space:]]*$ ]]; then
+          in_links=1
+          continue
+        fi
+        if (( in_links == 0 )); then
+          # A links key spelled any other way would open a block this reader cannot see.
+          if [[ $line =~ ^[[:space:]]*\"links\" ]]; then
+            echo "links_load: $file:$lineno: malformed links declaration: $line" >&2; return 1
+          fi
+          continue
+        fi
+        if [[ -n $cur ]]; then
+          if [[ $line =~ ^[[:space:]]*$ ]]; then continue; fi
+          if [[ $line =~ ^[[:space:]]*\][[:space:]]*,?[[:space:]]*$ ]]; then cur=; continue; fi
+          if [[ $line =~ ^[[:space:]]*\[\"([^\"]+)\",[[:space:]]*\"([^\"]+)\"\][[:space:]]*,?[[:space:]]*$ ]]; then
+            src=${BASH_REMATCH[1]} dst=${BASH_REMATCH[2]}
+            if [[ $src == *\\* || $dst == *\\* ]]; then
+              echo "links_load: $file:$lineno: backslash escape in links row: $line" >&2; return 1
+            fi
+            if [[ $cur == "$part" ]]; then
+              # shellcheck disable=SC2088,SC2016  # literal ~/ prefixes in declared rows, expanded by hand
+              case $src in '~/'*) src=$HOME/${src#'~/'} ;; '$HOME/'*) src=$HOME/${src#'$HOME/'} ;; esac
+              # shellcheck disable=SC2088,SC2016  # literal ~/ prefixes in declared rows, expanded by hand
+              case $dst in '~/'*) dst=$HOME/${dst#'~/'} ;; '$HOME/'*) dst=$HOME/${dst#'$HOME/'} ;; esac
+              rows+=("$src"$'\t'"$dst")
+            fi
+            continue
+          fi
+          echo "links_load: $file:$lineno: malformed links row in partition '$cur': $line" >&2; return 1
+        fi
+        if [[ $line =~ ^[[:space:]]*$ ]]; then continue; fi
+        if [[ $line =~ ^[[:space:]]*\"(shared|mac|wsl|native)\":[[:space:]]*\[[[:space:]]*$ ]]; then
           cur=${BASH_REMATCH[1]}
           continue
         fi
-        if [[ -n $cur && $line =~ ^[[:space:]]*\] ]]; then cur=; continue; fi
-        [[ $cur == "$part" ]] || continue
-        [[ $line =~ ^[[:space:]]*\[\"([^\"]+)\",[[:space:]]*\"([^\"]+)\"\] ]] || continue
-        src=${BASH_REMATCH[1]} dst=${BASH_REMATCH[2]}
-        # shellcheck disable=SC2088,SC2016  # literal ~/ prefixes in declared rows, expanded by hand
-        case $src in '~/'*) src=$HOME/${src#'~/'} ;; '$HOME/'*) src=$HOME/${src#'$HOME/'} ;; esac
-        # shellcheck disable=SC2088,SC2016  # literal ~/ prefixes in declared rows, expanded by hand
-        case $dst in '~/'*) dst=$HOME/${dst#'~/'} ;; '$HOME/'*) dst=$HOME/${dst#'$HOME/'} ;; esac
-        rows+=("$src"$'\t'"$dst")
+        if [[ $line =~ ^[[:space:]]*\}[[:space:]]*,?[[:space:]]*$ ]]; then in_links=0; continue; fi
+        echo "links_load: $file:$lineno: malformed links declaration: $line" >&2; return 1
       done < "$file"
+      if [[ -n $cur ]]; then
+        echo "links_load: $file:$lineno: unterminated links partition '$cur'" >&2; return 1
+      fi
+      if (( in_links )); then
+        echo "links_load: $file:$lineno: unterminated links object" >&2; return 1
+      fi
     done
     if ((${#rows[@]})); then
       # Insertion sort in byte order via _links_lt (rows are few); stable for equal rows.
@@ -86,6 +132,19 @@ links_load() {
       done
     fi
   done
+  # Exact duplicates (declared by two packages, or in two partitions of one load) keep only
+  # their first occurrence, in load order.
+  if ((${#LINKS_ROWS[@]})); then
+    kept=()
+    for (( i = 0; i < ${#LINKS_ROWS[@]}; i += 2 )); do
+      dup=0
+      for (( k = 0; k < ${#kept[@]}; k += 2 )); do
+        if [[ ${LINKS_ROWS[i]} == "${kept[k]}" && ${LINKS_ROWS[i + 1]} == "${kept[k + 1]}" ]]; then dup=1; break; fi
+      done
+      (( dup )) || kept+=("${LINKS_ROWS[i]}" "${LINKS_ROWS[i + 1]}")
+    done
+    LINKS_ROWS=("${kept[@]}")
+  fi
 }
 
 # Links every row passed in (a real file there is backed up) and gives Claude Code its @import

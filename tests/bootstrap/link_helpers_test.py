@@ -265,6 +265,76 @@ def test_base_links_starts_no_python_on_a_linked_home(tmp_path: Path) -> None:
     assert (result.returncode, result.stdout + result.stderr, home.log.read_text()) == (0, "", "")
 
 
+def load_rows(repo: Path, *partitions: str) -> subprocess.CompletedProcess[str]:
+    """links_load against a synthetic REPO holding only the manifests the case wrote."""
+    # set -e, as every real caller runs: a failed load ends the run, never a vacuous empty load.
+    script = f'set -e; . "{REPO}/lib/shell/links.sh"; links_load {" ".join(partitions)}; printf "%s\\n" "${{LINKS_ROWS[@]}}"'
+    return subprocess.run(["/bin/bash", "-c", script], capture_output=True, text=True, timeout=120,
+                          env={"REPO": str(repo), "HOME": str(repo / "home"), "PATH": "/usr/bin:/bin"})
+
+
+def manifest_repo(tmp_path: Path, *texts: str) -> Path:
+    repo = tmp_path / "repo"
+    (repo / "home").mkdir(parents=True)
+    for i, text in enumerate(texts):
+        pkg = repo / f"pkg{i}"
+        pkg.mkdir()
+        (pkg / "component.json").write_text(text)
+    return repo
+
+
+def links_manifest(body: str) -> str:
+    return '{\n "components": [],\n "links": {\n' + body + '\n }\n}\n'
+
+
+@pytest.mark.parametrize("body", [
+    # A row split over two lines: neither line is a complete row.
+    '  "shared": [\n   ["pkg/a.sh",\n    "~/.local/bin/a"]\n  ]',
+    # An escaped quote inside a path.
+    '  "shared": [\n   ["pkg/a\\"b.sh", "~/.local/bin/a"]\n  ]',
+    # A JSON unicode escape, which the line reader would otherwise load literally.
+    '  "shared": [\n   ["pkg/\\u0061.sh", "~/.local/bin/a"]\n  ]',
+    # Two rows on one line.
+    '  "shared": [\n   ["pkg/a.sh", "~/.local/bin/a"], ["pkg/b.sh", "~/.local/bin/b"]\n  ]',
+    # A space after the opening bracket.
+    '  "shared": [\n   [ "pkg/a.sh", "~/.local/bin/a"]\n  ]',
+    # A space before the partition colon.
+    '  "shared" : [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ]',
+    # The opening bracket on the line after the partition key.
+    '  "shared":\n  [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ]',
+    # An unknown partition key under links.
+    '  "bogus": [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ]',
+    # A partition that never closes.
+    '  "shared": [\n   ["pkg/a.sh", "~/.local/bin/a"]',
+])
+@pytest.mark.slow
+def test_links_load_fails_loudly_on_a_malformed_row(tmp_path: Path, body: str) -> None:
+    # The registry test enforces these shapes for committed manifests; the runtime loader must
+    # refuse them itself, or base_links_status would pass vacuously over rows never loaded.
+    repo = manifest_repo(tmp_path, links_manifest(body))
+    result = load_rows(repo, "shared")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert str(repo / "pkg0" / "component.json") in result.stderr, result.stderr
+
+
+@pytest.mark.slow
+def test_links_load_fails_on_an_unknown_partition(tmp_path: Path) -> None:
+    repo = manifest_repo(tmp_path, links_manifest('  "shared": [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ]'))
+    result = load_rows(repo, "bogus")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "bogus" in result.stderr, result.stderr
+
+
+@pytest.mark.slow
+def test_links_load_reads_a_valid_manifest_and_dedupes_exact_rows(tmp_path: Path) -> None:
+    row = '  "shared": [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ]'
+    repo = manifest_repo(tmp_path, links_manifest(row), links_manifest(row))
+    result = load_rows(repo, "shared")
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = result.stdout.splitlines()
+    assert lines == ["pkg/a.sh", f"{repo}/home/.local/bin/a"], result.stdout
+
+
 @pytest.mark.slow
 def test_base_links_starts_no_python_on_a_broken_home(tmp_path: Path) -> None:
     home = LinkedHome(tmp_path)
