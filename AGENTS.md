@@ -132,9 +132,10 @@ When units are stale and the checkout matches the pushed tree, the gate starts o
 It checks again when the run finishes. On timeout it names the running log. A different checkout state requires an explicit run on the pushed content.
 The post-merge hook starts the same preparation in the primary checkout when units are stale.
 Neither a fast nor a strict log substitutes for a unit.
-A `wip/<slug>` ref is exempt from the push checks (the coupling and suite-budget hooks are wrapped by `lib/tools/wip_guard.py` to match): publish work there with `git push origin HEAD:refs/heads/wip/<slug>` whenever a session or machine stops, so the next one resumes from the remote instead of a local worktree.
+A `wip/<slug>` ref skips test evidence and the suite budget at push, but still needs a passing package graph: publish work there with `git push origin HEAD:refs/heads/wip/<slug>` whenever a session or machine stops, so the next one resumes from the remote instead of a local worktree.
 The exemption is push-only and prints a warning per skipped hook: `check()` is unchanged, so the managed merge still requires the full evidence for the content whatever the branch is called.
-A second pre-push hook enforces the package graph (`coupling --packages --budget suite-budget.toml`, wrapped by `wip_guard.py` like the suite-budget hook): it fails a prod, dev or shipped-internal cycle, prod or shipped-internal NCCD over its `[nccd_packages]` ceiling, and an undeclared or stale prod declaration.
+The package gate checks the pushed tree against origin/main and the prospective merge tree against its base.
+It rejects production NCCD above 1 before rounding, raised ceilings, a prod, dev or shipped-internal cycle, prod or shipped-internal NCCD over its `[nccd_packages]` ceiling, and an undeclared or stale prod declaration.
 The folder-mode `--against` report remains a manual measure; its ceilings are retired.
 A pushed commit that changes the extra gate's `source` prefix since the unique merge base with `origin/main` also needs, whatever the units say, such a log of the extra gate's `smoke` command for its tree (`longrun.sh start board-ui -- uv run pytest -q -n 4 tests/av/board_ui -m board_smoke` in this repo); a log in which no test passed does not count.
 The gate's keys are read from the origin/main tree's selected config (`[extra_gates]` in `tests/test-impact.toml`), never the pushed commit's own, so a candidate cannot weaken its own evidence rule.
@@ -175,7 +176,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 - No hosted CI; the push gate takes a commit with no stale test-impact unit and nothing else (a commit that changes the extra gate's source also needs a passing log of its smoke command), and the full `tests/run.sh --strict` (Linux and PowerShell parts in the container) runs on request before a merge.
 - Test retirement follows [testing strategy](skills/standards/ARCHITECTURE.md#testing-strategy); cost-tiering method is in `skills/tdd/TEST_CRAFT.md#fast-suites`, measured history in `docs/decisions.md`.
 - Folder coupling: `python3 -B lib/tools/coupling.py` prints CCD, NCCD and the cheapest way out of each cycle; a PR that moves a dependency between top-level folders states both numbers before and after ([decision](docs/decisions/testing.md#dry-026---folder-coupling-is-measured-as-nccd-with-no-stored-baseline-2026-11-15)).
-  The standard is NCCD ≤ 1.0 (a tree); today's package ceilings (prod graph and shipped internal graphs over the standard) are in `suite-budget.toml`, may only fall toward 1.0, and are enforced pre-push by `coupling.py --packages --budget`.
+  The standard is NCCD ≤ 1.0 (a tree); today's package ceilings (prod graph and shipped internal graphs over the standard) are in `suite-budget.toml`, may only fall toward 1.0, and are enforced by `lib/tools/package_gate.py` at push and managed merge.
 - tmux exit tests wait on the dead-pane observable, not the exit status (tmux 3.4 can leave a dead pane unreaped so no status arrives); a failure there is usually load, so check the tmux version before debugging.
 - Notes store: `.agent-local/notes` in the primary checkout links to `~/notes/dotfiles` (WSL: `/mnt/c/Users/<user>/notes/dotfiles`); worktrees reach it through `notes-store-check`; recreate the link, never a second copy (`BOM.md`, "Per-project notes store").
 

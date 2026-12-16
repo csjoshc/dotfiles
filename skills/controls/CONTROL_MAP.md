@@ -29,7 +29,7 @@ Read it through `SKILL.md`, which decides which rows apply to a change.
 | State has a named owner and a reconcile path | `standards/STATE.md` | none | judgment |
 | Trust boundaries keep their checks | `standards/SECURITY.md` | `skills/hooks/safety-check.sh` (SessionStart guard-liveness warning, always exits 0) | judgment |
 | Shipped code reads no test tree | `standards/MODULARITY.md` | `lib/tools/coupling.py` counts the read | measure |
-| NCCD under the ceiling, target shape 1.0 | `suite-budget.toml`, `standards/MODULARITY.md` | `lib/tools/coupling.py --packages --budget suite-budget.toml` | hook |
+| NCCD under the ceiling, target shape 1.0 | `suite-budget.toml`, `standards/MODULARITY.md` | `lib/tools/package_gate.py` | hook |
 | No new loop between folders, or between files of one folder | `lib/tools/coupling.py` docstring | `lib/tools/coupling.py --staged` | hook |
 | No link that leaves a folder reading more than three others | `lib/tools/coupling.py` docstring | `lib/tools/edit_check.py` | hook (report) |
 
@@ -96,13 +96,14 @@ Skills are procedures, never hooks.
 | `mypy` (hook `mypy`) | types, unannotated bodies | python | hook |
 | `shellcheck` (hook `shellcheck`) | shell lint, warning tier | shell | hook |
 | `selene` (hook `selene`) | Lua lint | lua | hook |
-| `lib/tools/coupling.py` (hooks `coupling`, `coupling-against`, `coupling-bundle`) | NCCD, loops, fan-out, first cross-folder read; `--advisory` cites file and line; packet freshness | path reads in py/sh/lua/ps/js/ts/toml/yaml/json; vendored single-file use: `ADOPTION.md`, `tests/tools/adoption_proof_test.py` | hook + measure |
+| `lib/tools/coupling.py` (hooks `coupling`, `coupling-bundle`) | NCCD, loops, fan-out, first cross-folder read; `--advisory` cites file and line; packet freshness | path reads in py/sh/lua/ps/js/ts/toml/yaml/json; vendored single-file use: `ADOPTION.md`, `tests/tools/adoption_proof_test.py` | hook + measure |
 | `lib/tools/edit_check.py` (hooks `edit-check`, `edit-check-shell`, `edit-check-moved`, `edit-check-bundle`) | changed-line lint, new loops, stale references; bundled by `coupling_bundle.py` | coupling's readers | hook (report) |
 | `lib/tools/import_closure.py` (hook `import-closure`) | no test tree wider than its base | python imports | hook |
 | `lib/tools/complexity_ratchet.py` + `lib/tools/js_complexity.py` (hook `complexity-ratchet`) | no function over complexity 10, no module past its line ceiling | python C901; JS by hand lexer | hook |
 | `lib/tools/contention.py` (hook `contention`) | a new shared interface or loosened cap needs a split plan | hub-budget TOML | hook |
+| `lib/tools/package_gate.py` (hook `coupling-against`) | package ceilings and cycles | pushed and merged trees, including handoffs | hook |
 | `lib/tools/push_gate.py` (hook `push-gate`) | no stale unit or over-ceiling hub; Docker-down excusal | any (records) | hook |
-| `lib/tools/wip_guard.py` | skips the wrapped pre-push hook for a `wip/` handoff ref; merging is still judged in full | pre-push hooks `coupling-against`, `suite-budget` | hook (wrapper) |
+| `lib/tools/wip_guard.py` | skips the wrapped pre-push hook for a `wip/` handoff ref; merging is still judged in full | pre-push hook `suite-budget` | hook (wrapper) |
 | `lib/tools/unified.py` | one hunk header/body definition | git diff text | inside tools |
 | `lib/tools/impact.py` (hooks `test-impact-catch-up`, `impact-bundle`) | blast radius, whole-file reads and directory listings, prove, reader counts, preflight, bundled by `coupling_bundle.py` | any language | hook + measure |
 | `lib/tools/hub_budget.py` | derived hub counts, no stored classified counts | hub-budget TOML | measure |
