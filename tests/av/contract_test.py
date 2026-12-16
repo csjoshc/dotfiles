@@ -267,3 +267,19 @@ def test_a_request_has_only_the_statuses_the_page_knows(tmp_path):
     # A status the styles colour or the client spells out is one a request can have.
     assert set(re.findall(r"\.av-tag\.av-([\w-]+)", pages.doc_page("a doc", "", "signed", pages.ShellOpts()))) <= set(threads.STATUSES)
     assert set(re.findall(r'(?:\bst|\.status) === "([\w-]+)"', SHELL)) <= set(threads.STATUSES)
+
+
+@pytest.mark.pure
+def test_a_malformed_journal_hides_one_subjects_held_count_and_no_others(tmp_path):
+    # A valid-JSON line that is no event (`123`) breaks the journal's reader: that subject's chip must
+    # hide (no held) while every other subject still fills, instead of failing the whole board read.
+    bad = str(tmp_path / "bad.md")
+    journal = threads.journal_path(bad)
+    journal.parent.mkdir(parents=True, exist_ok=True)
+    journal.write_text("123\n")
+    good = str(tmp_path / "good.md")
+    threads.Thread(good).add_request("chat", "a reply waiting")
+    data = {"delivery": {"bad": {"subject": bad}, "good": {"subject": good}}}
+    deliver.fill_delivery(data)
+    assert "held" not in data["delivery"]["bad"]
+    assert data["delivery"]["good"]["held"] == 1

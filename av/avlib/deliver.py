@@ -305,10 +305,15 @@ def held_count(subject: str) -> int:
 
 def fill_delivery(data: dict[str, Any]) -> None:
     """The held count on each handed task's delivery in a collect's `data`, in place: `collect`
-    names the harness and the thread, and the count is read here, where the journals are read."""
+    names the harness and the thread, and the count is read here, where the journals are read. One
+    subject whose journal cannot be read keeps no held (its chip hides); the rest still fill."""
     for sent in data.get("delivery", {}).values():
-        if "subject" in sent:
+        if "subject" not in sent:
+            continue
+        try:
             sent["held"] = held_count(sent["subject"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
+            print(f"av: the held count for {sent['subject']} was not read: {err!r}", flush=True)
 
 
 def thread_rows() -> list[dict[str, Any]]:
