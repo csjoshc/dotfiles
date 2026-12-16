@@ -1,8 +1,9 @@
 """A task's session handed to a terminal: `hand_off` (Copy attach command) and `open_in_terminal` (Open)
 share one hand-off - record it, release the server's agent - and differ only in what they answer once it
-lands: the command `_attach` builds, which the panel puts on the clipboard, or the av-attach link
-(`attach.link`), which the panel launches at once. Open answers no link where the hand-off could not be
-recorded or its agent not released: a link launched then would open a second writer on a held session.
+lands: the command `_attach` builds, which the panel puts on the clipboard, or what the caller's render
+makes of the run (landing's dispatch supplies the av-attach link, which the panel launches at once).
+Open answers no link where the hand-off could not be recorded or its agent not released: a link launched
+then would open a second writer on a held session.
 `reclaim` forgets a hand-off that was never pasted, once it is older than `runs.HANDOFF_AGED`.
 
 It tells the take-back (takeback.py) what the released agent left running from a terminal a pasted command
@@ -153,21 +154,9 @@ def _command(run: runs.Run, row: harnesses.Harness, cut: bool, bead: str) -> str
     return command
 
 
-def _link(run: runs.Run, row: harnesses.Harness, cut: bool, bead: str) -> str | Answer:
-    """The av-attach link for `run`, cut carrying the fixed continue word; a Refusal is nothing opened."""
-    # Imported here, so a test that imports this module reaches no attach module and the
-    # import-closure ratchet does not grow by opening a task.
-    from avlib import attach
-
-    written = attach.link(attach.identity(), run.worktree, row.name, run.session,
-                          prompt="continue" if cut else "")
-    if isinstance(written, attach.Refusal):
-        return Answer(False, f"Nothing to open: a link could not be written for {bead} ({written.field}: {written.said}).")
-    return written
-
-
 def _hand_off(project: Path, issue: dict, data: dict, press: Press,
-              render: Callable[[runs.Run, harnesses.Harness, bool, str], str | Answer]) -> Answer:
+              render: Callable[[runs.Run, harnesses.Harness, bool, str], str | Answer],
+              opened: bool = False) -> Answer:
     """Record the hand-off, release the server's agent, and answer what `render` makes of the run: the
     command for Copy attach command, the link for Open. A task handed off already is handed off again
     by neither: its marker says whether its turn was cut (`cut` carries the continue prompt/word), and
@@ -177,7 +166,6 @@ def _hand_off(project: Path, issue: dict, data: dict, press: Press,
     answers the command to copy by hand once no agent is held; Open refuses with the reason instead:
     in doubt, no link."""
     bead = press.bead
-    opened = render is _link  # the link render is Open; the command render is Copy attach command
     why = state.no_terminal(issue, data)
     if why:
         raise Refused(why)
@@ -213,7 +201,9 @@ def hand_off(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     return _hand_off(project, issue, data, press, _command)
 
 
-def open_in_terminal(project: Path, issue: dict, data: dict, press: Press) -> Answer:
-    """Open: the same hand-off, answered with the av-attach link the panel launches next, so the
-    terminal it opens is the only writer. Where the hand-off cannot land, no link is answered."""
-    return _hand_off(project, issue, data, press, _link)
+def open_in_terminal(project: Path, issue: dict, data: dict, press: Press,
+                     render: Callable[[runs.Run, harnesses.Harness, bool, str], str | Answer]) -> Answer:
+    """Open: the same hand-off, answered with what `render` makes of the run (the av-attach link, supplied
+    by landing's dispatch so this module reads no attach module), so the terminal it opens is the only
+    writer. Where the hand-off cannot land, no link is answered."""
+    return _hand_off(project, issue, data, press, render, opened=True)
