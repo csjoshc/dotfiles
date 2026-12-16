@@ -1,5 +1,5 @@
 """The merge of the pull request a task tracks, and what follows it: `merge_plan` for what the panel shows
-before a merge with its passkey step, `merge`, its clean-up (`_cleaned`) and `fast_forward`; and
+before a merge with its passkey step, `merge`, its clean-up (cancelling's `cleaned`) and `fast_forward`; and
 `register_passkey`, the registration a first merge needs. The passkey challenge a merge spends is issued
 and checked here alone, bound to one pull by `_binding`.
 
@@ -10,7 +10,7 @@ but a bead id is part of it. A local process can post what that button posts, so
 who pressed it: the last thing before the call is the owner's passkey (passkey.py), an assertion over a
 challenge issued for that pull's repo, number and head.
 
-A merge that answered done is followed by its clean-up (`_cleaned`), each step a sentence and never an exception:
+A merge that answered done is followed by its clean-up (cancelling's `cleaned`), each step a sentence and never an exception:
 a hand-off to a terminal is forgotten, which says nothing unless bd refuses; the task's agent is ended; its
 worktree is torn down with its local branch (runs.teardown), unless the agent would not end, a process still
 works in it (`procs.users`) or files there are not committed; its branch is deleted on origin, and only a branch
@@ -23,7 +23,7 @@ A merge that merged tells its listeners last (hooks.ENDED), after the clean-up a
 why the worktree stayed; their sentences follow the fast-forward's.
 
 It also holds the one dispatch every board press goes through (`step` runs a verb on a bead, `create_plan`
-says what the panel's New task section shows): landing already sits on lifecycle and plans, and none of
+says what the panel's New task section shows): landing already sits on lifecycle and, through cancelling, on plans, and none of
 the submodules a press runs (`cancelling`, `handoff`, `messages`, `review`) imports landing, so the
 dispatch lives here rather than in a new module. The split rule: hooks wires on first use every listener
 whose module does not import hooks, so an import that never reaches this module still tells every
@@ -32,8 +32,8 @@ The landing-first invariant: every production entry loads this module (via serve
 before any tell, and a new entry that can tell a hooks list must do the same, or review's
 listeners are absent from its lists.
 
-`_outlives` is read here by that name, so a test replaces it on this module. Of the act modules it
-imports press, hooks, plans, lifecycle, teardown and refresher, and for the dispatch autocontinue, cancelling,
+`outlives` is cancelling's, read there by that name, so a test replaces it on that module. Of the act modules it
+imports press, hooks, lifecycle, teardown and refresher, and for the dispatch autocontinue, cancelling,
 handoff, messages and review: refresher's refresh is wired into press here
 (`press.set_refresh`) and called here after a merge (`_after_merge`), so press reads no act module;
 the tasks cancelled while starting (`lifecycle.LOCK`, `lifecycle.CANCELLED`) are lifecycle's, the removal of a
@@ -43,8 +43,6 @@ branch name (`_other_ref`) are plans'.
 
 from __future__ import annotations
 
-import os
-import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -52,9 +50,9 @@ from pathlib import Path
 from typing import Any
 
 from avlib import passkey, pulls, runs
-from avlib.acp import harnesses, supervisor
-from avlib.act import autocontinue, hooks, lifecycle, plans, press, refresher, review, teardown
-from avlib.act.cancelling import cancel, reopen
+from avlib.acp import harnesses
+from avlib.act import autocontinue, hooks, lifecycle, press, refresher, review
+from avlib.act.cancelling import cancel, cleaned, reopen, warned
 from avlib.act.handoff import hand_off, open_in_terminal, reclaim
 from avlib.act.lifecycle import resume, start, stop, try_again
 from avlib.act.messages import DETAILS_CAP, TITLE_CAP, answer, still
@@ -208,18 +206,6 @@ def _git(checkout: Path, *args: str, timeout: float = TIMEOUT) -> tuple[int, str
     return status, printed.strip()[:SAID_CAP]
 
 
-def _words(said: str) -> str:
-    """What git said, as the end of a sentence that closes with its own full stop."""
-    return said.rstrip(".") or "it said nothing"
-
-
-def _warned(said: str) -> str:
-    """What git said of a step after a merge that went through, as `_words` gives it, without git's own
-    "fatal:" or "error:" before it: the merge stands, so it reads as a warning. The fast-forward of the
-    primary checkout and the deletion of the branch on origin say it so."""
-    return _words(re.sub(r"^(?:fatal|error): ", "", said.strip()))
-
-
 def _commit(checkout: Path) -> str:
     """The commit `checkout` is at, as git names it in short, or "" when git does not say."""
     try:
@@ -236,7 +222,7 @@ def _primary(project: Path) -> tuple[Path | None, str]:
     status, said = _git(project, "worktree", "list", "--porcelain")
     first = said.splitlines()[0] if said else ""
     if status or not first.startswith("worktree "):
-        return None, f"The checkout was left alone: git could not name the project's primary checkout: {_warned(said)}."
+        return None, f"The checkout was left alone: git could not name the project's primary checkout: {warned(said)}."
     primary = Path(first.removeprefix("worktree "))
     return primary, f"The checkout at {primary} was left alone: "
 
@@ -256,7 +242,7 @@ def _reuse_reason(primary: Path, base: str, left: str) -> tuple[str | None, str]
         return f"{left}the pull request merged into {base}, not {default}.", branch
     status, said = _git(primary, "status", "--porcelain", "--untracked-files=no")
     if status:
-        return f"{left}git could not say whether it has changes: {_warned(said)}.", branch
+        return f"{left}git could not say whether it has changes: {warned(said)}.", branch
     if said:
         return f"{left}it has uncommitted changes.", branch
     return None, branch
@@ -291,7 +277,7 @@ def fast_forward(project: Path, base: str) -> str:
     except OSError as e:
         return f"{left}git could not be started ({e.strerror or e})."
     if status:
-        return f"{left}git refused the fast-forward: {_warned(said)}."
+        return f"{left}git refused the fast-forward: {warned(said)}."
     commit = _commit(primary)
     return f"The checkout at {primary} was fast-forwarded{' to ' + commit if commit else ''}."
 
@@ -309,7 +295,7 @@ def merge(project: Path, bead: Any, number: Any, ticket: Any = None) -> Answer:
     the merge is claimed until it answers (press.claim).
     Raises Refused, having read no pull from gh, for a bead `_tracked` refuses and a number that is not
     a positive whole number. A merge that ran is done whatever follows: its answer is gh's line, then
-    what its clean-up (`_cleaned`) and `fast_forward` say became of the task's agent, worktree and
+    what its clean-up (`cleaned`) and `fast_forward` say became of the task's agent, worktree and
     branches and of the primary checkout, one sentence each. Once the merge call was made, and after
     the fast-forward, the board page is refreshed from a fresh answer of gh, before this answers."""
     if type(number) is not int or number < 1:
@@ -389,104 +375,10 @@ def _merged(project: Path, pull: dict, issue: dict) -> Answer:
     if not outcome.merged:
         return Answer(False, f"Not merged. {outcome.said}")
     said = outcome.said or f"Merged pull request #{number}"
-    cleaned, kept = _cleaned(project, issue, pull["head"])
-    steps = [*cleaned, fast_forward(project, pull["base"])]
+    gone, kept = cleaned(project, issue, pull["head"])
+    steps = [*gone, fast_forward(project, pull["base"])]
     steps += hooks.task_ended(project, issue, "merge", kept)
     return Answer(True, f"{said}{' ' if said.endswith('.') else '. '}{' '.join(steps)}")
-
-
-def _cleaned(project: Path, issue: dict, head: str) -> tuple[list[str], str]:
-    """What became of the task's agent, its worktree and local branch, and its branch on origin, after its
-    pull request merged: one sentence each, in that order, the agent ended first. A worktree whose agent
-    would not end is kept, with its branch; a task never started from the board has none of them, and
-    nothing is said of them. The branch on origin goes even when the worktree stays: the pull merged, so
-    it holds nothing its base lacks, and what kept the worktree is in the worktree. `head` is the commit
-    that merged: origin's branch is deleted only while it is still there. With the sentences comes why the
-    worktree stayed, for the listeners of the task's end (hooks.ENDED): "agent" when its agent would not
-    end, else `teardown`'s word, and "" for a task with no run. The one branch deleted, here and on origin, is
-    the task's own, or for a plan's epic the one its DAG names now (plans.branch): never the one a run record
-    alone names. A hand-off to a terminal is forgotten before any of it, and a sentence comes first only when
-    bd would not forget it."""
-    run = runs.read(issue)
-    if run is None:
-        return [], ""
-    # The task is closed only after the clean-up: a look that came meanwhile would find a live task whose
-    # terminal ended, and take its conversation back into the worktree being removed (takeback.py).
-    unforgotten = []
-    if state.handed(issue) and (refused := runs.forget(project, issue["id"], [runs.TERMINAL])):
-        unforgotten = [f"Its hand-off to a terminal could not be forgotten ({refused.said})."]
-    own = plans.branch(project, issue)
-    said, ended = _ended(project, issue, run)
-    torn, kept = teardown.remove(project, run, delete_branch=True, own=own) if ended else ("", "agent")
-    return [*unforgotten, said, *([torn] if torn else []), _deleted_on_origin(project, issue["id"], run, head, own)], kept
-
-
-def _ended(project: Path, issue: dict, run: runs.Run) -> tuple[str, bool]:
-    """Stop the agent this server holds on the task after its merge. (what was done, whether no agent of this
-    server runs in the worktree now). A process that outlives its stop still runs there. An agent still
-    starting is stopped once it has started, as at a Cancel. A session handed to a terminal is not this
-    server's to end: what still runs in the worktree keeps it (`teardown`)."""
-    bead, worktree, kept = issue["id"], run.worktree, "so the worktree and its branch were kept"
-    if run.session and supervisor.holds(run.session):
-        pid = supervisor.release(run.session)
-        if isinstance(pid, supervisor.Refusal):
-            return f"Its agent still runs in {worktree}: it was not stopped ({pid.said}), {kept}.", False
-        if _outlives(pid):
-            return f"Its agent still runs in {worktree}: its process ({pid}) did not end when it was stopped, {kept}.", False
-        return "Its agent was stopped.", True
-    if (supervisor.statuses(project).get(bead) or {}).get("status") == "starting":
-        with lifecycle.LOCK:
-            lifecycle.CANCELLED.add((str(project), bead))
-        return f"Its agent still runs in {worktree}: it was starting, and is stopped once it has started, {kept}.", False
-    if state.handed(issue):
-        return "Its conversation was handed to a terminal: no agent of this server ran it.", True
-    return "No agent was running on it.", True
-
-
-def _outlives(pid: int) -> bool:
-    """Whether a process of the group a stopped agent led (supervisor._Group) is still there. What tests replace."""
-    if pid <= 0:  # 0 would name this server's own group
-        return False
-    try:
-        os.killpg(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError:  # there, or it cannot be told: either way the worktree is kept
-        return True
-    return True
-
-
-def _deleted_on_origin(project: Path, bead: str, run: runs.Run, head: str, own: str | None = None) -> str:
-    """Delete the task's branch on origin after its pull merged at `head`, and say what became of it. Only the
-    branch runs.make names for the task is deleted, or `own`, the branch the caller vouches for in its place (a
-    plan's, plans.branch), checked as a branch name gh gives is (pulls.is_branch): a run record is metadata any
-    local process can write, and it must not name origin's default branch here. A name vouched for is asked
-    plans' rule again (plans.other_ref): one git could read as another ref, as `heads/main` or `origin/main`,
-    is no plain branch, and nothing is deleted for it. The push names the branch's full ref and its lease the
-    same one, so the lease guards the one ref the push can delete: a short name is whatever ref git fits it
-    to, a tag or a notes ref where origin holds no branch of it. The lease deletes the branch only while
-    origin has it at `head`: a commit pushed after the merge keeps it."""
-    branch, task = run.branch, own or runs.BRANCH + bead
-    if branch != task or not pulls.is_branch(branch):
-        return f"Nothing was deleted on origin: {branch!r} is not the task's branch, {task}."
-    if own and (why := plans.other_ref(project, branch)):
-        return f"Nothing was deleted on origin: the branch {branch} {why}."
-    ref = f"refs/heads/{branch}"
-    push = ["git", "push", f"--force-with-lease={ref}:{head}", "origin", "--delete", ref]
-    status, said = ask(project, push, FETCH_TIMEOUT)
-    if status == 0:
-        return f"The branch {branch} was deleted on origin."
-    if "stale info" not in said:
-        return f"The branch {branch} was not deleted on origin: {_warned(' '.join(said.split()))}."
-    # The lease refused: origin's branch is not at the merged head. Of a ref named in full git says that of one
-    # that is gone too, as when GitHub deletes a merged pull's branch itself, so origin is asked which it is.
-    # The question is this call's own, since its failure is no answer: of the branch nothing is known then.
-    status, said = ask(project, ["git", "ls-remote", "--heads", "origin", f"refs/heads/{branch}"], FETCH_TIMEOUT)
-    if status:
-        return f"The branch {branch} was not deleted on origin: origin could not be asked whether it is still there ({_warned(' '.join(said.split()))})."
-    if any(line.split("\t")[-1] == f"refs/heads/{branch}" for line in said.splitlines()):
-        return f"The branch {branch} was not deleted on origin: it holds commits pushed after the merge."
-    return f"The branch {branch} was gone from origin already."
 
 
 # bd wants a reason with a close; a press types none.
@@ -574,6 +466,25 @@ def _action(project: Path, press: Press) -> Answer:
     return answer
 
 
+def _open_link(run: runs.Run, row: harnesses.Harness, cut: bool, bead: str) -> str | Answer:
+    """The av-attach link for `run`, cut carrying the fixed continue word; a Refusal is nothing opened.
+    The dispatch supplies this render, so handoff reads no attach module."""
+    # Imported here, so a test that imports this module reaches no attach module and the
+    # import-closure ratchet does not grow by opening a task.
+    from avlib import attach
+
+    written = attach.link(attach.identity(), run.worktree, row.name, run.session,
+                          prompt="continue" if cut else "")
+    if isinstance(written, attach.Refusal):
+        return Answer(False, f"Nothing to open: a link could not be written for {bead} ({written.field}: {written.said}).")
+    return written
+
+
+def _open(project: Path, issue: dict, data: dict, press: Press) -> Answer:
+    """Open: handoff's hand-off, answered with the av-attach link the panel launches next."""
+    return open_in_terminal(project, issue, data, press, _open_link)
+
+
 _RUN: dict[str, Callable[[Path, dict, dict, Press], Answer]] = {
     "start": start,
     "trust_start": start,
@@ -585,7 +496,7 @@ _RUN: dict[str, Callable[[Path, dict, dict, Press], Answer]] = {
     "cancel": cancel,
     "reopen": reopen,
     "terminal": hand_off,
-    "open": open_in_terminal,
+    "open": _open,
     "take_back": reclaim,
     "review": review.request_review,
     "still": still,

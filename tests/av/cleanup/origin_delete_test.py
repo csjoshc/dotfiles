@@ -1,4 +1,4 @@
-"""landing.merge's delete of a merged branch on origin against real git: which of origin's refs the push deletes,
+"""cancelling.deleted_on_origin (landing.merge's clean-up step) against real git: which of origin's refs the push deletes,
 and which one its lease guards.
 
 A name not given in full is whatever ref git fits it to: `heads/release` is the branch release, `v1` a tag
@@ -6,7 +6,7 @@ where origin has no branch of that name, `notes/commits` the notes ref. The repo
 `world`'s (conftest.py): only gh is replaced, and every push is real and reaches only the bare repository there.
 
 A plan's rule (plans.py) refuses a name that is not a plain branch before a clean-up is asked for it, so the
-first test asks the delete itself (landing._deleted_on_origin), with a caller that vouches for the name the run
+first test asks the delete itself (cancelling.deleted_on_origin), with a caller that vouches for the name the run
 record holds: what keeps origin's refs there is the delete, whatever the rule in front of it let through.
 """
 
@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 from avlib import runs
-from avlib.act import landing
+from avlib.act import cancelling, landing
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -54,7 +54,7 @@ def test_a_branch_that_is_not_a_plain_name_is_not_deleted(world: SimpleNamespace
     # A run record is metadata any local process can write: it names the branch, and so does whoever vouches for it.
     run = runs.Run(str(world.worktree), name, "main")
 
-    said = landing._deleted_on_origin(world.project, world.task, run, world.head, own=name)
+    said = cancelling.deleted_on_origin(world.project, world.task, run, world.head, own=name)
 
     assert refs(origin) == before, said
     if name in ("v1", "notes/commits"):
