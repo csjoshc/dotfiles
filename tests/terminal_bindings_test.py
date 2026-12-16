@@ -119,6 +119,33 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(matrix.live_fingerprints(ROOT),
                          {pid: env["source_fingerprint"] for pid, env in committed.items()})
 
+    def test_every_export_path_require_is_fingerprinted(self):
+        # The records-mode export loads export_bindings.lua and everything it transitively
+        # requires; a module missing from the emit fingerprints can change the exported
+        # records while --check still passes. Computed live, so a future require fails here.
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("wezterm_emit_probe", ROOT / "wezterm/herdr/emit_bindings.py")
+        assert spec is not None and spec.loader is not None
+        emit = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(emit)
+        fingerprinted = {path.resolve() for path in emit.SOURCES.values()}
+        seen: set[Path] = set()
+        stack = [(ROOT / "wezterm/export_bindings.lua").resolve()]
+        while stack:
+            path = stack.pop()
+            if path in seen:
+                continue
+            seen.add(path)
+            for name in re.findall(r"require\(['\"]([\w.-]+)['\"]\)", path.read_text(encoding="utf-8")):
+                if name == "wezterm":
+                    continue
+                required = (ROOT / "wezterm/lib" / f"{name}.lua").resolve()
+                self.assertTrue(required.is_file(), f"{path.name} requires missing module {name}")
+                stack.append(required)
+        self.assertEqual(seen - fingerprinted, set(), "export-path modules missing from SOURCES fingerprints")
+        self.assertIn((ROOT / "herdr/bindings.json").resolve(), fingerprinted)
+
     def test_wezterm_emit_matches_the_committed_live_record(self):
         # Native semantics freshness: the records-mode emit (which spawns WezTerm) must
         # reproduce the committed record; the fingerprint check alone cannot see this.
@@ -159,21 +186,29 @@ def _fake_script(pid, targets, mode="ok"):
         "here = pathlib.Path(__file__).resolve().parent",
         f"with open(here.parent / 'order.log', 'a', encoding='utf-8') as log: log.write({pid!r} + '\\n')",
     ]
-    if mode == "fail":
-        lines.append("sys.exit(3)")
-    if mode == "hang":
-        lines.append("time.sleep(5)")
-    if mode == "badjson":
-        lines.append("print('not json')")
-        lines.append("sys.exit(0)")
+    early = {
+        "fail": ["sys.exit(3)"],
+        "hang": ["time.sleep(5)"],
+        "badjson": ["print('not json')", "sys.exit(0)"],
+        "spew": ["sys.stdout.write('x' * 100000)"],
+        "hangtree": ["import subprocess",
+                     "subprocess.Popen([sys.executable, '-c', \"import sys,time\\nwhile True:\\n open(sys.argv[1],'a').write('x')\\n time.sleep(0.05)\\n\","
+                     " str(here.parent / 'heartbeat.log')])",
+                     "time.sleep(10)"],
+    }
+    lines += early.get(mode, [])
     lines += [
         "fp = hashlib.sha256((here / 'source.txt').read_text(encoding='utf-8').encode('utf-8')).hexdigest()",
         f"env = {{'producer': {pid!r}, 'schema': 1, 'source_fingerprint': {{'source.txt': fp}}}}",
     ]
-    if mode == "wrongid":
-        lines.append("env['producer'] = 'someone-else'")
-    if mode == "badschema":
-        lines.append("env['schema'] = 2")
+    mutations = {
+        "wrongid": "env['producer'] = 'someone-else'",
+        "badschema": "env['schema'] = 2",
+        "bogusfp": "env['source_fingerprint'] = {'source.txt': 'bogus-not-a-hash'}",
+        "extrakey": "env['extra'] = 1",
+    }
+    if mode in mutations:
+        lines.append(mutations[mode])
     if mode != "notargets":
         lines.append(f"if '--fingerprint' not in sys.argv: env['targets'] = {targets!r}")
     lines.append("print(json.dumps(env))")
@@ -248,6 +283,8 @@ class ProducerTests(unittest.TestCase):
             ("wrong producer id", self.standard_producers(mode_b="wrongid"), None),
             ("unknown schema", self.standard_producers(mode_b="badschema"), None),
             ("missing targets", self.standard_producers(mode_b="notargets"), None),
+            ("bogus fingerprint", self.standard_producers(mode_b="bogusfp"), "fingerprint"),
+            ("extra envelope key", self.standard_producers(mode_b="extrakey"), "envelope keys"),
             ("duplicate target", self.standard_producers(
                 targets_b={"iterm2-mac": [_row("pane.close", "⌘W")]}), "duplicate target"),
         ]
@@ -289,6 +326,58 @@ class ProducerTests(unittest.TestCase):
         matrix.apply_generator(root)
         reference = matrix.reference_path(root).read_text(encoding="utf-8")
         self.assertIn("⌘W", reference)
+
+    def test_apply_removes_orphaned_records_after_a_producer_rename(self):
+        root = self.make_root(self.standard_producers())
+        matrix.apply_generator(root)
+        # An orphan record for a producer that no longer exists fails the check gate.
+        orphan = matrix.records_dir(root) / "producer-gone.json"
+        orphan.write_text((matrix.records_dir(root) / "producer-a.json").read_text(encoding="utf-8"), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "orphan"):
+            matrix.checked_reference(root)
+        # Rename producer-b to producer-c in its fragment and script; apply removes the old records.
+        targets_b = {"wezterm-mac": [_row("pane.close", "⌘W")], "wezterm-windows": [_row("pane.close", "Alt+W")]}
+        (root / "alpha/emit.py").write_text(_fake_script("producer-c", targets_b), encoding="utf-8")
+        entry = {"id": "producer-c", "emit": ["python3", "-B", "alpha/emit.py"]}
+        (root / "alpha/component.json").write_text(json.dumps({"components": [entry]}), encoding="utf-8")
+        matrix.apply_generator(root)
+        self.assertFalse(orphan.exists())
+        self.assertFalse((matrix.records_dir(root) / "producer-b.json").exists())
+        self.assertTrue((matrix.records_dir(root) / "producer-c.json").is_file())
+        self.assertTrue(matrix.checked_reference(root))
+
+    def test_huge_producer_output_is_rejected_at_the_cap(self):
+        root = self.make_root(self.standard_producers(mode_b="spew"))
+        before = self.sentinels(root)
+        with mock.patch.object(matrix, "EMIT_OUTPUT_LIMIT", 1024):
+            with self.assertRaisesRegex(ValueError, "output exceeds"):
+                matrix.apply_generator(root)
+        self.assert_sentinels_unchanged(root, before)
+
+    def test_discovery_clamps_unbounded_timeouts(self):
+        # A huge finite timeout clamps to the limit; a non-finite one is not a number to clamp,
+        # so discovery falls back to the default (dt_core rejects all three outright).
+        for label, timeout, expect in (("huge", 10**9, 600), ("infinite", float("inf"), 60), ("nan", float("nan"), 60)):
+            with self.subTest(label=label):
+                root = self.make_root(self.standard_producers(timeout_b=timeout))
+                by_id = {p["id"]: p for p in matrix.discover_producers(root)}
+                self.assertEqual(by_id["producer-b"]["timeout"], expect)
+
+    def test_timeout_kills_the_whole_process_tree(self):
+        import time
+
+        root = self.make_root(self.standard_producers(mode_b="hangtree", timeout_b=1))
+        with self.assertRaisesRegex(ValueError, "timed out"):
+            matrix.run_emits(root)
+        heartbeat = root / "heartbeat.log"
+        for _ in range(100):
+            if heartbeat.is_file() and heartbeat.stat().st_size:
+                break
+            time.sleep(0.05)
+        self.assertTrue(heartbeat.is_file(), "the grandchild never ran")
+        size = heartbeat.stat().st_size
+        time.sleep(0.6)
+        self.assertEqual(heartbeat.stat().st_size, size, "the grandchild survived the timeout kill")
 
 
 class ArtifactTests(unittest.TestCase):

@@ -51,6 +51,19 @@ def test_valid_emit_is_preserved_without_string_dispatch():
     assert entry["emit"] == ["python3", "-B", "x/emit.py"]
 
 
+@pytest.mark.parametrize("timeout", [float("inf"), float("nan"), 601, 10**9])
+def test_unbounded_timeouts_are_rejected(timeout):
+    with pytest.raises(dt_core.ManifestError, match="apply_timeout"):
+        dt_core.validate_manifest({"components": [_entry(apply_timeout=timeout)]},
+                                  shared_scripts=("utils/lib/check.sh",))
+
+
+def test_the_largest_declared_timeout_still_validates():
+    [entry] = dt_core.validate_manifest({"components": [_entry(apply_timeout=600)]},
+                                        shared_scripts=("utils/lib/check.sh",))
+    assert entry["apply_timeout"] == 600
+
+
 def test_generator_discovery_matches_validated_emit_entries():
     """The generator discovers producers with its own minimal glob; pin it to the validated manifest."""
     import terminal_bindings

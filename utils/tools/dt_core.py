@@ -6,10 +6,12 @@ rules stay testable without a machine and the adapters in dt.py cannot leak into
 from __future__ import annotations
 
 import json
+import math
 import re
 from typing import Any
 
 SCHEMA = 1
+TIMEOUT_LIMIT = 600  # the largest apply_timeout declared in the repo (av); above it a timeout cannot fire usefully
 ACTIVATE_KINDS = ("none", "reload", "rerun", "restart", "newshell")
 RISKS = ("safe", "ask")
 OUTPUT_LIMIT = 2048  # bytes of non-problem check output kept in the plan
@@ -33,6 +35,17 @@ def _shared_script(shared_scripts: tuple[str, ...]) -> str:
     if not shared_scripts:
         raise ManifestError("a check.sh dispatch string needs a shared script")
     return shared_scripts[0]
+
+
+def _check_timeout(raw: dict[str, Any], field: str, name: str) -> None:
+    timeout = raw.get(field)
+    if timeout is None:
+        return
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) \
+            or not math.isfinite(timeout) or timeout <= 0:
+        raise ManifestError(f"{name}: {field} must be a positive number of seconds")
+    if timeout > TIMEOUT_LIMIT:
+        raise ManifestError(f"{name}: {field} must be at most {TIMEOUT_LIMIT} seconds")
 
 
 def _validate_entry(raw: Any, where: str, shared_scripts: tuple[str, ...]) -> dict[str, Any]:
@@ -72,9 +85,7 @@ def _validate_entry(raw: Any, where: str, shared_scripts: tuple[str, ...]) -> di
     if activate.get("command") is not None and not _argv(activate["command"]):
         raise ManifestError(f"{name}: activate.command must be an argv list, not a string")
     for field in ("apply_timeout", "check_timeout"):
-        timeout = raw.get(field)
-        if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0):
-            raise ManifestError(f"{name}: {field} must be a positive number of seconds")
+        _check_timeout(raw, field, name)
     risk = raw.get("risk", "safe")
     if risk not in RISKS:
         raise ManifestError(f"{name}: risk must be one of {', '.join(RISKS)}")

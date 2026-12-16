@@ -25,6 +25,16 @@ SOURCES = {
     "herdr_frontend.lua": WEZTERM_ROOT / "lib" / "herdr_frontend.lua",
     "export_bindings.lua": WEZTERM_ROOT / "export_bindings.lua",
     "bindings.json": ROOT / "herdr" / "bindings.json",
+    # The rest of the export path's require closure (shortcuts.lua requires broadcast for
+    # pane.broadcast); a test pins this set to the closure so a new require cannot slip past.
+    "broadcast.lua": WEZTERM_ROOT / "lib" / "broadcast.lua",
+    "links.lua": WEZTERM_ROOT / "lib" / "links.lua",
+    "look.lua": WEZTERM_ROOT / "lib" / "look.lua",
+    "mouse.lua": WEZTERM_ROOT / "lib" / "mouse.lua",
+    "status_files.lua": WEZTERM_ROOT / "lib" / "status_files.lua",
+    "tmux_frontend.lua": WEZTERM_ROOT / "lib" / "tmux_frontend.lua",
+    "util.lua": WEZTERM_ROOT / "lib" / "util.lua",
+    "wsl.lua": WEZTERM_ROOT / "lib" / "wsl.lua",
 }
 
 
