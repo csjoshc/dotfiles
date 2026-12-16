@@ -298,6 +298,19 @@ def pending(subject: str) -> list[dict[str, Any]]:
     return [{"id": r.id, "kind": r.kind, "status": r.status, "text": r.text, "args": r.args} for r in th.unfinished()]
 
 
+def held_count(subject: str) -> int:
+    """How many of a subject thread's requests are held on it, waiting for its session to take them."""
+    return len(threads.Thread(subject).held())
+
+
+def fill_delivery(data: dict[str, Any]) -> None:
+    """The held count on each handed task's delivery in a collect's `data`, in place: `collect`
+    names the harness and the thread, and the count is read here, where the journals are read."""
+    for sent in data.get("delivery", {}).values():
+        if "subject" in sent:
+            sent["held"] = held_count(sent["subject"])
+
+
 def thread_rows() -> list[dict[str, Any]]:
     """Every thread, for `av threads`: its subject as shown, the session it's bound to,
     request counts by status and when it last spoke."""

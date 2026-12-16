@@ -94,6 +94,9 @@ def shape(exported: str, ready: str) -> dict:
         "runs": {i["id"]: run for i in issues if (run := run_record(i))},
         "agents": {},
         "trust": {},
+        # A handed task's delivery: its harness and how many of its thread's requests are held
+        # (`inputs.collect` fills it; the drawer says the channel and the count).
+        "delivery": {},
         "blocked": blocked,
         "parents": parents,
         "edges": edges,
@@ -377,7 +380,8 @@ def actions(i: dict, data: dict) -> tuple[str, ...]:
     """The actions a task in its state allows, primary first, out of the bead and `data` alone, then
     each rule of `OFFERS` in order until one empties the offer. Ready offers Trust and start in Start's place when the task's
     harness needs the folder trusted. Needs you offers Allow and Deny when the agent asks a
-    permission, else Reply. In review offers no Merge for a draft, which GitHub does not merge, and
+    permission, else Reply - and Reply too when the request offers neither answer to press.
+    In review offers no Merge for a draft, which GitHub does not merge, and
     Open and Copy attach command while an agent runs, else Resume, beside it when the task was handed to a terminal.
     Its agent's own needs are offered there too, each in Reply's place, since the agent would not read one: Allow
     and Deny when it asks a permission, Try again when it failed."""
@@ -389,14 +393,24 @@ def actions(i: dict, data: dict) -> tuple[str, ...]:
         so_far = (start, "cancel")
     elif name == "needs_you":
         request = request_of(agent)
-        answer = tuple(a for a in ("allow", "deny") if request[a]) if request else ("reply",)
+        answer = tuple(a for a in ("allow", "deny") if request[a]) if request else ()
+        # A request offering neither answer (an always-allow only) leaves Reply as the way to reach
+        # the agent: it is held for its next turn, never dropped.
+        if not answer:
+            answer = ("reply",)
         # A silent turn is the only one a Still working press can clear: it offers it after the answer.
         still = ("still",) if agent and "silent" in agent else ()
         so_far = (*answer, *still, "diff", "open", "terminal", "stop", "cancel")
     elif name == "in_review":
         merge = () if data["pulls"][bead]["state"] == "draft" else ("merge",)
         if request := request_of(agent):
-            so_far = (*(a for a in ("allow", "deny") if request[a]), *merge, "diff", "open", "terminal", "cancel")
+            # Neither answer to press: Reply, as in Needs you, is what the owner can still send.
+            answer = tuple(a for a in ("allow", "deny") if request[a])
+            so_far = (
+                (*answer, *merge, "diff", "open", "terminal", "cancel")
+                if answer
+                else (*merge, "diff", "reply", "open", "terminal", "cancel")
+            )
         elif agent and agent.get("status") == "failed":
             so_far = (*merge, "diff", "try_again", "cancel")
         else:

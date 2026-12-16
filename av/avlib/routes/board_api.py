@@ -36,7 +36,13 @@ def board_json(handler: Handler, signed: str, row: str, rest: str) -> None:
     """The whole board as one JSON object."""
     if rest != "/board.json":
         return handler._reject(404, "not found")
-    snapshot = {**views.snapshot(joined.gather()), "rules": views.rules()}
+    rows = joined.gather()
+    # The held count on a handed task's delivery, read here where `deliver` is already read:
+    # `collect` names the harness and the thread, so no new reader joins the board's collect.
+    for _, _, data in rows:
+        if data is not None:
+            deliver.fill_delivery(data)
+    snapshot = {**views.snapshot(rows), "rules": views.rules()}
     # The sequence of the views last published: a fetch older than an event already applied is dropped.
     return _answer(handler, {**snapshot, "revision": views.revision()})
 

@@ -30,7 +30,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import runtime  # noqa: E402
-from avlib import core, diff, harness, pages, passkey, proxy, render, tasks, threads, transport, views  # noqa: E402
+from avlib import core, deliver, diff, harness, pages, passkey, proxy, render, tasks, threads, transport, views  # noqa: E402
 from avlib import rex_api as rex  # noqa: E402
 from avlib.board import inputs, live, paths, repos  # noqa: E402
 
@@ -967,6 +967,8 @@ def cmd_task(args: argparse.Namespace) -> None:
         # A repo's board key is its page id, which a task's repo, uid and dependency refs carry; an
         # unregistered repo has no page, so its directory name stands in.
         key = repos.key_of(project)
+        # The held count on a handed task's delivery, filled where the thread journals are read.
+        deliver.fill_delivery(got[1])
         snap = views.snapshot([(key or project.name, project.name, got[1])])
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         _task_end(1, {"ok": False, "kind": "failure", "said": f"the board of {project} could not be read: {e}"}, args.json)
