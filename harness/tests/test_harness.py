@@ -1,5 +1,6 @@
 """The CLI contract: which keys a bare run writes, which agents it skips, and the codex lint part installed once."""
 import json
+import re
 import unittest
 from unittest import mock
 
@@ -13,6 +14,22 @@ class ProfileDefault(unittest.TestCase):
             with self.subTest(runtime=runtime), mock.patch.object(
                     apply.host_platform, "current_host", return_value={"host": "x", "runtime": runtime}):
                 self.assertEqual(apply.build_parser().parse_args([]).profile, expected)
+
+
+class HeaderPartsTests(unittest.TestCase):
+    def test_the_header_part_list_matches_the_adapters(self):
+        """The docstring enumeration is hand-kept static text, so this test is what keeps it honest:
+        every harness.part it names must be in that adapter's PARTS, and every part must be named.
+        The header also states exit 2 and the windows-to-wsl profile default."""
+        doc = apply.__doc__ or ""
+        listed = set(re.findall(r"\b(?:claude|codex|devin|opencode|omp)\.[a-z]+", doc))
+        adapters = apply.adapters([])
+        expected = {f"{name}.{part}" for name, module in adapters.items() for part in module.PARTS}
+        self.assertEqual(listed, expected)
+        self.assertIn("Exit 2", doc)
+        self.assertIn("defaults to wsl", doc)
+        codex = adapters["codex"]
+        self.assertEqual(set(codex.HOOK_PARTS), set(codex.PARTS) - {"provider"})
 
 
 class CliSkipTests(HarnessCase):
