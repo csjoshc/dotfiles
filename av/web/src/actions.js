@@ -67,8 +67,10 @@ async function openLink(task) {
   const answer = await api.post("/act", { task, verb: "open" });
   if (!answer.done) return answer;
   // The hand-off has landed by now, so a blocked launch leaves the task handed with no terminal:
-  // say so, and name the fallback, which answers the same link.
-  const launched = window.open(answer.said, "_blank", "noopener");
+  // say so, and name the fallback. No noopener feature: the spec makes that return null even on
+  // success, so the handle is cut afterwards instead.
+  const launched = window.open(answer.said, "_blank");
+  if (launched) launched.opener = null;
   if (!launched) {
     return {
       done: false,
