@@ -9,8 +9,8 @@
    "owns": [
     "bootstrap.sh",
     "git/**",
-    "utils/lib/admin.sh",
-    "utils/lib/links.sh"
+    "lib/shell/links.sh",
+    "utils/lib/admin.sh"
    ],
    "check": "base-links",
    "apply": [
@@ -34,10 +34,9 @@
     "bootstrap.sh",
     "config/**",
     "freebuff/**",
+    "lib/shell/links.sh",
     "theme/claude-orange.json",
     "utils/lib/admin.sh",
-    "utils/lib/links.sh",
-    "utils/lib/links_tables.sh",
     "utils/tools/dt.py",
     "utils/tools/dt_admin.py",
     "utils/tools/dt_core.py",
@@ -238,7 +237,6 @@
   "bin",
   "config",
   "freebuff",
-  "fresh",
   "git",
   "harness",
   "herdr",
@@ -248,8 +246,7 @@
   "obsidian",
   "rex",
   "skills",
-  "theme",
   "wezterm",
-  "zsh"
+  "theme"
  ]
 }

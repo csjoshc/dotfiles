@@ -4,7 +4,6 @@ only when they sort next to each other. The rule is in skills/shared/QUALITY_RUB
 
 import json
 import re
-import shlex
 import tomllib
 from pathlib import Path
 
@@ -12,6 +11,8 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 ENTRY = re.compile(r'\s*"[^"\\]*",?\s*')
+ROW = re.compile(r'\s*\["[^"]+", "[^"]+"\],?\s*')
+PARTITIONS = ("shared", "mac", "wsl", "native")
 
 
 @pytest.mark.pure
@@ -40,25 +41,55 @@ def test_components_lists_are_one_entry_per_line_and_sorted():
     assert not bad, "\n".join(bad)
 
 
-LINK_TABLES = ("SHARED_LINKS", "MAC_LINKS", "WSL_LINKS")
+def _sort_key(row: list[str]) -> tuple[str, str]:
+    # A home source expands to $HOME/... at load, which sorts before every repo-relative source.
+    src = "$HOME/" + row[0][2:] if row[0].startswith("~/") else row[0]
+    return (src, row[1])
 
 
-def link_table(name: str) -> list[list[str]]:
-    """One table as written in the file that owns it: [source, target] rows, $HOME left unexpanded."""
-    owner = "wsl/links_tables.sh" if name == "WSL_LINKS" else "utils/lib/links_tables.sh"
-    block = re.search(rf"^{name}=\(\n(.*?)^\)$", (REPO / owner).read_text(), re.M | re.S)
-    assert block, f"{name}=( ... ) not found in {owner}"
-    return [p for line in block[1].splitlines() if (p := shlex.split(line, comments=True))]
+def generated_links() -> dict[str, list[tuple[str, str]]]:
+    """Every declared link row by partition, read from the per-package manifests.
+
+    Replaces parsing the old central shell tables: the manifests are the declarations now, and
+    lib/shell/links.sh regenerates these rows for the installs. One row per line is load-bearing:
+    the shell reader is line-based, so a row split over lines would silently vanish.
+    """
+    generated: dict[str, list[tuple[str, str]]] = {name: [] for name in PARTITIONS}
+    for path in sorted(REPO.glob("*/component.json")):
+        package = path.parent.name
+        links = json.loads(path.read_text()).get("links", {})
+        assert set(links) <= set(PARTITIONS), f"{path}: unknown links partition {sorted(links)}"
+        text_rows = len(re.findall(r'^\s*\["[^"]+", "[^"]+"\]', path.read_text(), re.M))
+        declared = sum(len(rows) for rows in links.values())
+        assert text_rows == declared, f"{path}: one links row per line"
+        for partition, rows in links.items():
+            assert all(len(row) == 2 for row in rows), f"{path} {partition}: each row is source and target"
+            assert rows == sorted(rows, key=_sort_key), f"{path} {partition}: rows not sorted"
+            for src, dst in rows:
+                assert dst.startswith("~/"), f"{path} {partition}: target {dst} is not a home path"
+                assert src.startswith("~/") or src.startswith(f"{package}/"), \
+                    f"{path} {partition}: source {src} is not declared by its own package"
+            generated[partition] += [tuple(row) for row in rows]
+    return generated
 
 
 @pytest.mark.pure
-def test_base_links_are_sorted_and_platform_rows_are_partitioned():
-    tables = {name: link_table(name) for name in LINK_TABLES}
-    for name, rows in tables.items():
-        assert all(len(row) == 2 for row in rows), f"each {name} line is one source and one target"
-        assert rows == sorted(rows), f"{name} is not sorted by source, then target"
-    shared_platform_rows = set(map(tuple, tables["MAC_LINKS"])) & set(map(tuple, tables["WSL_LINKS"]))
-    assert not shared_platform_rows, f"rows in both platform tables belong in SHARED_LINKS: {shared_platform_rows}"
+def test_declared_links_are_sorted_partitioned_and_intra_package():
+    generated = generated_links()
+    counts = {"shared": 30, "mac": 11, "wsl": 15, "native": 2}
+    assert {name: len(rows) for name, rows in generated.items()} == counts
+    for name, rows in generated.items():
+        assert len(rows) == len(set(rows)), f"{name}: a row is declared twice"
+    shared_platform_rows = set(generated["mac"]) & set(generated["wsl"])
+    assert not shared_platform_rows, \
+        f"rows in both the mac and wsl partitions belong in shared: {shared_platform_rows}"
+    # The combinations installs actually load: no exact duplicate row (the loader dedupes, but a
+    # duplicated declaration belongs in one partition) and no target claimed by two sources.
+    for combo in (("shared", "mac"), ("shared", "wsl"), ("shared", "native")):
+        rows = [row for name in combo for row in generated[name]]
+        assert len(rows) == len(set(rows)), f"{'+'.join(combo)}: a row is declared twice"
+        targets = [dst for _, dst in rows]
+        assert len(targets) == len(set(targets)), f"{'+'.join(combo)}: two sources claim one target"
 
 
 @pytest.mark.pure

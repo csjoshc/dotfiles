@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# WSL owns the base link list (SHARED_LINKS plus WSL_LINKS from the sibling table), the
+# WSL owns the base link list (the shared rows plus WSL's declared rows), the
 # ~/dotfiles alias and the configure/status loops over them, with the wsl_* delegates to
 # lib/platform below. Pure delegates to the base stay in linux/wsl/ (packages and packs);
 # logic owning WSL data or WSL-only state lives here in wsl/.
@@ -7,18 +7,19 @@
 # Caller provides REPO, DRY, INCOMPLETE, GITCONFIG_SRC and BOOTSTRAP_WSL_WINDOWS_HOST,
 # plus run/link_to helpers from lib/shell/common.sh.
 . "$REPO/lib/platform/shell.sh"  # link-ok: base package owns the platform library
-. "$REPO/utils/lib/links.sh"
-. "$REPO/wsl/links_tables.sh"
+. "$REPO/lib/shell/links.sh"  # link-ok: base package owns the shared shell library
 wsl_default_shell_status() { linux_default_shell_status "$@"; }
 wsl_default_shell() { linux_default_shell "$@"; }
 wsl_git_setup() { linux_git_setup; }
-# The WSL list: the shared rows and the WSL-only ones from the WSL tables (wsl/links_tables.sh) and the shared ones (utils/lib/links.sh), sources made absolute.
+# The WSL list: the shared rows and the WSL-only declared rows, sources made absolute.
 wsl_base_links() {
-  local i rows=("${SHARED_LINKS[@]}" "${WSL_LINKS[@]}")
+  links_load shared wsl
   WSL_BASE_LINKS=()
-  for ((i=0; i<${#rows[@]}; i+=2)); do
-    abs_src "${rows[i]}"
-    WSL_BASE_LINKS+=("$REPLY" "${rows[i+1]}")
+  local i
+  for ((i=0; i<${#LINKS_ROWS[@]}; i+=2)); do
+    abs_src "${LINKS_ROWS[i]}"
+    # shellcheck disable=SC2034  # read by the status and configure loops below
+    WSL_BASE_LINKS+=("$REPLY" "${LINKS_ROWS[i+1]}")
   done
 }
 

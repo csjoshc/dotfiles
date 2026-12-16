@@ -51,7 +51,7 @@ linux_git_setup() {
 
 # Fails before any local file is replaced when a link source is missing: the checkout
 # is restored first, never worked around. Takes the link table as source/target pairs;
-# needs abs_src from utils/lib/links.sh.
+# needs abs_src from lib/shell/links.sh.
 linux_link_sources_check() {
   local src
   while (($#)); do

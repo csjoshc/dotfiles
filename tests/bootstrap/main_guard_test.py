@@ -280,9 +280,9 @@ def test_a_worktree_commit_reports_the_primary_checkout_off_main(leases):
 def test_bootstrap_links_the_guards_and_a_new_repo_runs_them(phase, tmp_path):
     # red-first: exempt characterization of the shell suite this file replaced
     # The guard links come from base_links_install (phase 1); phase 4's skill links are skills_sh_test.py's.
-    box = phase("bin/guard", "git/template", libs=("lib/shell/common.sh", "utils/lib/links.sh"))  # link-ok: base package owns the shared shell library
+    box = phase("bin/guard", "git/template", "bin/component.json", "git/component.json", libs=("lib/shell/common.sh", "lib/shell/links.sh"))  # link-ok: base package owns the shared shell library
     home = box.home
-    install = box.run("base_links_install")
+    install = box.run('links_load shared mac; base_links_install "${LINKS_ROWS[@]}"')
     assert install.returncode == 0, install.stdout
     pairs = {
         "protect-branches": "bin/guard/protect-branches.sh",

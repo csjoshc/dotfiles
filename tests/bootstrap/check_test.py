@@ -19,10 +19,10 @@ import mwg_stub  # noqa: E402
 CHECK = REPO / "utils/lib/check.sh"
 BREW_CHECK = REPO / "packages/brew_status.sh"  # link-ok: the brew checks dispatch from their owner
 SYSTEM_PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-# Each BASE_LINKS pair, source made absolute, then the gh-gate rulebook guard_status compares.
-LINKED_HOME = ('DRY=0 STAMP=test; . lib/shell/common.sh; . utils/lib/links.sh; guard_rules_sync >/dev/null\n'
-               'for ((i=0; i<${#BASE_LINKS[@]}; i+=2)); do\n'
-               '  abs_src "${BASE_LINKS[i]}"; printf "%s\\0%s\\0" "$REPLY" "${BASE_LINKS[i+1]}"\n'
+# Each declared shared+mac pair, source made absolute, then the gh-gate rulebook guard_status compares.
+LINKED_HOME = ('DRY=0 STAMP=test; . lib/shell/common.sh; . lib/shell/links.sh; links_load shared mac; guard_rules_sync >/dev/null\n'
+               'for ((i=0; i<${#LINKS_ROWS[@]}; i+=2)); do\n'
+               '  abs_src "${LINKS_ROWS[i]}"; printf "%s\\0%s\\0" "$REPLY" "${LINKS_ROWS[i+1]}"\n'
                'done')
 
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="the cases model a Mac: defaults, Homebrew")

@@ -44,7 +44,7 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 . "$REPO/lib/shell/git_setup.sh"  # link-ok: base package owns the shared shell library
 . "$REPO/utils/lib/packs.sh"
 . "$REPO/vscode/vscode.sh"  # link-ok: the setup library lives with the settings it copies
-. "$REPO/utils/lib/links.sh"
+. "$REPO/lib/shell/links.sh"  # link-ok: base package owns the shared shell library
 . "$REPO/utils/lib/rex.sh"
 . "$REPO/packages/brew_status.sh"
 . "$REPO/utils/lib/status.sh"
@@ -153,7 +153,8 @@ ssh_key_setup
 git_global_setup
 # Without the local file commits have no author; the tracked config holds no identity.
 [[ -e $HOME/.gitconfig.local ]] || echo "git: no ~/.gitconfig.local; copy git/gitconfig.local.example there and set your name and email"
-base_links_install
+links_load shared mac
+base_links_install "${LINKS_ROWS[@]}"
 # dt ensures its own installed name on dt up/setup, but this run needs it before dt_record below.
 link_to "$REPO/utils/tools/dt.py" "$HOME/.local/bin/dt" backup
 

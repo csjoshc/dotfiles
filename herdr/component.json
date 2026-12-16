@@ -5,5 +5,21 @@
  ],
  "deps": [
   "lib"
- ]
+ ],
+ "links": {
+  "shared": [
+   ["herdr/herdr_worktree.py", "~/.local/bin/herdr-worktree"]
+  ],
+  "wsl": [
+   ["herdr/clone.sh", "~/.local/bin/bootstrap-clone"],
+   ["herdr/fanout.sh", "~/.local/bin/bootstrap-fanout"],
+   ["herdr/jump-agent.py", "~/.local/bin/bootstrap-jump-agent"],
+   ["herdr/open-file.py", "~/.local/bin/bootstrap-open-file"],
+   ["herdr/open-image.py", "~/.local/bin/bootstrap-open-image"],
+   ["herdr/quick-select.py", "~/.local/bin/bootstrap-quick-select"],
+   ["herdr/scrollback.py", "~/.local/bin/bootstrap-save-scrollback"],
+   ["herdr/select-pane.py", "~/.local/bin/bootstrap-select-pane"],
+   ["herdr/workspace.py", "~/.local/bin/bootstrap-workspace"]
+  ]
+ }
 }

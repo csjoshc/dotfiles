@@ -29,14 +29,17 @@ DRIFTED = {
 
 
 def base_link_count() -> int:
-    """Entries in BASE_LINKS (SHARED_LINKS then MAC_LINKS), so adding a link does not break the counts below."""
-    text = (REPO / "utils/lib/links_tables.sh").read_text()
+    """Declared shared plus mac rows across the package manifests, so adding a link does not break the counts below."""
     count = 0
-    for name in ("SHARED_LINKS", "MAC_LINKS"):
-        table = re.search(rf"^{name}=\(\n(.*?)^\)", text, re.MULTILINE | re.DOTALL)
-        assert table, f"{name} not found in links_tables.sh"
-        count += len(re.findall(r"^  [^#]", table.group(1), re.MULTILINE))
+    for fragment in sorted(REPO.glob("*/component.json")):
+        links = json.loads(fragment.read_text()).get("links", {})
+        count += len(links.get("shared", [])) + len(links.get("mac", []))
     return count
+
+
+# The phase boxes below hold only the paths they name; the install reads every package manifest,
+# so a phase that installs links copies them all. Sources need not exist (link_to never needs one).
+MANIFESTS = [str(p.relative_to(REPO)) for p in sorted(REPO.glob("*/component.json"))]
 
 
 N = base_link_count()
@@ -237,19 +240,19 @@ def test_links_into_another_checkout_are_foreign_and_left_alone(sandbox):
     assert str(old) not in (home / ".gitconfig").read_text()
 
 
-LIBS = ("lib/shell/common.sh", "utils/lib/links.sh")  # link-ok: base package owns the shared shell library
+LIBS = ("lib/shell/common.sh", "lib/shell/links.sh")  # link-ok: base package owns the shared shell library
 
 
 def installed(box) -> dict[str, Path]:
     """Every base link installed in `box`, as {repo-relative source: destination}; only repo sources."""
-    table = box.run('printf "%s\\n" "${BASE_LINKS[@]}"').stdout.splitlines()
-    assert box.run("base_links_install").returncode == 0
+    table = box.run('links_load shared mac; printf "%s\\n" "${LINKS_ROWS[@]}"').stdout.splitlines()
+    assert box.run('links_load shared mac; base_links_install "${LINKS_ROWS[@]}"').returncode == 0
     return {src: Path(dst) for src, dst in zip(table[::2], table[1::2], strict=True) if not src.startswith("/")}
 
 
 @pytest.mark.slow
 def test_a_link_into_this_checkout_or_a_worktree_in_it_is_relinked_and_anything_else_is_left(phase):
-    box = phase(libs=LIBS)
+    box = phase(*MANIFESTS, libs=LIBS)
     links = installed(box)
     moved, worktree = links["git/tidy.sh"], links["zsh/zshrc"]
     real, outside, clone = links["bin/guard/protect-refs.sh"], links["wezterm/codex-notify.sh"], links["bin/notes-store-check.sh"]
@@ -274,7 +277,7 @@ def test_a_link_into_this_checkout_or_a_worktree_in_it_is_relinked_and_anything_
     (box.repo / "vendor/other/.git").mkdir(parents=True)
     nested.symlink_to(box.repo / "vendor/other/warn-leave-main.sh")
 
-    result = box.run("fix_links")
+    result = box.run('links_load shared mac; fix_links "${LINKS_ROWS[@]}"')
     assert result.returncode == 1, result.stdout
     assert named("relink", result.stdout) == sorted([str(moved), str(worktree)]), result.stdout
     assert has_line(rf"^relink +{re.escape(str(moved))} -> \S+ \(was \S+/old/tidy\.sh\)$", result.stdout), result.stdout
@@ -288,19 +291,19 @@ def test_a_link_into_this_checkout_or_a_worktree_in_it_is_relinked_and_anything_
     assert os.readlink(sibling) == str(box.root / "repo2/bin/memory-context.sh")
     assert os.readlink(nested) == str(box.repo / "vendor/other/warn-leave-main.sh")
     assert [p for p in walk(box.home) if ".pre-bootstrap." in p.name or ".tmp-link." in p.name] == []
-    assert not has_line(r"^relink ", box.run("fix_links").stdout), "the second run finds nothing to relink"
+    assert not has_line(r"^relink ", box.run('links_load shared mac; fix_links "${LINKS_ROWS[@]}"').stdout), "the second run finds nothing to relink"
 
 
 @pytest.mark.slow
 def test_a_git_that_cannot_list_worktrees_is_named_and_a_relink_that_fails_is_counted_apart(phase):
-    box = phase(libs=LIBS)
+    box = phase(*MANIFESTS, libs=LIBS)
     tidy = installed(box)["git/tidy.sh"]
     (box.repo / ".git").write_text("gitdir: /nonexistent\n")
     tidy.unlink()
     tidy.symlink_to(box.repo / "old/tidy.sh")
     tidy.parent.chmod(0o500)
     try:
-        result = box.run("fix_links")
+        result = box.run('links_load shared mac; fix_links "${LINKS_ROWS[@]}"')
     finally:
         tidy.parent.chmod(0o755)
     assert result.returncode == 1, result.stdout
@@ -311,7 +314,7 @@ def test_a_git_that_cannot_list_worktrees_is_named_and_a_relink_that_fails_is_co
 
 @pytest.mark.slow
 def test_a_link_into_a_worktree_git_lists_outside_the_checkout_is_relinked_and_a_dry_run_changes_nothing(phase):
-    box = phase("zsh/zshrc", libs=LIBS)
+    box = phase("zsh/zshrc", *MANIFESTS, libs=LIBS)
     git = ("git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(box.repo))
     subprocess.run([*git, "init", "-q"], check=True)
     subprocess.run([*git, "add", "-A"], check=True)
@@ -322,10 +325,10 @@ def test_a_link_into_a_worktree_git_lists_outside_the_checkout_is_relinked_and_a
     zshrc.unlink()
     zshrc.symlink_to(lease / "zsh/zshrc")
 
-    dry = box.run("fix_links", dry=True)
+    dry = box.run('links_load shared mac; fix_links "${LINKS_ROWS[@]}"', dry=True)
     assert named("relink", dry.stdout) == [str(zshrc)] and has_line(r"^\[dry-run\] ", dry.stdout), dry.stdout
     assert os.readlink(zshrc) == str(lease / "zsh/zshrc")
-    result = box.run("fix_links")
+    result = box.run('links_load shared mac; fix_links "${LINKS_ROWS[@]}"')
     assert result.returncode == 0 and named("relink", result.stdout) == [str(zshrc)], result.stdout
     assert zshrc.samefile(box.repo / "zsh/zshrc")
 
@@ -384,17 +387,17 @@ def test_a_second_full_run_on_a_fresh_home_changes_nothing_and_the_install_works
 @pytest.mark.slow
 def test_base_links_install_makes_every_link_and_the_claude_pointer_and_a_second_run_changes_nothing(phase):
     # Not a full run: the phase alone, on a REPO that holds no sources (link_to never needs one to exist).
-    box = phase(libs=("lib/shell/common.sh", "utils/lib/links.sh"))
-    table = box.run('printf "%s\\n" "${BASE_LINKS[@]}"').stdout.splitlines()
+    box = phase(*MANIFESTS, libs=("lib/shell/common.sh", "lib/shell/links.sh"))
+    table = box.run('links_load shared mac; printf "%s\\n" "${LINKS_ROWS[@]}"').stdout.splitlines()
     pairs = list(zip(table[::2], table[1::2], strict=True))
     assert len(pairs) == N
-    first = box.run("base_links_install")
+    first = box.run('links_load shared mac; base_links_install "${LINKS_ROWS[@]}"')
     assert first.returncode == 0, first.stdout
     for src, dst in pairs:
         want = src if src.startswith("/") else str(box.repo / src)
         assert Path(dst).is_symlink() and os.path.abspath(os.path.join(os.path.dirname(dst), os.readlink(dst))) == want, dst
     assert (box.home / ".claude/CLAUDE.md").read_text() == f"@{box.home}/AGENTS.md\n"
     before = snapshot(box.home)
-    second = box.run("base_links_install")
+    second = box.run('links_load shared mac; base_links_install "${LINKS_ROWS[@]}"')
     assert second.returncode == 0 and not has_line(r"^(link|create|backup|relink)", second.stdout), second.stdout
     assert snapshot(box.home) == before

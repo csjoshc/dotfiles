@@ -5,5 +5,15 @@
  ],
  "deps": [
   "lib"
- ]
+ ],
+ "links": {
+  "shared": [
+   ["git/ignore", "~/.config/git/ignore"],
+   ["git/template", "~/.config/git/template"],
+   ["git/tidy.sh", "~/.local/bin/git-tidy"]
+  ],
+  "native": [
+   ["git/gh-guard.sh", "~/.local/bin/gh"]
+  ]
+ }
 }

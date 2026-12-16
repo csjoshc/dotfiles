@@ -29,5 +29,13 @@
    }
   }
  ],
- "deps": []
+ "deps": [],
+ "links": {
+  "shared": [
+   ["freebuff/agents/buffy-subagents.ts", "~/.agents/buffy-subagents.ts"],
+   ["freebuff/agents/explorer.ts", "~/.agents/explorer.ts"],
+   ["freebuff/agents/verifier.ts", "~/.agents/verifier.ts"],
+   ["freebuff/launch.py", "~/.local/bin/freebuff-worktree"]
+  ]
+ }
 }
