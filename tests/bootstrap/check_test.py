@@ -257,6 +257,9 @@ def test_rex_is_checked_only_once_its_config_is_linked(world: World) -> None:
 @pytest.mark.pure
 def test_every_problem_word_has_a_case() -> None:
     words = set(re.findall(r'echo "([A-Z]{3,})\s', (REPO / "utils/lib/status.sh").read_text()))
+    # The probes check.sh sources from their owner packages print problem words too.
+    for probe in ("git/status.sh", "llm/status.sh", "rex/status.sh"):
+        words |= set(re.findall(r'echo "([A-Z]{3,})\s', (REPO / probe).read_text()))
     words |= set(re.findall(r'echo "pack [^"]* ([A-Z]{3,}) ', (REPO / "utils/lib/packs.sh").read_text()))
     covered = set(BROKEN_HOME) | {str(case.values[2]).split()[0] for case in CASES}
     assert words and words <= covered, f"problem words with no case: {sorted(words - covered)}"
