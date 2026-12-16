@@ -115,7 +115,7 @@ A test-impact unit keeps the slow tests of its file, so a change to a path they 
 Process starts are the cost here (about 7 ms each, and spawn throughput stops scaling at 4 workers), so drive logic in-process (`DtCase.dt` does) and build fixtures once.
 Ticket loop: `test-impact run` reruns the units whose inputs the change touched and leaves out the `e2e` tier (a `bootstrap.sh` run or a real external tool) and `timing` tests; this is what "the suites covering your files" means here.
 `test-impact stale` prints what would run and why, grouped by input with counts (`--full` names each unit), in under a second, and `python3 -B tests/scope.py --paths <paths>` the test files that read those paths, which a ticket's `Files` must name.
-A new pytest file under `tests/`, `harness/tests/`, `work_template/tests/` or `skills/` is a unit at once; there is no map to add it to.
+A new pytest file under `tests/`, `harness/tests/`, `lib/tests/`, `work_template/tests/` or `skills/` is a unit at once; there is no map to add it to.
 `tests/run.sh --strict` is the full run: at most once per PR, before the merge, and only when the user asks for it (2026-11-15), as `DT_FULL_SUITE_OK=1 longrun.sh start strict --serial strict:2 -- tests/run.sh --strict`: the `strict` queue runs two such jobs per host at a time (three or more full suites overlapping is what makes the tmux and lease tests flake; drop to `strict:1` if they start failing in queued runs); never run `tests/run.sh` or `--skills` inside a ticket. Its ceiling is `max_strict_seconds` (300 s here, 1200 s on the Pi 400), and `DT_FULL_SUITE_OK=1 tdd --budget suite-budget.toml --runner tests/run.sh strict` runs it under that ceiling and prints the number a folder PR carries before and after.
 Its suites overlap, so it takes as long as the slowest (237 s here on 2026-12-04, about 4 min).
 A test that depends on wall-clock load carries `@pytest.mark.timing` and a reason in `tests/timing-tests.toml`; a test-impact unit leaves it out and `tests/run.sh` keeps it (2026-11-09).
@@ -134,7 +134,8 @@ The post-merge hook starts the same preparation in the primary checkout when uni
 Neither a fast nor a strict log substitutes for a unit.
 A `wip/<slug>` ref is exempt from the push checks (the coupling and suite-budget hooks are wrapped by `lib/tools/wip_guard.py` to match): publish work there with `git push origin HEAD:refs/heads/wip/<slug>` whenever a session or machine stops, so the next one resumes from the remote instead of a local worktree.
 The exemption is push-only and prints a warning per skipped hook: `check()` is unchanged, so the managed merge still requires the full evidence for the content whatever the branch is called.
-A second pre-push hook prints CCD and NCCD against `origin/main` (`coupling --against origin/main --budget suite-budget.toml`) and fails a new loop, or a rise in NCCD that comes with a new link carrying no `link-ok:` reason.
+A second pre-push hook enforces the package graph (`coupling --packages --budget suite-budget.toml`, wrapped by `wip_guard.py` like the suite-budget hook): it fails a prod, dev or shipped-internal cycle, prod or shipped-internal NCCD over its `[nccd_packages]` ceiling, and an undeclared or stale prod declaration.
+The folder-mode `--against` report remains a manual measure; its ceilings are retired.
 A pushed commit that changes the extra gate's `source` prefix since the unique merge base with `origin/main` also needs, whatever the units say, such a log of the extra gate's `smoke` command for its tree (`longrun.sh start board-ui -- uv run pytest -q -n 4 tests/av/board_ui -m board_smoke` in this repo); a log in which no test passed does not count.
 The gate's keys are read from the origin/main tree's selected config (`[extra_gates]` in `tests/test-impact.toml`), never the pushed commit's own, so a candidate cannot weaken its own evidence rule.
 For these commits the affected Vitest units are impact units too, so the scoped run and the push gate cover them.
@@ -150,7 +151,7 @@ Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a 
 The `wsl` (`wsl/tests/run.sh`) and `windows` (`windows/tests/run.ps1`) suites run natively on Linux; elsewhere they run in a throwaway Ubuntu container (`tests/container/run.sh`), one at a time across agents through a host-wide lock.
 The container needs a running Docker engine, which `--strict` requires; the scoped `--fast` starts it only when the change reaches a wsl or windows unit.
 Native-only Windows tests and the `wsl.exe` boundary still run by hand on Windows.
-Pytest and xdist come from the `dev` group in `pyproject.toml` and run on the system `python3`: `uv run pytest` runs the testpaths there (`tests/`, `harness/tests/`), `-n auto` for parallel, `--lf` to rerun failures.
+Pytest and xdist come from the `dev` group in `pyproject.toml` and run on the system `python3`: `uv run pytest` runs the testpaths there (`tests/`, `harness/tests/`, `lib/tests/`), `-n auto` for parallel, `--lf` to rerun failures.
 New bootstrap tests are `tests/bootstrap/*_test.py` files on the `sandbox` fixture in `tests/bootstrap/conftest.py`, not new `*_test.sh`; `run_bootstrap` collects them with no edit.
 Terminal-agnostic tests go in `tests/`, never under a terminal's folder.
 Runtime integration tests need mise and zsh; they use local synthetic Node installs, not downloads.
@@ -174,7 +175,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 - No hosted CI; the push gate takes a commit with no stale test-impact unit and nothing else (a commit that changes the extra gate's source also needs a passing log of its smoke command), and the full `tests/run.sh --strict` (Linux and PowerShell parts in the container) runs on request before a merge.
 - Test retirement follows [testing strategy](skills/standards/ARCHITECTURE.md#testing-strategy); cost-tiering method is in `skills/tdd/TEST_CRAFT.md#fast-suites`, measured history in `docs/decisions.md`.
 - Folder coupling: `python3 -B lib/tools/coupling.py` prints CCD, NCCD and the cheapest way out of each cycle; a PR that moves a dependency between top-level folders states both numbers before and after ([decision](docs/decisions/testing.md#dry-026---folder-coupling-is-measured-as-nccd-with-no-stored-baseline-2026-11-15)).
-  The standard is NCCD ≤ 1.0 (a tree); today's ceilings, repo-wide and per over-standard folder, are in `suite-budget.toml`, may only fall toward 1.0, and are enforced pre-push by `coupling.py --against`.
+  The standard is NCCD ≤ 1.0 (a tree); today's package ceilings (prod graph and shipped internal graphs over the standard) are in `suite-budget.toml`, may only fall toward 1.0, and are enforced pre-push by `coupling.py --packages --budget`.
 - tmux exit tests wait on the dead-pane observable, not the exit status (tmux 3.4 can leave a dead pane unreaped so no status arrives); a failure there is usually load, so check the tmux version before debugging.
 - Notes store: `.agent-local/notes` in the primary checkout links to `~/notes/dotfiles` (WSL: `/mnt/c/Users/<user>/notes/dotfiles`); worktrees reach it through `notes-store-check`; recreate the link, never a second copy (`BOM.md`, "Per-project notes store").
 

@@ -82,7 +82,7 @@ Record the command's output, never a summary of it.
 
 | Command | Pass condition |
 |---|---|
-| `python3 -B lib/tools/coupling.py --against origin/main --budget suite-budget.toml` | exit 0: no new loop, no NCCD above the ceiling, and each new link carries a `link-ok:` reason |
+| `python3 -B lib/tools/coupling.py --packages --budget suite-budget.toml` | exit 0: no prod, dev or shipped-internal cycle, no NCCD above its `[nccd_packages]` ceiling, no undeclared or stale prod declaration |
 | `python3 -B lib/tools/impact.py stale` | empty, or the listed units (`--full` for names; grouped by input by default) are the ones this change expects; then `python3 -B lib/tools/impact.py run` |
 | `pre-commit run suite-budget --hook-stage pre-push --all-files --verbose` | the disabled-test count and work measurements meet the configured limits |
 | `pre-commit run --files <paths>` | every hook passes |
@@ -163,7 +163,7 @@ What a reshape slice owes, and where it lands:
 |---|---|
 | characterization and replay, recorded before the move | local run, no gate command yet: recorded in the PR |
 | differential delta, empty or slice-attributable only | local run, no gate command yet: recorded in the PR |
-| `coupling.py --against`, `test-impact stale`, budget, `pre-commit` and `tests/scope.py` rows with real output | check |
+| `coupling.py --packages --budget` (and `--against` for the folder measure), `test-impact stale`, budget, `pre-commit` and `tests/scope.py` rows with real output | check |
 | CCD and NCCD before and after, with the folder count and the reader count | report |
 | any changed verdict, named as a bugfix with its own test | report |
 

@@ -233,5 +233,25 @@
   "utils/lib/check.sh",
   "utils/lib/status.sh",
   "utils/tools/**"
+ ],
+ "deps": [
+  "av",
+  "bin",
+  "config",
+  "docs",
+  "freebuff",
+  "fresh",
+  "git",
+  "harness",
+  "herdr",
+  "iterm2",
+  "lib",
+  "llm",
+  "obsidian",
+  "rex",
+  "skills",
+  "theme",
+  "wezterm",
+  "zsh"
  ]
 }

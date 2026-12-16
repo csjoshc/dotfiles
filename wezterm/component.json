@@ -119,5 +119,10 @@
   "wezterm/omp/**",
   "wezterm/opencode/test.mjs",
   "wezterm/tests/**"
+ ],
+ "deps": [
+  "herdr",
+  "lib",
+  "theme"
  ]
 }

@@ -11,5 +11,6 @@ hub = [
 { path = "bin/guard/protect-branches.sh", kind = "cap", readers = 84, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 { path = "bin/guard/protect-refs.sh", kind = "cap", readers = 88, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 { path = "bin/tailnet-watchdog.sh", kind = "cap", readers = 92, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
+{ path = "bin/tests/support/secrets_box.py", kind = "classified", plan = "narrow when the secrets suites move into bin/tests in the S6 co-location waves and import support directly; until then classified", reason = "shared secrets test support read by the bootstrap suites since the S1 extraction; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 ]
 

@@ -1,5 +1,7 @@
 {
  "unowned": [
   "docs/**"
- ]
+ ],
+ "components": [],
+ "deps": []
 }

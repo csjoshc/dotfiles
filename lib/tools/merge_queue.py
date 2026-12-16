@@ -32,13 +32,16 @@ A resolution keeps the file a file (a symlink path or a symlink stage is refused
 executable bit.
 
 After the merges and before validation, the batch's coupling measures are reconciled against the
-ceilings recorded at its base. A measure BELOW its ceiling gets one commit lowering exactly those
+ceilings recorded at its base (folder ceilings, or `[nccd_packages]` prod and internal ceilings
+measured in package mode when the budget carries those instead). A measure BELOW its ceiling gets one commit lowering exactly those
 ceilings to the measured 2dp value, because a ceiling above today's measure blocks every later push;
 a measure ABOVE its ceiling is never raised, and fails validation naming the folder and the pulls whose
 files read there. Each such entry names the pulls that caused the drop, so the owner knows the ceiling
 change belongs with the batch.
 
 The final tree is validated once: `coupling.py --against <base>` (and `--budget PATH` when given),
+or `coupling.py --packages --budget PATH` when the budget carries package ceilings and no folder
+ceilings,
 then `impact.py run` scoped to the units the merged tree reaches. `--strict` also runs the full suite
 through the batch worktree's own runner: the repo rule is that `tests/run.sh --strict` runs at most
 once per PR, before the merge, and only when the user asks for it (AGENTS.md, Tests). The runner is
@@ -517,6 +520,17 @@ def ceilings(text: str | None) -> tuple[float | None, dict[str, float]]:
         scratch.unlink()
 
 
+def package_ceilings(text: str | None) -> tuple[float | None, dict[str, float]]:
+    """The `[nccd_packages]` ceilings of a budget text (prod plus per-package internal caps),
+    parsed by coupling's own reader; an unreadable text names none, for the caller to fall back."""
+    if not text:
+        return None, {}
+    try:
+        return coupling.budget_packages_from_text(text)
+    except ValueError:
+        return None, {}
+
+
 def contributing(worktree: Path, merged: list[dict[str, Any]], name: str) -> list[int]:
     """The merged pulls whose own merge changed a file of `name` (`repo` means any file)."""
     everything = [line for line in git(worktree, "ls-tree", "-r", "--name-only", "HEAD").stdout.splitlines() if line]
@@ -535,16 +549,22 @@ def contributing(worktree: Path, merged: list[dict[str, Any]], name: str) -> lis
 def rewritten(text: str, lowered: dict[str, float]) -> str:
     """The budget text with exactly these ceilings lowered, keeping its spacing, comments and line endings."""
     out = []
-    in_folders = False
+    section = ""
     for line in text.splitlines(keepends=True):
         stripped = line.strip()
         if stripped.startswith("["):
-            in_folders = stripped == "[nccd_folders]"
+            section = stripped[1:].split("]", 1)[0].strip()
             out.append(line)
             continue
         name, sep, tail = line.partition("=")
         key = name.strip()
-        wanted = lowered.get(key) if in_folders else lowered.get("repo") if key == "max_nccd" else None
+        if section == "nccd_packages":
+            try:
+                key = coupling._pkg_budget_key(key, "budget")
+            except ValueError:
+                pass
+        wanted = (lowered.get(key) if section in ("nccd_folders", "nccd_packages")
+                  else lowered.get("repo") if key == "max_nccd" else None)
         if not sep or wanted is None:
             out.append(line)
             continue
@@ -565,22 +585,30 @@ def reconcile(root: Path, worktree: Path, base: str, merged: list[dict[str, Any]
     if batch is None or not merged:
         return outcome
     ceiling, caps = ceilings(base_budget(root, base, budget))
-    if ceiling is None and not caps:
-        return outcome
-    _added, _was, now, _was_folders, now_folders = coupling.against(worktree, base, batch)
-    measured = {"repo": round(now[1], 2)} if ceiling is not None else {}
-    measured |= {name: round(value, 2) for name, value in now_folders.items()}
-    limits = {"repo": ceiling, **caps}
+    if ceiling is not None or caps:
+        _added, _was, now, _was_folders, now_folders = coupling.against(worktree, base, batch)
+        measured = {"repo": round(now[1], 2)} if ceiling is not None else {}
+        measured |= {name: round(value, 2) for name, value in now_folders.items()}
+        limits = {"repo": ceiling, **caps}
+    else:
+        # The enforced ruler is package mode: prod graph plus the capped packages' internal graphs.
+        prod_cap, pkg_caps = package_ceilings(base_budget(root, base, budget))
+        if prod_cap is None:
+            return outcome
+        found = coupling.package_report(coupling.checkout(worktree))
+        measured = {"prod": round(found["prod"]["nccd"], 2)}
+        measured |= {name: round(found["internal"][name]["nccd"], 2)
+                     for name in pkg_caps if name in found["internal"]}
+        limits = {"prod": prod_cap, **pkg_caps}
     for name, value in sorted(measured.items()):
         cap = limits.get(name)
         if cap is None:
             continue
+        pulls = contributing(worktree, merged, "repo" if name in ("repo", "prod") else name)
         if value > cap:
-            outcome["raised"][name] = {"ceiling": cap, "measured": value,
-                                       "pulls": contributing(worktree, merged, name)}
+            outcome["raised"][name] = {"ceiling": cap, "measured": value, "pulls": pulls}
         elif value < cap:
-            outcome["lowered"][name] = {"ceiling": cap, "measured": value,
-                                        "pulls": contributing(worktree, merged, name)}
+            outcome["lowered"][name] = {"ceiling": cap, "measured": value, "pulls": pulls}
     if outcome["raised"] or not outcome["lowered"]:
         return outcome
     try:
@@ -616,10 +644,19 @@ def ceiling_failure(outcome: dict[str, Any]) -> dict[str, Any]:
 
 
 def validate_coupling(worktree: Path, base: str, budget: Path | None) -> dict[str, Any]:
-    """The tree's folder coupling against the base: it may not rise, and with a budget no ceiling may pass."""
-    command = [sys.executable, "-B", str(Path(__file__).with_name("coupling.py")), "--against", base]
+    """The tree's coupling: with a package-mode budget (no folder ceilings) the enforced ruler,
+    `coupling.py --packages --budget`; otherwise the folder graph against the base, with its
+    folder ceilings when a budget names them."""
+    tool = str(Path(__file__).with_name("coupling.py"))
+    command = [sys.executable, "-B", tool, "--against", base]
     if budget:
-        command += ["--budget", str(budget)]
+        text = budget.read_text() if budget.is_file() else ""
+        ceiling, caps = ceilings(text)
+        prod_cap, _pkg_caps = package_ceilings(text)
+        if prod_cap is not None and ceiling is None and not caps:
+            command = [sys.executable, "-B", tool, "--packages", "--budget", str(budget)]
+        else:
+            command += ["--budget", str(budget)]
     done = subprocess.run(command, cwd=str(worktree), capture_output=True, text=True, timeout=VALIDATE_TIMEOUT,
                          env=impact.cleaned_env())
     tail = "\n".join((done.stdout + done.stderr).splitlines()[-20:])

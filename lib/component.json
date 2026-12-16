@@ -36,6 +36,7 @@
   "lib/failure_names.sh",
   "lib/host_env.sh",
   "lib/host_platform.py",
+  "lib/hub-budget.toml",
   "lib/notify-tmux.sh",
   "lib/notify-wezterm.sh",
   "lib/pane-context.py",
@@ -43,6 +44,9 @@
   "lib/project_label.py",
   "lib/run_record.py",
   "lib/shell/**",
+  "lib/tests/**",
+  "lib/testsupport/**",
   "lib/tools/**"
- ]
+ ],
+ "deps": []
 }

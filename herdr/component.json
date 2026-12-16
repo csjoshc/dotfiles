@@ -1,0 +1,9 @@
+{
+ "components": [],
+ "unowned": [
+  "herdr/**"
+ ],
+ "deps": [
+  "lib"
+ ]
+}

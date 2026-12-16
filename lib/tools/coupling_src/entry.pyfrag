@@ -114,7 +114,7 @@ def print_advisory(report: Mapping[str, Any], as_json: bool) -> None:
 
 def split_budget(argv: list[str]) -> tuple[Path | None, list[str]] | None:
     """`--budget PATH` (or `--budget=PATH`) out of `argv`, with what is left; None, with the reason
-    printed, when the flag has no path or stands without --against, the only mode that reads one."""
+    printed, when the flag has no path or stands without --against or --packages, the modes that read one."""
     budget: Path | None = None
     rest: list[str] = []
     index = 0
@@ -130,15 +130,23 @@ def split_budget(argv: list[str]) -> tuple[Path | None, list[str]] | None:
         else:
             rest.append(arg)
             index += 1
-    if budget is not None and rest[:1] != ["--against"]:
-        print("coupling: --budget is only for --against", file=sys.stderr)
+    if budget is not None and rest[:1] not in (["--against"], ["--packages"]):
+        print("coupling: --budget is only for --against or --packages", file=sys.stderr)
         return None
     return budget, rest
 
 
 def run_against(root: Path, ref: str, budget: Path | None, budget_path: Path | None) -> int:
     """The --against gate: measures on both sides of the merge-base with `ref`, the findings, and the
-    caller's ceilings when a budget path was passed (shown as passed, read from the root)."""
+    caller's ceilings when a budget path was passed (shown as passed, read from the root). A budget
+    file that exists but carries no folder ceilings has retired them: exit 2 naming --packages, so
+    a measurement-policy change cannot read as a silent pass. A missing file names no ceilings."""
+    if budget_path is not None and budget_path.is_file():
+        ceiling, caps = nccd_budget(budget_path)
+        if ceiling is None and not caps:
+            print(f"coupling: {budget}: folder ceilings retired (no max_nccd or [nccd_folders]); "
+                  "use --packages --budget to enforce [nccd_packages]", file=sys.stderr)
+            return 2
     base = git(root, "merge-base", ref, "HEAD")
     if base is None:
         print(f"coupling: no merge-base with {ref}", file=sys.stderr)
@@ -171,6 +179,101 @@ def report_folder(repo: Checkout, name: str) -> int:
     return 0
 
 
+def _print_pkg_findings(found: Mapping[str, Any]) -> None:
+    if found["undeclared"]:
+        print("".join(f"undeclared: {a} -> {b}\n" for a, b in found["undeclared"]), end="")
+    else:
+        print("undeclared prod edges: none")
+    if found["undeclared_dev"]:
+        print("".join(f"undeclared-dev: {a} -> {b}\n" for a, b in found["undeclared_dev"]), end="")
+    else:
+        print("undeclared dev edges: none")
+    if found["stale"]:
+        print("".join(f"stale: {a} -> {b} ({kind})\n" for a, b, kind in found["stale"]), end="")
+    else:
+        print("stale declarations: none")
+    print(f"unmanifested: {', '.join(found['unmanifested']) if found['unmanifested'] else 'none'}")
+    if found["unresolved"]:
+        print("".join(f"unresolved-load: {path}:{line}: {fragment}\n" for path, line, fragment in found["unresolved"]), end="")
+    else:
+        print("unresolved-load: none")
+
+
+def report_packages(repo: Checkout, budget: Path | None = None) -> int:
+    """The package-mode report: prod and dev graphs, shipped-file internal graphs per package,
+    and the declaration findings (undeclared, undeclared dev, stale, unmanifested,
+    unresolved-load). Exit 1 when the prod graph has a cycle or, when a budget file is passed,
+    when measured prod NCCD is over its [nccd_packages] prod ceiling (compared at the 2dp the
+    ceilings are written in, as `budget_problems` compares), a dev or internal cycle exists, a
+    prod edge is undeclared or a prod declaration stale, or a shipped internal NCCD is over its
+    package ceiling; 2 when that budget file cannot be read or parsed, or carries no prod
+    ceiling at all: a budget passed to this mode is asked to enforce that ceiling, so its
+    absence is an error, not a silent pass. Undeclared dev edges and stale dev declarations
+    are reported, not enforced, in either mode."""
+    prod_ceiling: float | None = None
+    pkg_caps: dict[str, float] = {}
+    if budget is not None:
+        try:
+            prod_ceiling, pkg_caps = budget_packages_from_text(budget.read_text())
+        except (OSError, ValueError) as exc:
+            print(f"coupling: {budget}: {exc}", file=sys.stderr)
+            return 2
+        if prod_ceiling is None:
+            print(f"coupling: {budget}: no prod ceiling in [nccd_packages]; "
+                  "--packages --budget requires a prod ceiling to enforce", file=sys.stderr)
+            return 2
+    found = package_report(repo)
+    for label in ("prod", "dev"):
+        graph_found = found[label]
+        nodes = graph_found["nodes"]
+        print(f"{label} packages {len(nodes)}, {label} links {len(graph_found['edges'])} (a tree has {max(len(nodes) - 1, 0)})") if label == "prod" else \
+            print(f"dev packages {len(nodes)}, dev links {len(graph_found['edges'])}")
+        print(f"{label} CCD {graph_found['ccd']}, balanced binary tree {graph_found['tree']:.0f}, NCCD {graph_found['nccd']:.2f}")
+        if graph_found["cycles"]:
+            print("".join(f"{label} cycle of {len(ring)}: {' '.join(ring)}\n" for ring in graph_found["cycles"]), end="")
+        else:
+            print(f"{label} cycles: none")
+        for edge in graph_found["edges"]:
+            readers = ", ".join(graph_found["sole"].get(f"{edge[0]} -> {edge[1]}", []))
+            print(f"{label} edge {edge[0]} -> {edge[1]}: {readers}")
+    for package in sorted(found["internal"]):
+        info = found["internal"][package]
+        rings = "; ".join(" ".join(ring) for ring in info["cycles"]) or "none"
+        print(f"internal {package}: files {info['files']}, CCD {info['ccd']}, NCCD {info['nccd']:.2f}, cycles {rings}")
+    _print_pkg_findings(found)
+    failed = bool(found["prod"]["cycles"])
+    if budget is not None and prod_ceiling is not None:
+        problems = _pkg_budget_problems(found, prod_ceiling, pkg_caps, budget)
+        print("".join(f"{problem}\n" for problem in problems), end="")
+        failed = failed or bool(problems)
+    return 1 if failed else 0
+
+
+def _pkg_budget_problems(found: Mapping[str, Any], prod_ceiling: float, pkg_caps: Mapping[str, float],
+                         budget: Path) -> list[str]:
+    """Why a --packages --budget run fails beyond a prod cycle, one printed line each: prod NCCD
+    over its ceiling, a dev or shipped internal cycle, an undeclared or stale prod declaration,
+    a shipped internal NCCD over its cap (or a cap with no internal graph to check)."""
+    problems: list[str] = []
+    if round(found["prod"]["nccd"], 2) > prod_ceiling:
+        problems.append(f"budget: prod NCCD {found['prod']['nccd']:.2f} > ceiling {prod_ceiling:g} in {budget}")
+    for ring in found["dev"]["cycles"]:
+        problems.append(f"budget: dev cycle of {len(ring)}: {' '.join(ring)}")
+    for package in sorted(found["internal"]):
+        for ring in found["internal"][package]["cycles"]:
+            problems.append(f"budget: internal {package} cycle of {len(ring)}: {' '.join(ring)}")
+    problems += [f"budget: undeclared prod edge {a} -> {b}" for a, b in found["undeclared"]]
+    problems += [f"budget: stale prod declaration {a} -> {b}"
+                 for a, b, kind in found["stale"] if kind == "prod"]
+    for name, cap in sorted(pkg_caps.items()):
+        info = found["internal"].get(name)
+        if info is None:
+            problems.append(f"budget: internal {name} ceiling {cap:g} in {budget} has no internal graph to check")
+        elif round(info["nccd"], 2) > cap:
+            problems.append(f"budget: internal {name} NCCD {info['nccd']:.2f} > ceiling {cap:g} in {budget}")
+    return problems
+
+
 def main(argv: list[str]) -> int:
     global GIT_TIMEOUT
     top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=30,
@@ -191,6 +294,8 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["--against"] and len(argv) == 2:
         GIT_TIMEOUT = GATE_TIMEOUT
         return run_against(root, argv[1], budget, budget_path)
+    if argv == ["--packages"]:
+        return report_packages(checkout(root), budget_path)
     if argv == ["--staged"]:
         loops = [finding for finding in staged(root) if finding[2] == "loop"]
         print("".join(f"{path}:{line}: {code} {message}\n" for path, line, code, message in loops), end="")

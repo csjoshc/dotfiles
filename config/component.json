@@ -1,0 +1,7 @@
+{
+ "components": [],
+ "unowned": [
+  "config/**"
+ ],
+ "deps": []
+}

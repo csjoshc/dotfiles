@@ -23,5 +23,13 @@
   "wsl/packages.apt",
   "wsl/packages.tsv",
   "wsl/tests/**"
+ ],
+ "deps": [
+  "bin",
+  "git",
+  "herdr",
+  "lib",
+  "linux",
+  "utils"
  ]
 }

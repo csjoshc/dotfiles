@@ -18,7 +18,7 @@ Give each ticket a hyphenated id (`T-1`, `IG-1`): `todo.py` refuses a commit mes
   A covering test the ticket must keep green is `VERIFY`; it is `MODIFY` only when the ticket edits it, and new tests go in a test file of the ticket's own.
   Two tickets that write one file cannot build side by side, and a `VERIFY` file never keeps them apart.
   Seed `Files` by running the dispatch validation at write time (`todo.py dispatch <dag> <id> --check` in `~/dotfiles`): it refuses on the same covering-records gaps dispatch would, so the ticket lands complete instead of being amended after every dispatch.
-- When a ticket's `Files` touch the base package (`lib/` in `~/dotfiles`) or add a data file that names paths in other folders, give it a coupling AC (`coupling.py --against <base> --budget <file>` exits 0, ceilings quoted before and after): the staged coupling hook judges only new loops, so a budget-breaking read otherwise surfaces first at push.
+- When a ticket's `Files` touch the base package (`lib/` in `~/dotfiles`) or add a data file that names paths in other folders, give it a coupling AC (`coupling.py --packages --budget <file>` exits 0, ceilings quoted before and after; `coupling.py --against <base>` for the folder measure): the staged coupling hook judges only new loops, so a budget-breaking read otherwise surfaces first at push.
 - Record consequential assumptions and applicable documentation updates without repeating the plan.
 - Preserve accepted design decisions and use existing project conventions.
 

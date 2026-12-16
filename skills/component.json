@@ -1,0 +1,11 @@
+{
+ "components": [],
+ "unowned": [
+  "skills/**"
+ ],
+ "deps": [
+  "git",
+  "herdr",
+  "lib"
+ ]
+}
