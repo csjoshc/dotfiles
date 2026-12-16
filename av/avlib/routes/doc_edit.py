@@ -312,9 +312,10 @@ def _deliver_riddle(page_ids: list[str], seqs: dict[str, int], event: dict[str, 
 def _publish(page_ids: list[str], path: Path, replay: bool = False) -> None:
     """Render `path` once outside `_SENDING` and deliver one `doc` event to each page in `page_ids`
     that has not already been sent this revision (or a newer publish). A `replay` marks the event as
-    the snapshot a reconnecting stream is sent: the page draws it only if its stream had dropped, and
-    the plain branch's `_SENT` dedupe is passed, since a render sent while that stream was dead is
-    marked sent here though the page never drew it. Live publishes keep the dedupe as they were."""
+    the snapshot a reconnecting stream is sent: the page draws it only if its stream had dropped, so
+    the plain branch passes its `_SENT` dedupe and records nothing as sent -- a first-connect page
+    drops a replay by design, and marking it sent would dedupe away the live publish of that same
+    revision. Live publishes keep the dedupe as they were."""
     if not page_ids:
         return
     served = set(registry.load_pages())
@@ -338,7 +339,8 @@ def _publish(page_ids: list[str], path: Path, replay: bool = False) -> None:
                 continue
             _SENT_SEQ[page_id] = seqs[page_id]
             if replay or not rendered or _SENT.get(page_id) != rendered:
-                _SENT[page_id] = rendered
+                if not replay:
+                    _SENT[page_id] = rendered
                 deliver.publish(core.sign(page_id), "doc", event)
         _trim(_SENT, _PAGES_KEPT, served)
         _trim(_SENT_SEQ, _PAGES_KEPT, served)
