@@ -7,7 +7,9 @@ import * as api from "../api.js";
 import { severalRepos, shortId } from "../state/names.js";
 import { detail, initialState, openDrawer, reducer, snapshot } from "../state/store.js";
 import { RULES as rules, view as makeView } from "../test-views.js";
+import { bindActions } from "../actions.js";
 import { Drawer } from "./Drawer.jsx";
+import { Toasts } from "./Toasts.jsx";
 import { Merge } from "./MergeDialog.jsx";
 
 vi.mock("../api.js", () => ({ task: vi.fn(() => new Promise(() => {})), board: () => new Promise(() => {}), post: vi.fn() }));
@@ -56,6 +58,39 @@ describe("Drawer", () => {
     const { container } = drawn([task], task, null);
     expect(container.querySelector("#drawer-1-description").textContent).toContain("Loading the description");
     expect(container.querySelector(".drawer-empties")).toBeNull();
+  });
+
+  it("names a handed task's delivery channel and held count on its hand-off chip", () => {
+    const task = view(1, {
+      state: "stopped",
+      column: "working",
+      handoff: { at: "", age: 300, aged: false, channel: "the codex queue", held: 2 },
+    });
+    const { container } = drawn([task], task, empty(task));
+    expect(container.querySelector("#drawer-1-handoff").textContent).toContain("Replies by the codex queue: 2 held");
+  });
+
+  it("shows 0 held for a handed task with nothing waiting", () => {
+    const task = view(1, {
+      state: "stopped",
+      column: "working",
+      handoff: { at: "", age: 300, aged: false, channel: "the codex queue", held: 0 },
+    });
+    const { container } = drawn([task], task, empty(task));
+    expect(container.querySelector("#drawer-1-handoff").textContent).toContain("Replies by the codex queue: 0 held");
+  });
+
+  it("hides the held suffix when the count was never filled", () => {
+    const task = view(1, {
+      state: "stopped",
+      column: "working",
+      handoff: { at: "", age: 300, aged: false, channel: "the codex queue" },
+    });
+    const { container } = drawn([task], task, empty(task));
+    const chip = container.querySelector("#drawer-1-handoff").textContent;
+    expect(chip).toContain("Handed to a terminal");
+    expect(chip).not.toContain("Replies by");
+    expect(chip).not.toContain("held");
   });
 
   it("names each prerequisite and dependent by short id, title and state, one a line", () => {
@@ -163,6 +198,71 @@ describe("Drawer", () => {
     fireEvent.click(container.querySelector("#drawer-1-dep-add"));
     await waitFor(() => expect(container.querySelector("#drawer-1-deps-said").textContent).toContain("dependency cycle"));
     expect(container.querySelector("#drawer-1-deps-said").getAttribute("role")).toBe("alert");
+  });
+
+  it("launches the attach link Open answers with, beside Copy attach command", async () => {
+    const task = view(1, {
+      state: "working",
+      column: "working",
+      label: "Working",
+      actions: [
+        { verb: "reply", label: "Reply", primary: true, disabled: "", tip: "Sends your text." },
+        { verb: "open", label: "Open", primary: false, disabled: "", tip: "Opens a terminal on this conversation." },
+        { verb: "terminal", label: "Copy attach command", primary: false, disabled: "", tip: "Copies the attach command." },
+      ],
+    });
+    const link = "av-attach://open?v=1&machine=0123456789abcdef0123456789abcdef&host=mac.tail1.ts.net&user=josh&cwd=/tmp/wt&harness=codex&session=abc123";
+    const opened = vi.fn(() => ({}));
+    window.open = opened;
+    api.post.mockResolvedValueOnce({ done: false, said: "its agent is still held" });
+    const { container } = drawn([task], task, empty(task));
+    expect(container.querySelector("#drawer-1-action-open")?.textContent).toContain("Open");
+    expect(container.querySelector("#drawer-1-action-terminal")?.textContent).toContain("Copy attach command");
+
+    // A refusal launches nothing: no link left the server, so no terminal opens on a held session.
+    fireEvent.click(container.querySelector("#drawer-1-action-open"));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/act", expect.objectContaining({ verb: "open" })));
+    expect(opened).not.toHaveBeenCalled();
+
+    api.post.mockResolvedValueOnce({ done: true, said: link });
+    fireEvent.click(container.querySelector("#drawer-1-action-open"));
+    await waitFor(() => expect(opened).toHaveBeenCalledWith(link, "_blank"));
+  });
+
+  it("names the Copy attach fallback when the browser blocks the Open launch", async () => {
+    const task = view(1, {
+      state: "working",
+      column: "working",
+      label: "Working",
+      actions: [
+        { verb: "reply", label: "Reply", primary: true, disabled: "", tip: "Sends your text." },
+        { verb: "open", label: "Open", primary: false, disabled: "", tip: "Opens a terminal on this conversation." },
+        { verb: "terminal", label: "Copy attach command", primary: false, disabled: "", tip: "Copies the attach command." },
+      ],
+    });
+    const link = "av-attach://open?v=1&machine=0123456789abcdef0123456789abcdef&host=mac.tail1.ts.net&user=josh&cwd=/tmp/wt&harness=codex&session=abc123";
+    // The hand-off lands server-side, then the browser refuses the window: no window came back.
+    const opened = vi.fn(() => null);
+    window.open = opened;
+    const sent = [];
+    bindActions((action) => sent.push(action));
+    api.post.mockResolvedValue({ done: true, said: link });
+    const { container } = drawn([task], task, empty(task));
+
+    fireEvent.click(container.querySelector("#drawer-1-action-open"));
+
+    await waitFor(() => expect(opened).toHaveBeenCalledWith(link, "_blank"));
+    const settledOpen = sent.filter((action) => action.type === "settled" && action.verb === "open");
+    expect(settledOpen).toHaveLength(1);
+    expect(settledOpen[0].done).toBe(false);
+    expect(settledOpen[0].said).toContain("blocked");
+    expect(settledOpen[0].said).toContain("Copy attach command");
+    // The refusal renders where every refusal does: a toast naming the same-link fallback.
+    const state = sent.reduce(reducer, initialState());
+    const toasts = render(<Toasts state={state} dispatch={vi.fn()} />);
+    const alert = toasts.container.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain("blocked");
+    expect(alert?.textContent).toContain("Copy attach command");
   });
 
   it("copies by an icon button that names itself in its label", () => {

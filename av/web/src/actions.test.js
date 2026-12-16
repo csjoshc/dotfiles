@@ -37,4 +37,50 @@ describe("runAction", () => {
       [`${api.base}/act`, { repo: "r", bead: "2", verb: "start", harness: "claude" }],
     ]);
   });
+
+  it("hands a successful press its server sentence, so the press can confirm inline", async () => {
+    const sent = [];
+    bindActions((action) => sent.push(action));
+    const task = { uid: "r/1", repo: "r", id: "1" };
+    vi.spyOn(api, "post").mockResolvedValue({ done: true, said: "The agent on 1 was stopped." });
+
+    await runAction(task, "resume");
+
+    expect(sent.filter((action) => action.type === "settled")).toEqual([
+      { type: "settled", uid: "r/1", verb: "resume", said: "The agent on 1 was stopped.", done: true, inline: false },
+    ]);
+  });
+
+  it("window.open checked with fallback link", async () => {
+    const sent = [];
+    bindActions((action) => sent.push(action));
+    const task = { uid: "r/1", repo: "r", id: "1" };
+    const url = "http://localhost:9/p/abc/diff/x";
+    vi.spyOn(api, "post").mockResolvedValue({ done: true, said: "Opened.", url });
+    // View changes fires window.open; a blocked launch (null) must not read as success.
+    window.open = vi.fn(() => null);
+
+    await runAction(task, "diff");
+
+    const settledDiff = sent.filter((action) => action.type === "settled" && action.verb === "diff");
+    expect(settledDiff).toHaveLength(1);
+    expect(settledDiff[0].done).toBe(false);
+    expect(settledDiff[0].said).toContain(url);
+    expect(settledDiff[0].said).toContain("blocked");
+  });
+
+  it("a launched diff window keeps the press successful", async () => {
+    const sent = [];
+    bindActions((action) => sent.push(action));
+    const task = { uid: "r/1", repo: "r", id: "1" };
+    vi.spyOn(api, "post").mockResolvedValue({ done: true, said: "Opened.", url: "http://localhost:9/p/abc/diff/x" });
+    window.open = vi.fn(() => ({}));
+
+    await runAction(task, "diff");
+
+    const settledDiff = sent.filter((action) => action.type === "settled" && action.verb === "diff");
+    expect(settledDiff).toEqual([
+      { type: "settled", uid: "r/1", verb: "diff", said: "Opened.", done: true, inline: false },
+    ]);
+  });
 });

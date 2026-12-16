@@ -44,11 +44,21 @@ export function cancelPlanOf(bead, answer) {
   const pull = answer.pull;
   const pullOk = pull === null || (pull && Number.isInteger(pull.number) && pull.number > 0 && isText(pull.url));
   if (!pullOk || !isText(answer.worktree) || !isText(answer.branch) || !Array.isArray(answer.kept) || !answer.kept.every(isText)) return null;
-  // A plan's epic also names the live tickets its Cancel closes first; another task names none.
+  const extras = cancelExtras(answer);
+  if (!extras) return null;
+  return { bead, agent: answer.agent, pull: pull && { number: pull.number, url: pull.url }, worktree: answer.worktree,
+    kept: [...answer.kept], branch: answer.branch, ...extras };
+}
+
+// A Cancel plan's extras beyond its shape: whether origin holds the branch (only then may the panel
+// promise the branch stays on GitHub too), and a plan epic's live tickets, which its Cancel closes
+// first; another task names none. Null for an answer of another shape.
+function cancelExtras(answer) {
+  if (answer.origin !== undefined && typeof answer.origin !== "boolean") return null;
   const children = answer.children;
   if (children !== undefined && !(Array.isArray(children) && children.every((c) => c && isText(c.id) && isText(c.title)))) return null;
-  return { bead, agent: answer.agent, pull: pull && { number: pull.number, url: pull.url }, worktree: answer.worktree,
-    kept: [...answer.kept], branch: answer.branch, ...(children && { children: children.map(({ id, title }) => ({ id, title })) }) };
+  return { ...(answer.origin && { origin: true }),
+    ...(children && { children: children.map(({ id, title }) => ({ id, title })) }) };
 }
 
 // What the Cancel dialog says a Cancel will do, one sentence a line, from what the server read.
@@ -58,7 +68,8 @@ export function cancelSays(plan) {
     plan.agent ? "Its agent is stopped." : "No agent runs it.",
     plan.pull ? `Pull request #${plan.pull.number} is closed.` : "It has no open pull request.",
     plan.worktree ? `Its worktree at ${plan.worktree} ${kept}` : "It has no worktree.",
-    ...(plan.branch ? [`Its branch ${plan.branch} stays, here and on GitHub.`] : []),
+    // The GitHub promise only where origin holds the branch; a branch never pushed is not there to stay.
+    ...(plan.branch ? [`Its branch ${plan.branch} stays${plan.origin ? ", here and on GitHub" : " here"}.`] : []),
     ...(plan.children?.length ? [`Its live plan tickets are cancelled: ${plan.children.map((c) => `${c.id} (${c.title})`).join(", ")}.`] : []),
   ];
 }

@@ -43,6 +43,8 @@ export const ACTION_ICONS = {
   resume: "M5.5 3.5v9l7-4.5z",
   start: "M5.5 3.5v9l7-4.5z",
   stop: "M4.5 4.5h7v7h-7z",
+  // Open: an arrow out of a box into a terminal.
+  open: "M6.5 3H4v9h9V10.5M9.5 3.5H13v3.5M13 3.5L8 8.5",
   // Copy attach command: a clipboard.
   terminal: "M6 3.5H4v10h8v-10h-2M6 2.5h4v2H6z",
   trust_start: "M5.5 3.5v9l7-4.5z",

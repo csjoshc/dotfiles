@@ -74,6 +74,14 @@ def test_generator_discovery_matches_validated_emit_entries():
     assert discovered, "the real repo declares producers"
 
 
+def test_root_index_is_ids_only():
+    """components.json carries no component of its own: the ids index the fragments define."""
+    import json as _json
+    root = _json.loads((ROOT / "components.json").read_text())
+    assert root["components"] == []
+    assert root["ids"] == sorted(e["id"] for e in manifest()["components"])
+
+
 @pytest.mark.parametrize("platform,supported", [("mac", True), ("linux", True), ("wsl", True), ("windows", False)])
 def test_av_runtime_can_be_checked_and_repaired_on_its_supported_hosts(monkeypatch, platform, supported):
     dt = load_dt()

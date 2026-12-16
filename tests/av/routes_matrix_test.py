@@ -33,7 +33,8 @@ FILES = [r for r in ROUTES if (r.path.endswith("/") or r.path == "/web") and r.l
 # Methods no route takes. The base handler answers each 501, with av's marker.
 NO_METHOD = ("HEAD", "PUT", "DELETE", "OPTIONS", "PATCH", "TRACE")
 # Body fields the matrix does not ask: each is read under conditions another test file sets up.
-NOT_ASKED = {"request": "an Allow or a Deny answers an agent that waits on a permission (tests/av/act/)"}
+NOT_ASKED = {"request": "an Allow or a Deny answers an agent that waits on a permission (tests/av/act/)",
+             "confirm": "an override_blocker confirms the blocker pid its refusal named (tests/av/act/resume_refusal_test.py)"}
 
 Case = tuple[str, Request, tuple[int, ...]]
 

@@ -30,7 +30,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import runtime  # noqa: E402
-from avlib import core, diff, harness, pages, passkey, proxy, render, tasks, threads, transport, views  # noqa: E402
+from avlib import core, deliver, diff, harness, pages, passkey, proxy, render, tasks, threads, transport, views  # noqa: E402
 from avlib import rex_api as rex  # noqa: E402
 from avlib.board import inputs, live, paths, repos  # noqa: E402
 
@@ -967,6 +967,8 @@ def cmd_task(args: argparse.Namespace) -> None:
         # A repo's board key is its page id, which a task's repo, uid and dependency refs carry; an
         # unregistered repo has no page, so its directory name stands in.
         key = repos.key_of(project)
+        # The held count on a handed task's delivery, filled where the thread journals are read.
+        deliver.fill_delivery(got[1])
         snap = views.snapshot([(key or project.name, project.name, got[1])])
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         _task_end(1, {"ok": False, "kind": "failure", "said": f"the board of {project} could not be read: {e}"}, args.json)
@@ -1185,6 +1187,23 @@ def _items(path: str) -> list:
     return items
 
 
+def cmd_override_blocker(args: argparse.Namespace) -> None:
+    """`av override-blocker <bead> --pid N --confirm`: confirm the process at that pid may share the
+    task's worktree, through the one service the board's override_blocker step runs
+    (act.lifecycle.override_blocker), in this process: it reads the system's processes and writes the
+    run's record, as `av task`'s writes do. A verb that did not run exits 3."""
+    from avlib.act.lifecycle import override_blocker
+
+    top = args.repo or git_top()
+    if not top:
+        _task_end(3, {"ok": False, "bead": args.bead, "said": "not in a repository, and --repo names none"}, args.json)
+    try:
+        answer = override_blocker(Path(top), args.bead, args.pid, args.confirm)
+    except core.Refused as e:
+        _task_end(3, {"ok": False, "bead": args.bead, "said": str(e)}, args.json)
+    _task_end(0 if answer.done else 3, {"ok": answer.done, "bead": args.bead, "said": answer.said}, args.json)
+
+
 def _task_parser(sub: Any) -> None:
     """`av task`: the two reads, then the writes avlib.tasks runs and one bulk request."""
     task = sub.add_parser("task", help="the board's tasks: list or show them, create and correct them")
@@ -1347,6 +1366,14 @@ def main() -> None:
     take.set_defaults(fn=cmd_tb)
 
     _task_parser(sub)
+
+    ovr = sub.add_parser("override-blocker", help="confirm the process blocking a task's worktree may share it")
+    ovr.add_argument("bead")
+    ovr.add_argument("--pid", type=int, required=True, help="the pid the refusal named")
+    ovr.add_argument("--confirm", action="store_true", help="confirm the process at that pid may share the worktree")
+    ovr.add_argument("--repo", default=None, help="the repository whose task to override; this checkout when not given")
+    ovr.add_argument("--json", action="store_true", help="one JSON object on stdout")
+    ovr.set_defaults(fn=cmd_override_blocker)
 
     pk = sub.add_parser("passkey", help="register, list or remove the passkeys a merge checks")
     psub = pk.add_subparsers(dest="action", required=True)

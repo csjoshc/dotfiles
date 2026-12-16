@@ -78,7 +78,7 @@ class Sandbox:
         self.stub("modern-web-guidance", mwg_stub.body())
         # home() answers the python-tooling check, so this is only a guard against a download.
         self.stub("uv", "exit 0")
-        # utils/lib/skills.sh drives skillshare; without this stub a run would call the real binary against
+        # skills/skills.sh drives skillshare; without this stub a run would call the real binary against
         # the throwaway HOME, which has no config. It records each call's argv to $HOME/skillshare-calls,
         # answers `diff --json` with no targets, so `status` parses it as in sync, and on `install` writes
         # the stub skill the copy pins (bin/ and repo/ are siblings in the base and in every clone), so a
@@ -247,7 +247,7 @@ class Phase:
                  "VAULT_IGNORE_SRC": str(self.repo / "obsidian/vault.gitignore"),
                  "FREEBBUFF_BUILD_SRC": str(self.repo / "freebuff/build-herdr.sh"),
                  "MCP_TEMPLATE_SRC": str(self.repo / "skills/sync/references/mcp.example.json"),
-                 "SKILLS_LIB": "utils/lib/skills.sh",
+                 "SKILLS_LIB": "skills/skills.sh",
                  "PACKS_LIB": str(self.repo / "utils/lib/packs.sh"),
                  "STAMP": "20261104-000000", **(env or {})})
 

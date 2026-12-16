@@ -169,13 +169,13 @@ SHOWS = {
     "ready": ("todo", "Ready", "Start", ["Start", "Cancel"]),
     "waiting": ("todo", "Waiting on", "", ["Cancel"]),
     "held": ("todo", "Claimed outside the board", "Release", ["Release"]),
-    "working": ("working", "Working", "Reply", ["Reply", "View changes", "Copy attach command", "Stop", "Cancel"]),
-    "needs_you, a permission": ("needs_you", "Needs you", "Answer", ["View changes", "Copy attach command", "Stop", "Cancel"]),
-    "needs_you, a reply": ("needs_you", "Needs you", "Reply", ["Reply", "View changes", "Copy attach command", "Stop", "Cancel"]),
+    "working": ("working", "Working", "Reply", ["Reply", "View changes", "Open", "Copy attach command", "Stop", "Cancel"]),
+    "needs_you, a permission": ("needs_you", "Needs you", "Answer", ["View changes", "Open", "Copy attach command", "Stop", "Cancel"]),
+    "needs_you, a reply": ("needs_you", "Needs you", "Reply", ["Reply", "View changes", "Open", "Copy attach command", "Stop", "Cancel"]),
     "failed": ("needs_you", "Failed", "Try again", ["Try again", "View changes", "Cancel"]),
-    "stopped": ("needs_you", "Stopped", "Resume", ["Resume", "Reply", "View changes", "Copy attach command", "Cancel"]),
-    "in_review": ("in_review", "In review", "Merge", ["Merge", "View changes", "Request review", "Reply", "Copy attach command", "Cancel"]),
-    "done": ("done", "Done", "", []),
+    "stopped": ("needs_you", "Stopped", "Resume", ["Resume", "Reply", "View changes", "Open", "Copy attach command", "Cancel"]),
+    "in_review": ("in_review", "In review", "Merge", ["Merge", "View changes", "Request review", "Reply", "Open", "Copy attach command", "Cancel"]),
+    "done": ("done", "Done", "Reopen", ["Reopen"]),
     "cancelled": ("done", "Cancelled", "Reopen", ["Reopen"]),
 }
 # The two answers to a permission request: the permission card draws them, never the bar.
@@ -270,7 +270,7 @@ def test_a_draft_offers_no_merge(board_at, seeded):
     pull["isDraft"] = True
     _watched(seed.repos[1])
     wait_for(lambda: "Merge" not in _offers(page, drawer), "Merge to leave the drawer")
-    assert _offers(page, drawer) == ["View changes", "Request review", "Reply", "Copy attach command", "Cancel"]
+    assert _offers(page, drawer) == ["View changes", "Request review", "Reply", "Open", "Copy attach command", "Cancel"]
     assert _filled(page, drawer) == []
     assert _card(page, short) == ("in_review", "in_review") and _chip(page, drawer) == "In review"
     shown = _hover(page, short)

@@ -2,7 +2,7 @@
 
 The test drives treehouse against a throwaway bare origin, its primary clone and a notes vault under
 tmp_path, with a private git config whose excludesFile is this repo's git/ignore.
-Unit tests for notes-store-check are in notes_store_test.py and lib/tools/tidy.py's in tests/git/tidy_test.py.
+Unit tests for notes-store-check are in notes_store_test.py and lib/tools/tidy.py's in git/tests/tidy_test.py.
 """
 
 import os

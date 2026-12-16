@@ -116,7 +116,7 @@ Skills are procedures, never hooks.
 | `lib/tools/longrun_retention.py` | reports log bundles past retention | any | measure |
 | `lib/tools/apply_prepush_guard.py` | keeps a hand-written pre-push hook ahead | git hooks | hook (install) |
 | `utils/tools/terminal_bindings.py` (hook `terminal-bindings`) | each shortcut behaviour has a record or gap per target | terminal configs | hook |
-| `utils/tools/syntax_check.py` (hook `syntax-check`) | shipped configs parse | per-language parsers | hook |
+| `obsidian/syntax_check.py` (hook `syntax-check`) | shipped configs parse | per-language parsers | hook |
 | `skills/skillsmith/scripts/skill_audit.py` (hook `skill-audit`) | skills lint: frontmatter, refs, line and context budgets | skills markdown | hook |
 | `skills/tdd/scripts/tdd.py` (hook `suite-budget`) | commented-out count and time ceilings only fall | any | hook + measure |
 | `tests/scope.py` | blast radius before the run | any (records) | measure |

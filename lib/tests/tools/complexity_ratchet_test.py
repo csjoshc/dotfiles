@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-HOOK = Path(__file__).resolve().parents[2] / "lib/tools/complexity_ratchet.py"  # link-ok: base package owns the repository tooling
+HOOK = Path(__file__).resolve().parents[3] / "lib/tools/complexity_ratchet.py"  # link-ok: base package owns the repository tooling
 sys.path.insert(0, str(HOOK.parent))
 import complexity_ratchet  # noqa: E402
 

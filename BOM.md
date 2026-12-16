@@ -186,7 +186,7 @@ Link targets are relative to each destination where the platform supports it.
 | `bin/guard/reject-agent-trailer.sh` | `~/.config/git/reject-agent-trailer` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/template` | `~/.config/git/template` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/tidy.sh` | `~/.local/bin/git-tidy` (run as `git tidy`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `utils/tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` / `bootstrap-linux.sh`; deleted or moved, `dt up` / `dt setup` recreates it (it ensures its own link, so the `utils/lib/links_tables.sh` tables do not name it) |
+| `utils/tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` / `bootstrap-linux.sh`; deleted or moved, `dt up` / `dt setup` recreates it (it ensures its own link, so the per-package `links` declarations do not name it) |
 | `harness/apply.py` | `~/.local/bin/harness-apply` (llm connect/disconnect re-render the provider parts through this name) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `config/skillshare.yaml` | `~/.config/skillshare/config.yaml` (hand-written; never `skillshare init`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `fresh/config.json` | `~/.config/fresh/config.json` | `bootstrap.sh` / `bootstrap-wsl.sh` |
@@ -352,9 +352,9 @@ Rex is a beta app with its own multiplexer; `PARITY.md` ("Rex (opt-in)") maps ev
 Do the steps in order. Steps 2 and 6 are the only ones a script does.
 
 1. Base first: a plain `./bootstrap.sh` run. The Rex actions need what it installs: the tooling interpreter (Python above), `treehouse`, `fzf`, `zoxide`, fresh, the JetBrains Mono Nerd Font cask and the `wezterm-notify` link the agent hooks call.
-2. `dt setup --rex` (`utils/lib/rex.sh`). It is safe before the app exists and safe to rerun:
+2. `dt setup --rex` (`rex/setup.sh`). It is safe before the app exists and safe to rerun:
    - links `rex/init.lua` to `~/.config/rex/init.lua`. The link must point into a dotfiles checkout: `init.lua` resolves it to find `rex/rex_commands.py`. It is also the opt-in `dt` looks for.
-   - writes the app settings (`REX_SETTINGS` in `utils/lib/status.sh`): Copy on selection, font JetBrainsMono Nerd Font at 14, the tabs in a column beside the panes, Remote Control. The app reads them when it starts, Remote Control at once. The font name must be an installed family: plain "JetBrains Mono" exists only inside WezTerm, and Rex falls back to its own font without a word.
+   - writes the app settings (`REX_SETTINGS` in `rex/status.sh`): Copy on selection, font JetBrainsMono Nerd Font at 14, the tabs in a column beside the panes, Remote Control. The app reads them when it starts, Remote Control at once. The font name must be an installed family: plain "JetBrains Mono" exists only inside WezTerm, and Rex falls back to its own font without a word.
    - with the app's server present: `rex config check`, `rex config reload`, and the theme import when the app has no Catppuccin themes (Rex files Latte as the light theme and Mocha as the dark one; the import step has run only from the palette, not from this script).
 3. Install the app by hand (it is not a Brewfile entry; https://www.superlogical.com/rex/docs) and open it once. It installs its server and CLI under `~/Library/Application Support/com.superlogical.rex/`.
    The `rex` CLI is on `PATH` only inside a Rex pane; everywhere else use `rex/cli.sh`, which runs the same binary.
@@ -484,7 +484,7 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
 - `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate, WSL lifecycle hooks and the Mac permission hook; the Devin CLI merge gate, attribution setting and `Read` and `Write` denies for the secret stores; OpenCode skill and secret-store rules and the gate plugin; the OMP gate and Herdr state extensions and config defaults; and in every agent, a `safety` part pointing it at cc-safety-net.
   A `lint` part runs `lib/tools/edit_check.py` after file edits: a PostToolUse hook in Claude and Devin, an extension link in every OMP profile, and a plugin link in OpenCode (`opencode service restart` after linking); Codex is not wired yet.
   Extra profiles a pack launches (a gateway `CLAUDE_CONFIG_DIR`, a separate OMP agent directory) are listed in the pack's `harness/profiles.json`, linked into `~/.config/bootstrap/harness.d/`; they get the Claude keys and the OMP gate, safety, lint and Herdr links once their directory exists (created up front when the agent is installed), never the OMP defaults.
-  Their `skills` directories get the shared skill links from `utils/lib/skills.sh`, like the roots in `config/skillshare.yaml`.
+  Their `skills` directories get the shared skill links from `skills/skills.sh`, like the roots in `config/skillshare.yaml`.
   Devin's `unattended` part runs `skills/hooks/unattended-prompt.py` when an approval prompt is about to show: a prompt has no timeout, so one nobody is there to answer (the Mac idle, or that session not written to, for ten minutes; `UNATTENDED_PROMPT_SECONDS` sets another span) is refused with what the agent should do instead. Mac only: the WSL part list does not name it.
   Beside every gate runs `skills/hooks/worktree-guard.py` on the file-edit tools: it blocks a write in the primary checkout while it is on main, and exempts `.agent-local/` and `.handoff/` there.
   A hook script this repo deletes has no removal pass to fall back on: the agent config that still names it is one hook that cannot run, and that cleanup went when every machine's apply check came back clean.
@@ -576,7 +576,7 @@ Register it once with `dt vault add ~/notes`; a vault per project also registers
   Skills and terminal config use the same branch and PR workflow; there is no separate skills checkout to update.
 - skillshare (https://github.com/runkids/skillshare) makes those links: Brewfile on Mac, `wsl/packages.tsv` on WSL (0.28.2 or newer), a GitHub release download on Windows (unverified).
   Its config is `config/skillshare.yaml`, linked to `~/.config/skillshare/config.yaml` by bootstrap ([Links](#links)); it is hand-written, and `skillshare init` must never run here: it syncs into every tool it detects and points `sources.agents` at `~/dotfiles/agents`.
-  `skills/.metadata.json` pins the upstream skills; each pinned `skills/<name>/` (none today) is the gitignored install `utils/lib/skills.sh apply` makes from it, and `dt` reports link and pin drift through `utils/lib/skills.sh status`.
+  `skills/.metadata.json` pins the upstream skills; each pinned `skills/<name>/` (none today) is the gitignored install `skills/skills.sh apply` makes from it, and `dt` reports link and pin drift through `skills/skills.sh status`.
   Audit with `skillshare sync --dry-run`, repair with `skillshare sync`; procedures and the forbidden commands are in `skills/sync/SKILLS.md`.
 - After skills and private config are in place, reconcile skill links and native MCP bindings using `docs/secrets-summary.md`.
   Bootstrap does not run the legacy MCP generator; do not overwrite scoped native entries with a bulk sync.

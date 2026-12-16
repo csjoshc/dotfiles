@@ -1,4 +1,4 @@
-"""utils/lib/check.sh owns status-class detection (the brew checks live in packages/brew_status.sh):
+"""The dt checks own status-class detection (the brew, gh-guard, local-LLM and rex checks live with their owners):
 each check is silent on a healthy home and names its class once one thing breaks. The checkout's
 checks run against a throwaway HOME and stub commands.
 """
@@ -18,11 +18,16 @@ import mwg_stub  # noqa: E402
 
 CHECK = REPO / "utils/lib/check.sh"
 BREW_CHECK = REPO / "packages/brew_status.sh"  # link-ok: the brew checks dispatch from their owner
+OWNER_CHECKS = {  # link-ok: these probes dispatch from their owner package, by manifest argv
+    "local-llm": REPO / "llm/status.sh", "local-llm-installed": REPO / "llm/status.sh",
+    "rex": REPO / "rex/status.sh", "rex-installed": REPO / "rex/status.sh",
+    "gh-guard": REPO / "git/status.sh",
+}
 SYSTEM_PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-# Each BASE_LINKS pair, source made absolute, then the gh-gate rulebook guard_status compares.
-LINKED_HOME = ('DRY=0 STAMP=test; . lib/shell/common.sh; . utils/lib/links.sh; guard_rules_sync >/dev/null\n'
-               'for ((i=0; i<${#BASE_LINKS[@]}; i+=2)); do\n'
-               '  abs_src "${BASE_LINKS[i]}"; printf "%s\\0%s\\0" "$REPLY" "${BASE_LINKS[i+1]}"\n'
+# Each declared shared+mac pair, source made absolute, then the gh-gate rulebook guard_status compares.
+LINKED_HOME = ('DRY=0 STAMP=test; . lib/shell/common.sh; . lib/shell/links.sh; links_load shared mac; guard_rules_sync >/dev/null\n'
+               'for ((i=0; i<${#LINKS_ROWS[@]}; i+=2)); do\n'
+               '  abs_src "${LINKS_ROWS[i]}"; printf "%s\\0%s\\0" "$REPLY" "${LINKS_ROWS[i+1]}"\n'
                'done')
 
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="the cases model a Mac: defaults, Homebrew")
@@ -62,8 +67,8 @@ class World:
         stub(self.home / ".local/bin/modern-web-guidance", mwg_stub.body())
 
     def run(self, name: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-        # brew-shadow moved to packages/brew_status.sh with the brew component; dispatch it there.
-        script = BREW_CHECK if name == "brew-shadow" else self.check
+        # brew-shadow and the owner probes moved to their packages; dispatch them there.
+        script = BREW_CHECK if name == "brew-shadow" else OWNER_CHECKS.get(name, self.check)
         return run_check(script, self.home, name, path=f"{self.bin}:{SYSTEM_PATH}", env=env)
 
 
@@ -243,6 +248,57 @@ def test_a_check_is_silent_when_healthy_and_names_its_class(world: World, arrang
 
 
 
+def test_wrong_exported_repo_does_not_redirect_owner_probes(world: World) -> None:
+    # An exported REPO naming another checkout must not redirect a probe dt runs by manifest
+    # argv: each owner script forces REPO from its own location when executed, as check.sh once
+    # did. Before the fix the gh-guard probe passed silent (rc0) under REPO=/nonexistent.
+    gh_guard_linked(world, broken=False)
+    stub(world.bin / "gh", "exit 0")
+    ahead = {"PATH": f"{world.bin}:{SYSTEM_PATH}"}
+    for name in ("gh-guard",):
+        clean = world.run(name, env=ahead)
+        wrong = world.run(name, env={**ahead, "REPO": "/nonexistent"})
+        assert (wrong.returncode, wrong.stdout) == (clean.returncode, clean.stdout) == (1, clean.stdout) and "SHADOW" in wrong.stdout, wrong.stdout + wrong.stderr
+    link = world.home / ".local/bin/qwen-38"
+    link.symlink_to(REPO / "llm/local_llm.py")
+    (world.home / ".local/bin/qwen-40").symlink_to(REPO / "llm/qwen40.py")
+    stub_has_model(world)
+    clean = world.run("local-llm")
+    wrong = world.run("local-llm", env={"REPO": "/nonexistent"})
+    assert (wrong.returncode, wrong.stdout) == (clean.returncode, clean.stdout) == (0, ""), wrong.stdout + wrong.stderr
+    rex("none")(world, broken=False)
+    clean = world.run("rex")
+    wrong = world.run("rex", env={"REPO": "/nonexistent"})
+    assert (wrong.returncode, wrong.stdout) == (clean.returncode, clean.stdout) == (0, ""), wrong.stdout + wrong.stderr
+
+
+def test_owner_probes_resolve_the_physical_path_through_a_symlink(world: World) -> None:
+    # Executed through a link (the ~/.local/bin shape), the forced REPO must be the checkout
+    # the link resolves to, not the link's folder. Before the fix the gh-guard probe derived
+    # the link's parent, its -ef test failed, and it passed silent rc0.
+    gh_guard_linked(world, broken=False)
+    stub(world.bin / "gh", "exit 0")
+    ahead = f"{world.bin}:{SYSTEM_PATH}"
+    link = world.bin / "probe-git"
+    link.symlink_to(REPO / "git/status.sh")
+    clean = run_check(link, world.home, "gh-guard", path=ahead)
+    wrong = run_check(link, world.home, "gh-guard", path=ahead, env={"REPO": "/nonexistent"})
+    assert (wrong.returncode, wrong.stdout) == (clean.returncode, clean.stdout) and "SHADOW" in clean.stdout, wrong.stdout + wrong.stderr
+    qwen = world.home / ".local/bin/qwen-38"
+    qwen.symlink_to(REPO / "llm/local_llm.py")
+    (world.home / ".local/bin/qwen-40").symlink_to(REPO / "llm/qwen40.py")
+    stub_has_model(world)
+    link = world.bin / "probe-llm"
+    link.symlink_to(REPO / "llm/status.sh")
+    result = run_check(link, world.home, "local-llm", path=ahead, env={"REPO": "/nonexistent"})
+    assert (result.returncode, result.stdout) == (0, ""), result.stdout + result.stderr
+    rex("none")(world, broken=False)
+    link = world.bin / "probe-rex"
+    link.symlink_to(REPO / "rex/status.sh")
+    result = run_check(link, world.home, "rex", path=ahead, env={"REPO": "/nonexistent"})
+    assert (result.returncode, result.stdout) == (0, ""), result.stdout + result.stderr
+
+
 def test_rex_is_checked_only_once_its_config_is_linked(world: World) -> None:
     # Every setting off and no link: the link is the opt-in, so there is nothing to report.
     stub(world.bin / "defaults", "echo 0")
@@ -257,6 +313,8 @@ def test_rex_is_checked_only_once_its_config_is_linked(world: World) -> None:
 @pytest.mark.pure
 def test_every_problem_word_has_a_case() -> None:
     words = set(re.findall(r'echo "([A-Z]{3,})\s', (REPO / "utils/lib/status.sh").read_text()))
+    for owner in ("git/status.sh", "llm/status.sh", "rex/status.sh"):
+        words |= set(re.findall(r'echo "([A-Z]{3,})\s', (REPO / owner).read_text()))
     words |= set(re.findall(r'echo "pack [^"]* ([A-Z]{3,}) ', (REPO / "utils/lib/packs.sh").read_text()))
     covered = set(BROKEN_HOME) | {str(case.values[2]).split()[0] for case in CASES}
     assert words and words <= covered, f"problem words with no case: {sorted(words - covered)}"

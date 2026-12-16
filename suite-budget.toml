@@ -38,17 +38,13 @@ min_covered_fraction = 0.9
 # linux->harness, new: wsl->harness -- net one prod link), and the ceiling fell with it; prod fell
 # to CCD 117, NCCD 1.20 when palette tokens cut av->theme and wezterm->theme, the generator
 # outputs moved beside their generators (utils->docs), and tidy moved git->lib (skills->git gone,
-# new git->lib; net three prod links), and the ceiling fell with it; prod fell to CCD 113,
-# NCCD 1.16 when the terminal generators became producers emitting binding records to lib data
-# and the terminal-bindings generator consumed those records (gone: utils->iterm2; the
-# utils->wezterm and utils->herdr edges remain on their link-table reads), and the ceiling
-# fell with it; av shipped internal 1.51 (221 files,
+# new git->lib; net three prod links), and the ceiling fell with it; av shipped internal 1.51 (221 files,
 # CCD 2281), rebaselined here from the 1.52 first set when the stacked hooks redesign broke the
 # av internal cycle; harness shipped internal 1.49 (15 files, CCD 73). av and harness were
 # rebaselined from the retired all-files folder measures (av 1.47, harness 1.61) to shipped-only
 # internal measures when this section landed: a definition change, the file graph unchanged.
 [nccd_packages]
-prod = 1.16
+prod = 0.97
 av = 1.51
 harness = 1.49
 packages = 1.09

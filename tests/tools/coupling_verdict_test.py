@@ -15,16 +15,21 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
-from coupling_support import committed, coupling, git_time, repo
+from tooling.coupling_support import (  # link-ok: lib's coupling suites moved; this contracts suite still drives them
+    committed,
+    coupling,
+    git_time,
+    repo,
+)
 
 PACKET = Path(__file__).resolve().parents[2] / "lib/tools" / "coupling.py"  # link-ok: base package owns the repository tooling
 
 ROOT = Path(__file__).resolve().parents[2]
 
 FOUR_SUITES = (
-    "tests/tools/coupling_reads_test.py",
-    "tests/tools/coupling_report_test.py",
-    "tests/tools/coupling_cache_test.py",
+    "lib/tests/tools/coupling_reads_test.py",  # link-ok: lib's coupling suites moved; this contracts suite still drives them
+    "lib/tests/tools/coupling_report_test.py",  # link-ok: lib's coupling suites moved; this contracts suite still drives them
+    "lib/tests/tools/coupling_cache_test.py",  # link-ok: lib's coupling suites moved; this contracts suite still drives them
     "tests/repo/coupling_test.py",
 )
 

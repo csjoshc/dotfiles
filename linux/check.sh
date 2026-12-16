@@ -13,7 +13,7 @@ GITCONFIG_SRC=$REPO/git/gitconfig
 # lib/platform/config.sh loads the platform packs, which read this shared library.
 PACKS_LIB=$REPO/utils/lib/packs.sh  # link-ok: the caller names the files the base libraries install
 . "$REPO/lib/shell/common.sh"  # link-ok: base package owns the shared shell library
-. "$REPO/utils/lib/links.sh"
+. "$REPO/lib/shell/links.sh"  # link-ok: base package owns the shared shell library
 . "$REPO/utils/lib/status.sh"
 names="linux-base linux-host linux-paseo linux-paseo-installed linux-rex linux-rex-installed linux-tailscale linux-tailscale-installed linux-watchdog linux-watchdog-installed linux-deadman linux-deadman-installed wsl-packages"
 usage() { echo "usage: linux/check.sh <$names>" >&2; exit 2; }

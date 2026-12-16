@@ -18,5 +18,12 @@
    "risk": "safe"
   }
  ],
- "deps": []
+ "deps": [],
+ "links": {
+  "shared": [
+   ["fresh/config.json", "~/.config/fresh/config.json"],
+   ["fresh/init.ts", "~/.config/fresh/init.ts"],
+   ["fresh/themes", "~/.config/fresh/themes"]
+  ]
+ }
 }

@@ -181,5 +181,10 @@
   "llm",
   "skills",
   "wezterm"
- ]
+ ],
+ "links": {
+  "shared": [
+   ["harness/apply.py", "~/.local/bin/harness-apply"]
+  ]
+ }
 }

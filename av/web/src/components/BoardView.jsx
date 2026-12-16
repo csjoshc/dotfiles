@@ -64,23 +64,26 @@ function SelectionBar({ task, chain, dispatch }) {
 }
 
 // The checked tasks' actions: each runs the same press a card would, one at a time, and every item
-// keeps its own answer, so one refusal does not hide the ones that ran. Cancel asks again inline.
+// keeps its own answer, so one refusal does not hide the ones that ran. Cancel and Stop ask again
+// inline, and post straight away once confirmed: the dialog verbs would open a dialog per task.
 function BulkBar({ state, dispatch }) {
   const tasks = state.bulk.map((uid) => taskOf(state, uid)).filter(Boolean);
   const [answers, setAnswers] = useState([]);
   const [cancel, setCancel] = useState(false);
+  const [stop, setStop] = useState(false);
   const [busy, setBusy] = useState(false);
   const run = async (verb) => {
     setBusy(true);
     setAnswers([]);
     const out = [];
     for (const task of tasks) {
-      const answer = verb === "cancel" ? await actNow(task, verb) : await runAction(task, verb);
+      const answer = verb === "cancel" || verb === "stop" ? await actNow(task, verb) : await runAction(task, verb);
       out.push({ id: task.id, done: answer?.done === true, said: answer?.said || (answer?.done ? "" : "No answer") });
       setAnswers([...out]);
     }
     setBusy(false);
     setCancel(false);
+    setStop(false);
   };
   return (
     <div id="bulk-bar">
@@ -88,9 +91,15 @@ function BulkBar({ state, dispatch }) {
       <button id="bulk-start" type="button" className="av-button" disabled={busy} onClick={() => run("start")}>
         Start
       </button>
-      <button id="bulk-stop" type="button" className="av-button" disabled={busy} onClick={() => run("stop")}>
-        Stop
-      </button>
+      {stop ? (
+        <button id="bulk-stop-confirm" type="button" className="av-button" disabled={busy} onClick={() => run("stop")}>
+          Confirm stop {tasks.length}
+        </button>
+      ) : (
+        <button id="bulk-stop" type="button" className="av-button" disabled={busy} onClick={() => setStop(true)}>
+          Stop
+        </button>
+      )}
       {cancel ? (
         <button id="bulk-cancel-confirm" type="button" className="av-button" disabled={busy} onClick={() => run("cancel")}>
           Confirm cancel {tasks.length}

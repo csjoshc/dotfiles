@@ -1,9 +1,40 @@
 {
- "components": [],
- "unowned": [
-  "rex/**"
+ "components": [
+  {
+   "id": "rex",
+   "title": "Rex frontend (opt-in: dt setup --rex)",
+   "platforms": [
+    "mac"
+   ],
+   "installed": [
+    "bash",
+    "rex/status.sh",
+    "rex-installed"
+   ],
+   "owns": [
+    "rex/**"
+   ],
+   "check": [
+    "bash",
+    "rex/status.sh",
+    "rex"
+   ],
+   "apply": null,
+   "activate": {
+    "kind": "reload",
+    "safe": true,
+    "command": [
+     "rex/cli.sh",
+     "config",
+     "reload"
+    ],
+    "hint": "Rex does not watch its config: rex/cli.sh config reload"
+   },
+   "risk": "safe"
+  }
  ],
  "deps": [
-  "herdr"
+  "herdr",
+  "lib"
  ]
 }

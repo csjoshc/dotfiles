@@ -11,9 +11,9 @@ export const bindActions = (to) => {
   dispatch = to;
 };
 
-// The verbs that run nothing by themselves: two open the dialog that confirms them, and two open
+// The verbs that run nothing by themselves: three open the dialog that confirms them, and two open
 // the drawer at the part where the owner answers.
-const DIALOGS = ["cancel", "merge"];
+const DIALOGS = ["cancel", "merge", "stop"];
 const PARTS = { reply: "reply", answer: "permission" };
 /** The verbs a Start press may post; the harness chosen in the start plan decides which. */
 export const STARTS = ["start", "trust_start"];
@@ -32,7 +32,7 @@ export const createTask = (body, options) => api.post("/create", body, options);
 /** Send a reply to a task's agent. */
 export const sendReply = (task, text, options) => api.post("/reply", { task, text }, options);
 
-/** Post one act verb for a task without a button's own plan or dialog (a bulk Cancel confirms inline). */
+/** Post one act verb for a task without a button's own plan or dialog (a bulk Cancel or Stop confirms inline). */
 export const actNow = (task, verb, options) => api.post("/act", { task, verb }, options);
 
 /**
@@ -61,6 +61,25 @@ async function start(task, { harness, plan }) {
   return api.post("/act", { task, ...startBody(read.plan, picked) });
 }
 
+// Open answers the av-attach link alone, and only once the server's hand-off has landed: launch it
+// then, never on a refusal, so no terminal opens on a session the server still holds.
+async function openLink(task) {
+  const answer = await api.post("/act", { task, verb: "open" });
+  if (!answer.done) return answer;
+  // The hand-off has landed by now, so a blocked launch leaves the task handed with no terminal:
+  // say so, and name the fallback. No noopener feature: the spec makes that return null even on
+  // success, so the handle is cut afterwards instead.
+  const launched = window.open(answer.said, "_blank");
+  if (launched) launched.opener = null;
+  if (!launched) {
+    return {
+      done: false,
+      said: "The browser blocked the terminal window. Use Copy attach command instead: it answers the same link.",
+    };
+  }
+  return answer;
+}
+
 // The answer is the command alone. A browser that refuses the clipboard leaves the command to be
 // copied by hand, so the refusal carries it.
 async function copy(task) {
@@ -76,8 +95,27 @@ async function copy(task) {
 
 async function changes(task) {
   const answer = await api.post("/diff", { task });
-  if (answer.done && answer.url) window.open(answer.url, "_blank", "noopener");
+  if (!answer.done || !answer.url) return answer;
+  // A blocked launch is no success: the refusal carries the page's own address as the fallback.
+  // No noopener, as at Open above: the check needs the launched window's handle.
+  const launched = window.open(answer.url, "_blank");
+  if (!launched) {
+    return {
+      done: false,
+      said: `The browser blocked the diff window. Open the diff here instead: ${answer.url}`,
+    };
+  }
   return answer;
+}
+
+// What a press posts, by verb: the ones this client has a case for, and every other verb a step of
+// the server's, a verb this client has no case for included.
+async function answerFor(task, verb, extra) {
+  if (STARTS.includes(verb)) return start(task, extra);
+  if (verb === "open") return openLink(task);
+  if (verb === "terminal") return copy(task);
+  if (verb === "diff") return changes(task);
+  return api.post("/act", { task, verb, ...(extra.request ? { request: extra.request } : {}) });
 }
 
 /**
@@ -101,15 +139,11 @@ export async function runAction(task, verb, extra = {}) {
   dispatch(pending(slot, verb));
   // A post that throws must not keep the slot pressed: the button would never answer again.
   try {
-    let answer;
-    if (STARTS.includes(verb)) answer = await start(task, extra);
-    else if (verb === "terminal") answer = await copy(task);
-    else if (verb === "diff") answer = await changes(task);
-    // Every other verb is a step of the server's, a verb this client has no case for included.
-    else answer = await api.post("/act", { task, verb, ...(extra.request ? { request: extra.request } : {}) });
+    const answer = await answerFor(task, verb, extra);
     const done = answer?.done === true;
-    // Success says nothing: the live event moves the card.
-    const said = done ? "" : answer?.said || "The server did not say why";
+    // A success hands its sentence to the store, so the pressed view confirms inline beside its
+    // button. Open's sentence is the link it launched, which needs no saying.
+    const said = done ? (verb === "open" ? "" : answer?.said || "") : answer?.said || "The server did not say why";
     dispatch(settled(slot, verb, said, done, extra.inline === true));
     return answer;
   } finally {

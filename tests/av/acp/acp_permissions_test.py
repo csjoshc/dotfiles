@@ -150,12 +150,12 @@ def test_the_card_answers_once_only_and_never_always_allows(monkeypatch, task):
         until("the answer arrives", lambda: answers(fake) == [{"outcome": {"outcome": "selected", "optionId": "once"}}])
         supervisor.end_all(0.5)
 
-        # No allow_once: Deny alone, and the card says where to answer it.
+        # No allow_once: Deny alone answers it, and no note claims otherwise.
         fake, request = asking(monkeypatch, task, ["allow_always", "reject_once"])
         assert (request["allow"], request["deny"]) == ("", "no")
         _, view = detail(task)
         assert "allow" not in verbs(view) and "deny" in verbs(view)
-        assert view["request"]["note"] == "This agent only offers to always allow; answer it in its terminal (Copy attach command)."
+        assert view["request"]["note"] == ""
         supervisor.end_all(0.5)
 
         # No reject_once: Deny is the remembered refusal, still a refusal.

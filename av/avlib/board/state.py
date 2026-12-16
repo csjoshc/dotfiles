@@ -9,6 +9,7 @@ modules it imports only paths, plans and reviews; the run record is read through
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 
 from avlib import runs, sweep
@@ -20,6 +21,9 @@ DEFAULT_HARNESS = harnesses.DEFAULT_HARNESS  # the harness a task runs when its 
 # The close reason the board's Cancel writes. It alone tells Cancelled from Done: every other close,
 # a landing, a merge, one made by hand, is Done.
 CANCEL_REASON = "Cancelled from the board"
+# The close reasons a merged pull writes (the sweep's merged rule, todo's sync): the durable record
+# that a done task merged, where the shaped pull may no longer be listed.
+_MERGED_CLOSE = re.compile(r"(?:PR #[1-9][0-9]* merged|Merged pull request #[1-9][0-9]*)")
 # How many days the board keeps a closed task before its history is trimmed away (`inputs.trim_closed`).
 # `views.DONE_DAYS` is the same window the client folds its Done column by.
 DONE_DAYS = 7
@@ -94,6 +98,9 @@ def shape(exported: str, ready: str) -> dict:
         "runs": {i["id"]: run for i in issues if (run := run_record(i))},
         "agents": {},
         "trust": {},
+        # A handed task's delivery: its harness and how many of its thread's requests are held
+        # (`inputs.collect` fills it; the drawer says the channel and the count).
+        "delivery": {},
         "blocked": blocked,
         "parents": parents,
         "edges": edges,
@@ -190,6 +197,19 @@ def task_state(i: dict, data: dict) -> str:
     if bead in data["blocked"] or status == "deferred":
         return "waiting"
     return "ready"
+
+
+def merged(i: dict, data: dict) -> bool:
+    """Whether a started task's work merged, and its branch was deleted with the merge: its pull is
+    merged in the shaped data, or its close reason is a merged pull's, the two words the sweep and
+    todo write. A cancelled task is never merged here (its branch is kept), and a task with no run
+    record has no branch to strand: its Reopen lands Ready."""
+    if i["id"] not in data.get("runs", {}) or i.get("close_reason") == CANCEL_REASON or plans.plan_cancelled(i):
+        return False
+    pull = data.get("pulls", {}).get(i["id"])
+    if pull and pull.get("state") == "merged":
+        return True
+    return bool(_MERGED_CLOSE.fullmatch(i.get("close_reason") or ""))
 
 
 def state_word(state: str) -> str:
@@ -303,6 +323,13 @@ ACTIONS = {
     ),
     "allow": ("Allow", "Answers the agent's permission request: it may run the command or touch the file it named."),
     "deny": ("Deny", "Answers the agent's permission request: it may not run that command or touch that file."),
+    "open": (
+        "Open",
+        "Opens this conversation in a terminal, in its worktree, through the av-attach link. If this server's "
+        "agent holds it, the board hands it off first - recorded, and the agent released - so only that "
+        "terminal writes it; the task shows Handed to a terminal until Resume takes it back. Copy attach "
+        "command copies the command instead, as a fallback.",
+    ),
     "terminal": (
         "Copy attach command",
         "Copies the command that continues this conversation in the agent's own TUI, in its worktree: paste it in "
@@ -325,11 +352,11 @@ ACTIONS = {
     ),
     "cancel": (
         "Cancel",
-        "After a confirm panel, stops the agent, closes any PR, removes the worktree and keeps the branch on GitHub and "
-        "on this machine. A worktree with uncommitted files is kept, and the files named. A plan's epic closes its live "
+        "After a confirm panel, stops the agent, closes any PR, removes the worktree and keeps the branch on this "
+        "machine, and on GitHub where it was pushed. A worktree with uncommitted files is kept, and the files named. A plan's epic closes its live "
         "tickets first. Reopen brings the task back, and a plan's epic the tickets its Cancel closed.",
     ),
-    "reopen": ("Reopen", "Puts the cancelled task back to Stopped (its branch exists) or Ready (it never started)."),
+    "reopen": ("Reopen", "Puts the task back to Stopped (its branch exists) or Ready (it never started)."),
     "take_back": (
         "Reclaim",
         "Forgets a hand-off to a terminal whose command was never pasted, so the board holds the task again. "
@@ -346,13 +373,13 @@ _OFFERS = {
     "starting": ("cancel",),
     "waiting": ("cancel",),
     "held": ("release",),
-    "working": ("reply", "diff", "terminal", "stop", "cancel"),
+    "working": ("reply", "diff", "open", "terminal", "stop", "cancel"),
     "failed": ("try_again", "diff", "cancel"),
-    "stopped": ("resume", "reply", "diff", "terminal", "cancel"),
-    "done": (),
+    "stopped": ("resume", "reply", "diff", "open", "terminal", "cancel"),
+    "done": ("reopen",),
     "cancelled": ("reopen",),
 }
-# The filled buttons of each state: what moves the task on. Starting, Waiting and Done have none,
+# The filled buttons of each state: what moves the task on. Starting and Waiting have none,
 # and a Reply is filled only where it is what the agent waits for.
 PRIMARY = {
     "ready": ("start", "trust_start"),
@@ -362,6 +389,7 @@ PRIMARY = {
     "failed": ("try_again",),
     "stopped": ("resume",),
     "in_review": ("allow", "deny", "merge"),
+    "done": ("reopen",),
     "cancelled": ("reopen",),
 }
 
@@ -370,10 +398,12 @@ def actions(i: dict, data: dict) -> tuple[str, ...]:
     """The actions a task in its state allows, primary first, out of the bead and `data` alone, then
     each rule of `OFFERS` in order until one empties the offer. Ready offers Trust and start in Start's place when the task's
     harness needs the folder trusted. Needs you offers Allow and Deny when the agent asks a
-    permission, else Reply. In review offers no Merge for a draft, which GitHub does not merge, and
-    Copy attach command while an agent runs, else Resume, beside it when the task was handed to a terminal.
+    permission, else Reply - and Reply too when the request offers neither answer to press.
+    In review offers no Merge for a draft, which GitHub does not merge, and
+    Open and Copy attach command while an agent runs, else Resume, beside it when the task was handed to a terminal.
     Its agent's own needs are offered there too, each in Reply's place, since the agent would not read one: Allow
-    and Deny when it asks a permission, Try again when it failed."""
+    and Deny when it asks a permission, Try again when it failed. A merged Done task offers nothing: its
+    branch was deleted with the merge, so Reopen could only strand it (`merged`)."""
     name, bead = task_state(i, data), i["id"]
     agent = data["agents"].get(bead)
     so_far: tuple[str, ...]
@@ -382,18 +412,31 @@ def actions(i: dict, data: dict) -> tuple[str, ...]:
         so_far = (start, "cancel")
     elif name == "needs_you":
         request = request_of(agent)
-        answer = tuple(a for a in ("allow", "deny") if request[a]) if request else ("reply",)
+        answer = tuple(a for a in ("allow", "deny") if request[a]) if request else ()
+        # A request offering neither answer (an always-allow only) leaves Reply as the way to reach
+        # the agent: it is held for its next turn, never dropped.
+        if not answer:
+            answer = ("reply",)
         # A silent turn is the only one a Still working press can clear: it offers it after the answer.
         still = ("still",) if agent and "silent" in agent else ()
-        so_far = (*answer, *still, "diff", "terminal", "stop", "cancel")
+        so_far = (*answer, *still, "diff", "open", "terminal", "stop", "cancel")
     elif name == "in_review":
         merge = () if data["pulls"][bead]["state"] == "draft" else ("merge",)
         if request := request_of(agent):
-            so_far = (*(a for a in ("allow", "deny") if request[a]), *merge, "diff", "terminal", "cancel")
+            # Neither answer to press: Reply, as in Needs you, is what the owner can still send.
+            answer = tuple(a for a in ("allow", "deny") if request[a])
+            so_far = (
+                (*answer, *merge, "diff", "open", "terminal", "cancel")
+                if answer
+                else (*merge, "diff", "reply", "open", "terminal", "cancel")
+            )
         elif agent and agent.get("status") == "failed":
             so_far = (*merge, "diff", "try_again", "cancel")
         else:
-            so_far = (*merge, "diff", "reply", *(("terminal",) if agent else ("resume", "terminal") if handed(i) else ("resume",)), "cancel")
+            so_far = (*merge, "diff", "reply", *(("open", "terminal") if agent else ("resume", "open", "terminal") if handed(i) else ("resume",)), "cancel")
+    elif name == "done" and merged(i, data):
+        # A merged task's branch is gone, so Reopen would strand it open in Stopped: no offer.
+        so_far = ()
     else:
         so_far = _OFFERS[name]
     # A handed-off task may have lost its command: reclaim takes the hand-off back without a resume.

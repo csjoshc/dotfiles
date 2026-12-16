@@ -4,12 +4,15 @@ The seeded board and the page come from this directory's conftest."""
 
 
 import threading
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
+from avlib import threads
 from avlib.acp import client
 from avlib.act import hooks
 from avlib.act.landing import step
+from avlib.board import paths
 from avlib.routes import board_stream, shell
 from board_ui_support import (
     asking as _asking,
@@ -34,6 +37,9 @@ from board_ui_support import (
 )
 from board_ui_support import (
     open_task as _open,
+)
+from board_ui_support import (
+    refresh_repo as _refresh_repo,
 )
 from board_ui_support import (
     second_request as _second_request,
@@ -396,4 +402,36 @@ def test_reply_footer_stays_at_the_bottom_while_the_drawer_scrolls(board_at, see
     )
     assert drawer_top <= top, "the footer is above the drawer's own top"
     assert drawer_bottom - 1 <= bottom <= drawer_bottom + 1, "the footer left the drawer's bottom"
+
+
+def test_held_task_channel_and_reply(board_at, seeded):
+    """A handed task's drawer names the channel its replies travel by and how many of its requests are
+    held on it, and a task whose agent offers neither Allow nor Deny still offers Reply."""
+    seed = seeded()
+    repo = seed.repos[1]
+    bead = seed.task("stopped", 1)
+    repo.tracker.bd.beads[bead]["metadata"].update(
+        {"av_terminal": "copied", "av_handoff_at": datetime.now(UTC).isoformat()}
+    )
+    thread = threads.Thread(paths.task_subject(repo.project, bead))
+    thread.add_request("chat", "held one")
+    thread.add_request("chat", "held two")
+    _refresh_repo(repo)
+    page, view, drawer = _open(board_at, bead)
+    assert view["handoff"]["held"] == 2 and "codex queue" in view["handoff"]["channel"]
+    wait_for(lambda: "2 held" in _text(page, f"{drawer}-handoff"), "the held count to show")
+    assert "codex queue" in _text(page, f"{drawer}-handoff")
+
+    # An agent that offers only an always-allow leaves no actionable answer on the card, so the
+    # drawer offers Reply instead of a reply box that only says there is none.
+    asked = _asking(seed, options=[{"optionId": "always", "name": "Always allow", "kind": "allow_always"}])
+    answered = _view(asked)
+    assert answered["request"]["allow"] == "" and answered["request"]["deny"] == ""
+    assert "reply" in [action["verb"] for action in answered["actions"]]
+    other = f"drawer-{answered['short']}"
+    _dispatch(page, {"type": "openDrawer", "uid": answered["uid"], "part": "permission"})
+    wait_for(lambda: _in_page(page, f"{other}-permission-shown"), "the permission card")
+    assert not _in_page(page, f"{other}-action-allow") and not _in_page(page, f"{other}-action-deny")
+    wait_for(lambda: _in_page(page, f"{other}-reply"), "the reply footer")
+    assert _js(page, f"document.querySelector('#{other}-reply .reply-text')?.readOnly") is False
 

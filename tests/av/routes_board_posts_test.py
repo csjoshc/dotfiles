@@ -79,7 +79,7 @@ def test_a_review_press_hands_act_the_verb_the_bead_and_the_repo(servers, seeded
     repo = next(repo for repo in seeded.repos if view["id"].startswith(f"{repo.name}-"))
     asked: list[tuple[Path, str, str]] = []
 
-    def step(project, verb, pressed, harness=None, folder=None, changed=None, request=None):
+    def step(project, verb, pressed, harness=None, folder=None, changed=None, request=None, pid=None, confirm=None):
         asked.append((project, verb, pressed))
         return SimpleNamespace(done=True, said="asked a reviewer to start")
 
@@ -215,7 +215,7 @@ def test_a_cancel_not_posted_by_the_pages_own_shell_cancels_nothing(servers, tmp
     # The panel's own posts: the plan reads and closes nothing, and its Confirm cancels the task.
     hub, key = _the_board(), signed.partition(".")[0]
     status, _, plan = page("POST", f"/p/{hub}/cancel-plan", {"bead": "p-1", "repo": key}, own_host(hub))
-    assert (status, json.loads(plan)) == (200, {"agent": False, "pull": None, "worktree": "", "kept": [], "branch": ""})
+    assert (status, json.loads(plan)) == (200, {"agent": False, "pull": None, "worktree": "", "kept": [], "branch": "", "origin": False})
     assert bd.calls == []
     assert page("POST", f"/p/{hub}/act", {**cancel, "repo": key}, own_host(hub))[0] == 200
     assert bd.calls == [(project, ["bd", "close", "p-1", "--reason", state.CANCEL_REASON])]

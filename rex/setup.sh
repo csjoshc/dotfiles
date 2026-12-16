@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # bootstrap.sh --rex. Needs REPO, DRY, STAMP and INCOMPLETE, lib/shell/common.sh (link_to, run) and
-# utils/lib/status.sh (the REX_ names, rex_setting_is, rex_themes_present, login_home).
+# rex/status.sh (the REX_ names, rex_setting_is, rex_themes_present) and utils/lib/status.sh (login_home).
 
 # Rex, only with --rex: the config link, the app settings, a reload of a running server (it does not
 # watch the file) and the two themes. Settings and themes are the macOS app's, in the login home only;

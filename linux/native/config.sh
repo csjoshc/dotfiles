@@ -1,16 +1,15 @@
 # shellcheck shell=bash
 . "$REPO/lib/platform/config.sh"  # link-ok: base package owns the platform library
-. "$REPO/utils/lib/links.sh"
+. "$REPO/lib/shell/links.sh"  # link-ok: base package owns the shared shell library
 . "$REPO/utils/lib/status.sh"
 . "$REPO/linux/native/host.sh"
 
 LINUX_PACKAGE_DIR=$REPO/linux/native
 # The Linux zshrc uses native commands. WSL's tmux config and GUI helpers stay WSL-only.
-# utils/lib/links.sh keeps the name BASE_LINKS for the Mac list; this one stays NATIVE_BASE_LINKS.
-NATIVE_BASE_LINKS=("${SHARED_LINKS[@]}"
-  git/gh-guard.sh "$HOME/.local/bin/gh"
-  linux/zshrc "$HOME/.zshrc"
-)
+# The native list is the shared rows plus this platform's own declared rows (gh guard, zshrc).
+links_load shared native
+# shellcheck disable=SC2034  # read by the native setup and status below, and by tests
+NATIVE_BASE_LINKS=("${LINKS_ROWS[@]}")
 
 native_linux_platform() {
   local release
@@ -23,11 +22,9 @@ native_linux_platform() {
 }
 
 native_linux_setup() {
-  # base_links_install reads the name BASE_LINKS; hand it the native list for this call only.
-  local BASE_LINKS=("${NATIVE_BASE_LINKS[@]}")
-  linux_link_sources_check "${BASE_LINKS[@]}" || return
+  linux_link_sources_check "${NATIVE_BASE_LINKS[@]}" || return
   linux_git_setup
-  base_links_install
+  base_links_install "${NATIVE_BASE_LINKS[@]}"
 }
 
 native_paseo_startup() {
@@ -55,10 +52,8 @@ native_freebuff_build() { NPM_CONFIG_PREFIX="$HOME/.local" linux_freebuff_build;
 
 native_linux_status() {
   native_linux_platform || return
-  # base_links_status reads the name BASE_LINKS; hand it the native list for this call only.
-  local BASE_LINKS=("${NATIVE_BASE_LINKS[@]}")
   local failed=0
-  base_links_status || failed=1
+  base_links_status "${NATIVE_BASE_LINKS[@]}" || failed=1
   linux_git_include_status || failed=1
   linux_status_packages || failed=1
   return "$failed"

@@ -68,7 +68,8 @@ def posts():
         def answer(row, body):
             seen.append((route, body))
             if route in held:
-                gate.wait(30)
+                # A tour holds every answer while it presses each verb in turn, longer than 30s on a loaded host.
+                gate.wait(120)
             return routes[route](row, body)
 
         return answer
@@ -135,8 +136,8 @@ def _covered(page, button: str, box: dict) -> list[str]:
 def _ran(page, posts, verb: str) -> int:
     """How often `verb`'s action has run: its posts, or for a verb that posts nothing whether the
     dialog or the part of the drawer it opens is open."""
-    if verb == "cancel":
-        return int(_js(page, "window.__board.getState().dialog?.name === 'cancel'"))
+    if verb in ("cancel", "stop"):
+        return int(_js(page, f"window.__board.getState().dialog?.name === '{verb}'"))
     if verb == "reply":
         return int(_js(page, "window.__board.getState().drawer?.part === 'reply'"))
     if verb == "diff":
@@ -172,6 +173,7 @@ def test_tab_walks_the_actions_and_leaves_them(board_at, seeded):
             asking,
             [
                 "action-diff",
+                "action-open",
                 "action-terminal",
                 "action-stop",
                 "action-cancel",
@@ -209,7 +211,7 @@ def test_a_tip_never_takes_another_buttons_press(board_at, seeded, posts, width)
     page, view, drawer = _open(board_at, seed.task("working"))
     page("set", "viewport", str(width), "800")
     verbs = [action["verb"] for action in view["actions"]]
-    assert verbs == ["reply", "diff", "terminal", "stop", "cancel"]
+    assert verbs == ["reply", "diff", "open", "terminal", "stop", "cancel"]
     wait_for(lambda: _in_page(page, f"{drawer}-action-cancel"), "the bar")
     # Each press's answer is held, so the bar keeps its buttons while the pointer goes round it.
     posts.hold("/act")
@@ -217,8 +219,11 @@ def test_a_tip_never_takes_another_buttons_press(board_at, seeded, posts, width)
     centre = "(() => {{ const at = document.getElementById('{0}').getBoundingClientRect();"
     centre += " return [Math.round(at.left + at.width / 2), Math.round(at.top + at.height / 2)]; }})()"
     _js(page, EVERY_FRAME)
-    # Cancel's dialog covers the bar, so Cancel is pressed last: the round starts with the pointer on it.
-    for rested, pressed in zip([verbs[-1], *verbs[:-1]], verbs, strict=True):
+    # Cancel's and Stop's dialogs cover the bar, so both are pressed last, with the first one's
+    # dialog closed before the second is pressed: the round starts with the pointer on Stop.
+    presses = [verb for verb in verbs if verb not in ("cancel", "stop")] + ["cancel", "stop"]
+    ran = dict.fromkeys(verbs, 0)  # a dialog verb's count falls back to 0 once its dialog closes
+    for rested, pressed in zip([presses[-1], *presses[:-1]], presses, strict=True):
         resting, pressing = f"{drawer}-action-{rested}", f"{drawer}-action-{pressed}"
         # A Reply scrolled the drawer to its box, and the pointer lies where it last pressed: the
         # bar is brought back, and the pointer comes to the button from outside it.
@@ -233,7 +238,18 @@ def test_a_tip_never_takes_another_buttons_press(board_at, seeded, posts, width)
             assert clear >= 0, (width, rested, pressed, clear)
         page("mouse", "move", "1", "1")
         page("hover", f"#{resting}")
-        box = _resting_box(page, f"{resting}-tip")
+        # A held answer that timed out on the page takes its running label back, and the bar re-wraps
+        # under a pointer that has not moved: put the pointer on the button where it now lies.
+        rx, ry = _js(page, centre.format(resting))
+        page("mouse", "move", str(rx), str(ry))
+        try:
+            box = _resting_box(page, f"{resting}-tip")
+        except AssertionError:
+            # The last running label timed out during the wait and the bar re-wrapped under the
+            # pointer, closing the tip: centre the pointer again, where the button now lies.
+            rx, ry = _js(page, centre.format(resting))
+            page("mouse", "move", str(rx), str(ry))
+            box = _resting_box(page, f"{resting}-tip")
         where = (width, rested, pressed, box)
         assert _covered(page, resting, box) == [], where
         assert box["takes"] == "none", where
@@ -245,15 +261,24 @@ def test_a_tip_never_takes_another_buttons_press(board_at, seeded, posts, width)
         wait_for(
             lambda resting=resting: not _in_page(page, f"{resting}-tip"), f"the tip of {rested} to close", seconds=5
         )
+        # Where the press lands is read again now, for the same re-wrap: the steps above aimed at
+        # where the button lay when they started.
+        x1, y1 = _js(page, centre.format(pressing))
+        page("mouse", "move", str(x1), str(y1))
         under = f"document.getElementById('{pressing}').contains(document.elementFromPoint({x1}, {y1}))"
         assert _js(page, under), where
-        after = {verb: _ran(page, posts, verb) + (verb == pressed) for verb in verbs}
+        after = {**{verb: max(_ran(page, posts, verb), ran[verb]) for verb in verbs}, pressed: 1}
         page("mouse", "down")
         page("mouse", "up")
         wait_for(lambda pressed=pressed: _ran(page, posts, pressed), f"the press on {pressed} to run it")
         settled(page)
-        assert {verb: _ran(page, posts, verb) for verb in verbs} == after, where
-    assert {verb: _ran(page, posts, verb) for verb in verbs} == dict.fromkeys(verbs, 1)
+        assert {verb: max(_ran(page, posts, verb), ran[verb]) for verb in verbs} == after, where
+        ran[pressed] = 1
+        if pressed in ("cancel", "stop") and pressed != presses[-1]:
+            # Its dialog covers the bar: close it (running nothing) before the next press.
+            page("click", f"#confirm-{pressed}-keep")
+            wait_for(lambda pressed=pressed: not _in_page(page, f"confirm-{pressed}"), f"the {pressed} dialog to close")
+    assert ran == dict.fromkeys(verbs, 1)
     assert _js(page, "window.avOver") == [], "a tip lay over another button for a frame"
 
 

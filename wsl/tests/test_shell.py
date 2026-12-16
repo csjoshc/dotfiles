@@ -55,7 +55,7 @@ class BaseTests(unittest.TestCase):
                      "herdr"]:
             shutil.copytree(ROOT / name, self.repo / name)
         # The files the base links take from skills/, av/ and harness/, without the rest of those trees.
-        for name in ["lib/tools/coupling.py", "lib/tools/impact.py", "skills/tdd/scripts/tdd.py", "av/av.py", "av/av_attach.py", "harness/apply.py"]:  # link-ok: a fixture copy; every link run requires both av files (utils/lib/links.sh)
+        for name in ["lib/tools/coupling.py", "lib/tools/impact.py", "skills/tdd/scripts/tdd.py", "av/av.py", "av/av_attach.py", "harness/apply.py", "av/component.json", "skills/component.json", "harness/component.json"]:  # link-ok: a fixture copy; every link run requires both av files and the three manifests that declare their rows (lib/shell/links.sh)
             (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, self.repo / name)
         self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1",
@@ -70,7 +70,7 @@ class BaseTests(unittest.TestCase):
                   'CC_RULES_SRC=$REPO/config/cc-safety-net/rules; GITCONFIG_SRC=$REPO/git/gitconfig; '
                   'GH_GUARD_SRC=$REPO/git/gh-guard.sh; VAULT_IGNORE_SRC=$REPO/obsidian/vault.gitignore; '
                   'PACKS_LIB=$REPO/utils/lib/packs.sh; MCP_TEMPLATE_SRC=$REPO/skills/sync/references/mcp.example.json; '
-                  'SKILLS_LIB=utils/lib/skills.sh; FREEBBUFF_BUILD_SRC=$REPO/freebuff/build-herdr.sh; '
+                  'SKILLS_LIB=skills/skills.sh; FREEBBUFF_BUILD_SRC=$REPO/freebuff/build-herdr.sh; '
                   'source "$REPO/lib/shell/common.sh"; source "$REPO/wsl/shell.sh"; ') + action  # link-ok: base package owns the shared shell library
         return subprocess.run(["bash", "-c", script, "test", str(self.repo), str(dry)], env=self.env, text=True, capture_output=True)
 
@@ -327,7 +327,7 @@ class BaseTests(unittest.TestCase):
         self.assertEqual((self.home / "changes").read_text(), "changed\n")
 
     def test_wsl_links_match_the_recorded_list(self):
-        # red-first: exempt characterization; the WSL list from before it was built from utils/lib/links.sh.
+        # red-first: exempt characterization; the WSL list from before it was built by the shared+WSL rows the manifests declare.
         script = 'REPO=$1; . "$REPO/lib/shell/common.sh"; . "$REPO/wsl/shell.sh"; wsl_base_links; printf "%s\\0" "${WSL_BASE_LINKS[@]}"'
         out = subprocess.run(["bash", "-c", script, "test", str(self.repo)], env=self.env,
                              capture_output=True, text=True, check=True).stdout.split("\0")[:-1]
@@ -504,6 +504,21 @@ class BaseTests(unittest.TestCase):
                     env=env, capture_output=True, text=True, input="", timeout=20)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("BOOTSTRAP_READY", result.stdout)
+
+
+class ConfigHeaderTests(unittest.TestCase):
+    def test_config_names_itself_the_exception_and_both_state_the_incomplete_policy(self):
+        config = (ROOT / "wsl/config.sh").read_text()
+        check = (ROOT / "wsl/check.sh").read_text()
+        # config.sh is the composition root shell.sh's no-linux rule exempts, and says why.
+        self.assertIn("declared exception", config)
+        self.assertIn("no-linux-import rule", config)
+        # Both headers state the INCOMPLETE asymmetry and point at each other.
+        self.assertIn("INCOMPLETE policy:", config)
+        self.assertIn("freebuff", config)
+        self.assertIn("wsl/check.sh differs on purpose", config)
+        self.assertIn("INCOMPLETE policy (the asymmetry with wsl/config.sh, on purpose)", check)
+        self.assertIn("never sets INCOMPLETE", check)
 
 
 @unittest.skipUnless(shutil.which("tmux"), "requires real tmux")

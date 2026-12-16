@@ -31,15 +31,15 @@ Everything below is safe to delete once it is old.
 `logs/` is managed by `longrun.sh` and the push gate reads it, so the prune leaves it alone.
 `archive/beads/` holds exports of the tracker: the board hands one over before each `bd prune` of old closed tasks, and `bd import <file>` brings the beads of one back.
 Any other entry is reported as unclassified and never removed.
-Decide those by hand, or add a rule to `utils/tools/agent_local_prune.py`.
+Decide those by hand, or add a rule to `git/agent_local_prune.py`.
 
 ## Prune
 
 The dry run deletes nothing and defaults to the primary checkout's `.agent-local`.
 
 ```sh
-python3 utils/tools/agent_local_prune.py
-python3 utils/tools/agent_local_prune.py --days 30
+python3 git/agent_local_prune.py
+python3 git/agent_local_prune.py --days 30
 ```
 
 It prints each entry it would remove with its age, then the unclassified entries and a summary.

@@ -51,7 +51,7 @@ def test_stop_then_resume_continues_the_same_session(world: World, host):
     assert step(world.root, "start", task, harness="devin").done
     session = host.agent(task)["session"]
     assert step(world.root, "stop", task).done
-    assert host.agents == {} and _now_shows(world, task) == ("stopped", ("resume", "reply", "diff", "terminal", "cancel"))
+    assert host.agents == {} and _now_shows(world, task) == ("stopped", ("resume", "reply", "diff", "open", "terminal", "cancel"))
     answer = step(world.root, "resume", task)
     assert answer.done and "continues its own conversation" in answer.said
     agent = host.agent(task)
@@ -79,7 +79,7 @@ def test_a_task_whose_agent_ended_shows_stopped_with_resume(world: World, host):
     assert step(world.root, "start", task).done
     assert _now_shows(world, task)[0] == "working"
     host.end_all()  # the server restarts: every agent it held ends
-    assert _now_shows(world, task) == ("stopped", ("resume", "reply", "diff", "terminal", "cancel"))
+    assert _now_shows(world, task) == ("stopped", ("resume", "reply", "diff", "open", "terminal", "cancel"))
 
 
 def test_a_running_agent_keeps_its_task_from_the_stale_claim_sweep(world: World, host, fixes, monkeypatch: pytest.MonkeyPatch):

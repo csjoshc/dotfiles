@@ -1,4 +1,4 @@
-"""utils/lib/rex.sh on Linux: the config link and the server check run, and the Mac app's settings and
+"""rex/setup.sh on Linux: the config link and the server check run, and the Mac app's settings and
 themes are left alone (BOM.md, "Rex (opt-in, Windows client with a WSL server)").
 """
 
@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-LIBS = ("lib/shell/common.sh", "utils/lib/status.sh", "utils/lib/rex.sh")  # link-ok: base package owns the shared shell library
+LIBS = ("lib/shell/common.sh", "utils/lib/status.sh", "rex/status.sh", "rex/setup.sh")  # link-ok: base package owns the shared shell library
 SETUP = 'INCOMPLETE=0; rex_setup; rex_status; echo "incomplete=$INCOMPLETE"'
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="the Linux server's setup")

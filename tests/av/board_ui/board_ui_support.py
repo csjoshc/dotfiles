@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import board_seed
-from avlib import core, passkey, views
+from avlib import core, deliver, passkey, views
 from avlib.acp import client, supervisor
 from avlib.act.landing import step
 from avlib.board import joined, live
@@ -229,8 +229,13 @@ def rect(page: Any, element_id: str) -> dict[str, float] | None:
 
 
 def tasks() -> list[dict[str, Any]]:
-    """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(joined.gather())["tasks"]
+    """Every task's view in board order, as the board's API answers it now: the API fills each
+    handed task's held count from its thread journal before it shapes the snapshot."""
+    rows = joined.gather()
+    for _, _, data in rows:
+        if data is not None:
+            deliver.fill_delivery(data)
+    return views.snapshot(rows)["tasks"]
 
 
 def task_view(seed: Any, state: str, repo: int = 0) -> dict[str, Any]:

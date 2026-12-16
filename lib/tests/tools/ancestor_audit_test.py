@@ -12,7 +12,7 @@ from pathlib import Path
 # under test), so its script is located stepwise here rather than spelled as one
 # anchored path: tests already read the lib/tools directory, and no single file
 # under lib joins tests' interface through this test.
-TOOLS = Path(__file__).resolve().parents[2] / "lib" / "tools"
+TOOLS = Path(__file__).resolve().parents[3] / "lib" / "tools"
 SCRIPT = TOOLS / "ancestor_audit.py"
 
 

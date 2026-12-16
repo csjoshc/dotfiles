@@ -3,5 +3,10 @@
   "theme/**"
  ],
  "components": [],
- "deps": []
+ "deps": [],
+ "links": {
+  "mac": [
+   ["theme/claude-orange.json", "~/.claude/themes/claude-orange.json"]
+  ]
+ }
 }

@@ -48,5 +48,14 @@
   "lib/testsupport/**",
   "lib/tools/**"
  ],
- "deps": []
+ "deps": [],
+ "links": {
+  "shared": [
+   ["lib/tools/coupling.py", "~/.local/bin/coupling"],
+   ["lib/tools/impact.py", "~/.local/bin/test-impact"]
+  ],
+  "wsl": [
+   ["lib/tmux/base.conf", "~/.tmux.conf"]
+  ]
+ }
 }

@@ -127,5 +127,15 @@
  "deps": [
   "herdr",
   "lib"
- ]
+ ],
+ "links": {
+  "mac": [
+   ["wezterm/codex-notify.sh", "~/.local/bin/wezterm-notify-codex"],
+   ["wezterm/herdr", "~/.config/wezterm/herdr"],
+   ["wezterm/lib", "~/.config/wezterm/lib"],
+   ["wezterm/opencode/wezterm-notify.js", "~/.config/opencode/plugins/wezterm-notify.js"],
+   ["wezterm/tmux", "~/.config/wezterm/tmux"],
+   ["wezterm/wezterm.lua", "~/.config/wezterm/wezterm.lua"]
+  ]
+ }
 }

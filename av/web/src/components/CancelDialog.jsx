@@ -48,7 +48,14 @@ export function Cancel({ task, dispatch }) {
     // A dialog closed meanwhile cannot say it: a refusal is then the board's to show.
     if (!mounted.current) return void dispatch(settled(task.uid, "cancel", saidBy(answer), answer?.done === true));
     setSaid(answered(answer));
-    setPhase("over");
+    if (answer?.done === true) {
+      setPhase("over");
+      return;
+    }
+    // A failed Cancel stays in the dialog, confirmable again: closing it to retry would lose the read.
+    sent.current = false;
+    guard.arm();
+    setPhase("ready");
   };
   return (
     <Frame

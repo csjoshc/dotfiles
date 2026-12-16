@@ -5,7 +5,7 @@ the report on a throwaway committed repo, as the folder report tests do."""
 # ruff: noqa: F401, F811 - fixtures are imported for pytest to discover, and a test may shadow one
 import json
 
-from coupling_support import Path, committed, coupling, git_time, pytest
+from tooling.coupling_support import Path, committed, coupling, git_time, pytest
 
 
 def manifest(deps=(), dev_deps=None, components=({"id": "x", "owns": []},)):
@@ -412,6 +412,83 @@ def test_below_threshold_spellings_stay_silent_by_design():
     }
     repo = coupling.listed(Path("."), files.keys())
     assert coupling.unresolved_loads(text, "app/run.py", repo) == []
+
+
+@pytest.mark.pure
+def test_the_header_anchor_enumeration_matches_the_reader():
+    # Each case pins one form the packet header enumerates (or drops below its thresholds):
+    # call anchors, fixture and dev-source gating, subscript/attribute/+-joined anchors, and a
+    # program variable assigned twice. Header and docstring change with these, not apart.
+    repo = coupling.listed(Path("."), ["app/run.py", "lib/tool.py", "herdr/x.py", "bin/python"])
+    load = "import subprocess\ndef f({args}):\n    subprocess.run([{target}])\n"
+    cases = [
+        # Unrooted call anchors are computed paths, in load context too.
+        ("app/run.py", load.format(args="v", target="venv() / 'bin' / v"), []),
+        ("app/run.py", load.format(args="v", target="get_root() / 'lib' / v / 'tool.py'"), []),
+        ("app/run.py", load.format(args="", target="f'{get_root()}/lib/tool.py'"), []),
+        ("app/run.py", load.format(args="v", target="f'{get_root()}/lib/{v}/tool.py'"), []),
+        ("app/run.py", load.format(args="tmp_path, v", target="f'{str(tmp_path)}/lib/{v}/tool.py'"), []),
+        ("app/run.py", load.format(args="tmp_path", target="f'{tmp_path}/lib/{REPO}/tool.py'"), []),
+        ("app/run.py", load.format(args="v", target="f'{str(REPO)}/lib/{v}/tool.py'"), ["<var>/lib/<var>/tool.py"]),
+        # A name bound from an unrooted call is the same computed anchor as the call itself.
+        ("app/run.py", "import subprocess\ndef f(v):\n"
+         "    r = get_root()\n    subprocess.run([r / 'lib' / v / 'tool.py'])\n", []),
+        ("app/run.py", "def f():\n    r = get_root()\n    s = r\n    x = s / 'lib' / 'tool.py'\n", []),
+        # A same-file helper return surfaces as the direct form it returns, through assignments.
+        ("app/run.py", "import subprocess\ndef make(root, v):\n    return root / 'lib' / v / 'tool.py'\n"
+         "def f(root, v):\n    p = make(root, v)\n    q = p\n    subprocess.run([q])\n", ["lib/<var>/tool.py"]),
+        # A helper returning a locally assigned name spells the assigned form, chains included.
+        ("app/run.py", "import subprocess\ndef make(root, v):\n    p = root / 'lib' / v / 'tool.py'\n    return p\n"
+         "def f(root, v):\n    x = make(root, v)\n    q = x\n    subprocess.run([q])\n", ["lib/<var>/tool.py"]),
+        ("app/run.py", "import subprocess\ndef make(root):\n    p = f'{root}/lib/tool.py'\n    return p\n"
+         "def f(root):\n    subprocess.run([make(root)])\n", ["<var>/lib/tool.py"]),
+        ("app/run.py", "import subprocess\ndef h5(root, v):\n    return root / 'lib' / v / 'tool.py'\n"
+         + "".join(f"def h{i}(root, v):\n    return h{i + 1}(root, v)\n" for i in range(4, -1, -1))
+         + "def f(root, v):\n    subprocess.run([h0(root, v)])\n", ["lib/<var>/tool.py"]),
+        ("app/test_run.py", "import subprocess\ndef h5(v):\n    return REPO / 'lib' / v / 'tool.py'\n"
+         + "".join(f"def h{i}(v):\n    return h{i + 1}(v)\n" for i in range(4, -1, -1))
+         + "def f(v):\n    subprocess.run([h0(v)])\n", ["lib/<var>/tool.py"]),
+        # A helper cycle spells no provable form: following it terminates and drops.
+        ("app/run.py", "import subprocess\ndef a(root, v):\n    return b(root, v)\n"
+         "def b(root, v):\n    return a(root, v)\ndef f(root, v):\n    subprocess.run([a(root, v)])\n", []),
+        # A rooted call anchor is the rooted form, in any source.
+        ("app/run.py", load.format(args="REPO, v", target="Path(REPO) / 'lib' / v"), ["lib/<var>"]),
+        ("app/test_run.py", load.format(args="REPO, v", target="REPO / 'lib' / v / 'tool.py'"), ["lib/<var>/tool.py"]),
+        # Fixture-anchored and unknown-root f-strings: shipped surfaces, dev sources drop.
+        ("app/run.py", load.format(args="tmp_path, v", target="f'{tmp_path}/lib/{v}/tool.py'"), []),
+        ("app/run.py", load.format(args="root, v", target="f'{root}/lib/{v}/tool.py'"), ["<var>/lib/<var>/tool.py"]),
+        ("app/test_run.py", load.format(args="root, v", target="f'{root}/lib/{v}/tool.py'"), []),
+        ("app/run.py", load.format(args="v", target="f'lib/{v}/tool.py'"), ["lib/<var>/tool.py"]),
+        ("app/test_run.py", load.format(args="v", target="f'lib/{v}/tool.py'"), []),
+        # Subscript, attribute and +-joined anchors the file neither roots nor fixture-binds.
+        ("app/run.py", load.format(args="roots, v", target="roots[0] / 'lib' / v / 'tool.py'"), ["lib/<var>/tool.py"]),
+        ("app/run.py", "x = roots[0] / 'lib' / 'tool.py'\n", ["lib/tool.py"]),
+        ("app/run.py", "x = obj.root / 'lib' / 'tool.py'\n", ["lib/tool.py"]),
+        ("app/run.py", "x = (root + 'x') / 'lib' / 'tool.py'\n", ["lib/tool.py"]),
+        # A +-joined anchor in a load with a variable segment: the '+' segment sits where the
+        # first-segment form expects the top-level literal, so it stays below threshold.
+        ("app/run.py", load.format(args="root, v", target="(root + 'x') / 'lib' / v / 'tool.py'"), []),
+        # A program bound twice surfaces as the assigned-once form, in shipped sources only.
+        ("app/run.py", "import subprocess\ndef f(root, v):\n"
+         "    p = root / 'lib' / v / 'tool.py'\n    q = p\n    subprocess.run([q])\n", ["lib/<var>/tool.py"]),
+        ("app/run.py", "import subprocess\ndef f(root):\n"
+         "    p = f'{root}/lib/tool.py'\n    q = p\n    subprocess.run([q])\n", ["<var>/lib/tool.py"]),
+        ("app/test_run.py", "import subprocess\ndef f(root, v):\n"
+         "    p = root / 'lib' / v / 'tool.py'\n    q = p\n    subprocess.run([q])\n", []),
+        # The named test doubles are dev sources for the unknown-root gate too.
+        ("app/fake_beads.py", load.format(args="root, v", target="root / 'lib' / v / 'tool.py'"), []),
+        ("app/hand_built.py", load.format(args="root", target="f'{root}/lib/tool.py'"), []),
+        # The one genuine built load on this tree: rooted, so it surfaces in a test file.
+        ("app/test_codex_hooks.py",
+         "import importlib.util\nspec = importlib.util.spec_from_file_location('x', ROOT / 'herdr' / (name + '.py'))\n",
+         ["herdr/<var>"]),
+    ]
+    for src, text, expected in cases:
+        found = [fragment for _, fragment in coupling.unresolved_loads(text, src, repo)]
+        assert found == expected, (src, text, found)
+    # A literal after an unknown call argument is fixture-relative data, not a read.
+    assert coupling.package_reads(
+        "def f(dest):\n    open(dest, 'lib/tool.py')\n", "app/run.py", repo) == set()
 
 
 def test_the_packages_budget_fails_on_an_undeclared_prod_edge(tmp_path, monkeypatch, capsys):

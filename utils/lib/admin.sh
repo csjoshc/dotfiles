@@ -17,11 +17,8 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 CC_RULES_SRC=$REPO/config/cc-safety-net/rules  # link-ok: the caller names the files the base libraries install
 GITCONFIG_SRC=$REPO/git/gitconfig  # link-ok: the caller names the files the base libraries install
 GH_GUARD_SRC=$REPO/git/gh-guard.sh  # link-ok: the caller names the files the base libraries install
-MCP_TEMPLATE_SRC=$REPO/skills/sync/references/mcp.example.json  # link-ok: the caller names the files the base libraries install
-SKILLS_LIB=utils/lib/skills.sh  # link-ok: the caller names the files the base libraries install
 PACKS_LIB=$REPO/utils/lib/packs.sh  # link-ok: the caller names the files the base libraries install
 VAULT_IGNORE_SRC=$REPO/obsidian/vault.gitignore  # link-ok: the caller names the files the base libraries install
-FREEBBUFF_BUILD_SRC=$REPO/freebuff/build-herdr.sh  # link-ok: the caller names the files the base libraries install
 # shellcheck disable=SC2034  # read by lib/shell/common.sh
 STAMP=$(date +%Y%m%d-%H%M%S)
 
@@ -31,7 +28,7 @@ case $(uname -s) in
     . "$REPO/lib/shell/git_setup.sh"  # link-ok: base package owns the shared shell library
     . "$REPO/utils/lib/packs.sh"
     . "$REPO/lib/shell/vaults.sh"  # link-ok: base package owns the shared shell library
-    . "$REPO/utils/lib/links.sh"
+    . "$REPO/lib/shell/links.sh"  # link-ok: base package owns the shared shell library
     have() { command -v "$1" >/dev/null; }
     ;;
   Linux)
@@ -94,7 +91,8 @@ case $action in
     need_args 0 $#
     [[ $(uname -s) == Darwin ]] || { echo "fix-links: macOS only; WSL relinks through dt up wsl-base" >&2; exit 2; }
     rc=0
-    fix_links || rc=$?
+    links_load shared mac
+    fix_links "${LINKS_ROWS[@]}" || rc=$?
     git_global_setup
     # dt's apply for a config/ change lands here; the rules are copies, so fix_links skips them.
     guard_rules_sync || rc=1

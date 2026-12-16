@@ -354,17 +354,13 @@ def test_nothing_is_taken_back_while_a_process_stays_in_the_worktree(tracker: Tr
     for _ in range(2):
         look(tracker)
 
-    # A Resume is refused for that same process, and the hand-off stays as it was for both.
-    answer = step(tracker.project, "resume", bead)
-    assert not answer.done and "zsh (pid 4243) still runs in" in answer.said
+    # The automatic take-back waits for the shell to leave, as it did: the hand-off stands.
     assert meta(tracker, bead)["av_terminal"] == "attached" and len(fake.spawned) == 1 and not supervisor.holds(session)
-    # The shell leaves: the next look takes the conversation back.
-    host.users[worktree] = []
-    look(tracker)
-    agents.until("the task's session is prompted again", lambda: len(fake.prompts()) == 2)
-    assert fake.prompts()[1] == TEXT and "av_terminal" not in meta(tracker, bead)
-    assert fake.methods().count("session/new") == 1 and len(fake.spawned) == 2
-    agents.until("the turn of the take-back ends", lambda: agents.status(bead) == {"status": "idle"})
+    # A Resume pressed by hand is not refused for that same shell, which writes no session: it takes
+    # the conversation back, and the hand-off is forgotten as a resumed task's is.
+    answer = step(tracker.project, "resume", bead)
+    assert answer.done and "zsh (pid 4243) still runs in" not in answer.said
+    assert "av_terminal" not in meta(tracker, bead)
 
 
 def test_a_look_never_waits_for_an_agent(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):

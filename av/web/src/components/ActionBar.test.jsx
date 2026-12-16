@@ -53,6 +53,15 @@ describe("ActionBar", () => {
     expect(api.post).toHaveBeenCalledWith("/act", { task, verb: "review" });
   });
 
+  it("confirms a successful press inline, beside the buttons and not as a toast", () => {
+    const state = {
+      pending: {},
+      refusals: [{ uid: task.uid, verb: "review", said: "Review was requested.", done: true }],
+    };
+    const bar = render(<ActionBar state={state} task={task} />).container;
+    expect(bar.querySelector(".action-status")?.textContent).toBe("Review was requested.");
+  });
+
   it("says why an action area is empty", () => {
     const empty = view("r1/north-9", { state: "cancelled", column: "done", label: "Cancelled", actions: [] });
     expect(drawn(empty).querySelector(".action-none").textContent).toBe("No action is available: Cancelled.");

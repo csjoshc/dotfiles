@@ -153,8 +153,12 @@ export function Merge({ task, dispatch }) {
       // Merged: the pull's state is what gh made it, and the answer is told in a few lines.
       setRead((was) => ({ ...was, pull: { ...was.pull, state: "merged" } }));
       setSaid({ ...answered(answer), summary: mergedSummary(read.pull, saidBy(answer)) });
-    } else setSaid(answered(answer));
-    setPhase("over");
+      setPhase("over");
+      return;
+    }
+    // A failed merge stays in the dialog: Retry reads the pull again, with a fresh passkey challenge.
+    setSaid(answered(answer));
+    setPhase("failed");
   };
   // Whatever a registration came to, the pull request is read again: its challenges are spent. So
   // are those of a passkey window closed until its time ran out, which merges nothing.

@@ -186,7 +186,7 @@ def test_cancel_closes_the_pull_and_the_worktree_and_keeps_the_branch(tracker: T
     plan = cancelling.cancel_plan(tracker.project, bead)
     worktree = str(tracker.project / ".worktrees" / bead)
     assert plan == {"agent": True, "pull": {"number": 7, "url": "https://example.test/pull/7"}, "worktree": worktree, "kept": [],
-                    "branch": f"task/{bead}"}
+                    "branch": f"task/{bead}", "origin": True}
     assert host.ran == [] and len(host.agents) == 1  # the plan reads, and runs nothing
     answer = step(tracker.project, "cancel", bead)
     assert answer.done and "Pull request #7 was closed." in answer.said
@@ -194,6 +194,28 @@ def test_cancel_closes_the_pull_and_the_worktree_and_keeps_the_branch(tracker: T
     assert f"task/{bead}" in host.branches and f"task/{bead}" in host.origin
     assert tracker.bd.beads[bead]["close_reason"] == state.CANCEL_REASON and shown(tracker.project, bead) == "cancelled"
 
+
+
+def test_reopen_of_a_merged_done_task_refuses_and_leaves_it_closed(tracker: Tracker, host: Host,
+                                                                   monkeypatch: pytest.MonkeyPatch):
+    bead = opened(tracker, host, monkeypatch)
+    assert landing.merge(tracker.project, bead, 7, owners_passkey()).done
+    assert shown(tracker.project, bead) == "done"
+    branch = f"task/{bead}"
+    assert branch not in host.branches and branch not in host.origin
+    issue, data = press.task(tracker.project, bead)
+    calls = len(tracker.calls)
+
+    # The verb itself, beside the offer that no longer shows it: nothing is reopened, so the bead
+    # cannot be stranded open in Stopped with no branch to resume from.
+    answer = cancelling.reopen(tracker.project, issue, data,
+                                press.Press("reopen", bead, None, None, lambda project: None))
+    assert not answer.done and "already merged" in answer.said and "branch was deleted" in answer.said
+    assert tracker.bd.beads[bead]["status"] == "closed"
+    assert not any(argv[:2] == ["bd", "reopen"] for _, argv in tracker.calls[calls:])
+    with pytest.raises(press.Refused, match="not one of its actions"):
+        step(tracker.project, "reopen", bead)
+    assert tracker.bd.beads[bead]["status"] == "closed"
 
 
 def test_cancel_keeps_a_dirty_worktree_and_names_its_files(tracker: Tracker, host: Host):
@@ -213,6 +235,9 @@ def test_cancel_names_origin_only_when_it_has_the_branch(tracker: Tracker, host:
     for bead in (pushed, local):
         assert step(tracker.project, "start", bead).done
     host.origin.add(f"task/{pushed}")  # its agent pushed the branch; the other never did
+    # The plan the dialog shows carries the same split: origin only where the branch was pushed.
+    assert cancelling.cancel_plan(tracker.project, pushed)["origin"] is True
+    assert cancelling.cancel_plan(tracker.project, local)["origin"] is False
 
     said = {bead: step(tracker.project, "cancel", bead).said for bead in (pushed, local)}
 

@@ -754,12 +754,13 @@ def _process_scan_message(node: ast.Call, is_exec: bool) -> str | None:
 
 def _enumerating_test_file(rel: Path) -> bool:
     """A Python test file for the repo-rooted enumeration scan: any file under tests/,
-    harness/tests/, lib/tests/ or bin/tests/, and a pytest-named file
-    (test_*.py or *_test.py) under skills/."""
+    harness/tests/, lib/tests/, bin/tests/, llm/tests/, git/tests/, zsh/tests/ or
+    wezterm/tests/, and a pytest-named file (test_*.py or *_test.py) under skills/."""
     if rel.suffix != ".py":
         return False
     parts = rel.parts
-    if parts[:1] == ("tests",) or parts[:2] in (("harness", "tests"), ("lib", "tests"), ("bin", "tests")):
+    if parts[:1] == ("tests",) or parts[:2] in (("harness", "tests"), ("lib", "tests"), ("bin", "tests"),
+                                                ("llm", "tests"), ("git", "tests"), ("zsh", "tests"), ("wezterm", "tests")):
         return True
     return bool(parts[:1] == ("skills",)) and pytest_file(rel)
 

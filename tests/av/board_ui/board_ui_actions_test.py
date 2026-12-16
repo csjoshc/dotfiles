@@ -55,7 +55,7 @@ from board_ui_support import (
 from board_ui_support import (
     view_of as _view,
 )
-from board_waits import gone, settled, shown, until
+from board_waits import armed, gone, settled, shown, until
 from browser_support import wait_for
 
 
@@ -290,39 +290,22 @@ def test_a_refused_press_says_why(board_at, seeded):
 
 
 def test_a_pressed_button_shows_it_is_running(board_at, seeded, posts):
-    seed = seeded()
-    page, view, drawer = _open(board_at, seed.task("working"))
-    stop = f"{drawer}-action-stop"
-    wait_for(lambda: _in_page(page, stop), "Stop")
-    posts.hold("/act")
-
-    page("click", f"#{stop}")
-    wait_for(lambda: _busy(page, stop), "the button to show busy")
-    label = f"document.querySelector('#{stop} .action-label').textContent"
-    assert _js(page, label) == "Stop"
-    assert "running" in _text(page, stop), "a pending press says so in words"
-    assert _focused(page) == stop, "the pending button lost the focus"
-    settled(page)
-    assert _busy(page, stop) and _js(page, label) == "Stop"
-
-    posts.release()
-    wait_for(lambda: _task(page, view["uid"], "task.state") == "stopped", "the task to stop")
-    assert [body["verb"] for body in posts.made("/act")] == ["stop"]
-    assert _attr(page, stop, "aria-busy") is None
+    seed = seeded(); page, view, drawer = _open(board_at, seed.task("working"))
+    stop = f"{drawer}-action-stop"; wait_for(lambda: _in_page(page, stop), "Stop")
+    page("click", f"#{stop}"); wait_for(lambda: _in_page(page, "confirm-stop-go"), "Confirm stop")  # guarded behind its confirm
+    armed(page, "confirm-stop-go"); assert posts.made("/act") == []; posts.hold("/act"); page("click", "#confirm-stop-go")
+    wait_for(lambda: _busy(page, "confirm-stop-go"), "the Confirm to show busy"); assert _text(page, "confirm-stop-go") == "Stopping…" and _focused(page) == "confirm-stop-go"
+    settled(page); assert _busy(page, "confirm-stop-go") and _text(page, "confirm-stop-go") == "Stopping…"
+    posts.release(); wait_for(lambda: _task(page, view["uid"], "task.state") == "stopped", "the task to stop")
+    assert [body["verb"] for body in posts.made("/act")] == ["stop"]; wait_for(lambda: not _in_page(page, "confirm-stop-go"), "the Confirm to go once answered")
 
 
 def test_an_unreachable_server_says_so(board_at, seeded, listeners):
-    seed = seeded()
-    page, view, drawer = _open(board_at, seed.task("working"))
-    stop = f"{drawer}-action-stop"
-    wait_for(lambda: _in_page(page, stop), "Stop")
-    listeners[1]()
-
-    page("click", f"#{stop}")
-    said = wait_for(lambda: _toasts(page), "the toast")
-    assert said == ["The server did not answer"]
-    assert not _busy(page, stop)
-    assert _task(page, view["uid"], "task.state") == "working"
+    seed = seeded(); page, view, drawer = _open(board_at, seed.task("working"))
+    stop = f"{drawer}-action-stop"; wait_for(lambda: _in_page(page, stop), "Stop"); listeners[1]()
+    page("click", f"#{stop}"); wait_for(lambda: _in_page(page, "confirm-stop-go"), "Confirm stop"); armed(page, "confirm-stop-go"); page("click", "#confirm-stop-go")
+    wait_for(lambda: _text(page, "confirm-stop-said") == "The server did not answer", "the unreachable server to be told"); assert _attr(page, "confirm-stop-said", "role") == "alert" and not _busy(page, "confirm-stop-go")  # told in its dialog, still confirmable
+    assert _in_page(page, "confirm-stop-go") and _task(page, view["uid"], "task.state") == "working"
 
 
 def test_a_toast_stays_until_dismissed(board_at, seeded, posts):
@@ -460,9 +443,10 @@ def test_actions_explain_themselves_only_in_tooltips(board_at, seeded, posts):
     _refresh(seed.repos[0])
     page, view, drawer = _open(board_at, seed.task("working"))
     actions = view["actions"]
-    assert [action["verb"] for action in actions] == ["reply", "diff", "terminal", "stop", "cancel"]
-    [off] = [action for action in actions if action["disabled"]]
-    assert off["verb"] == "terminal"
+    assert [action["verb"] for action in actions] == ["reply", "diff", "open", "terminal", "stop", "cancel"]
+    offs = [action for action in actions if action["disabled"]]
+    assert [action["verb"] for action in offs] == ["open", "terminal"]
+    off = offs[0]
     wait_for(lambda: _in_page(page, f"{drawer}-action-cancel"), "the bar")
 
     for action in actions:
@@ -530,7 +514,7 @@ def test_the_action_bar_wraps_and_never_scrolls(board_at, seeded):
     seed = seeded()
     page, view, drawer = _open(board_at, seed.task("working"))
     page("set", "viewport", "900", "700")
-    assert len(view["actions"]) == 5
+    assert len(view["actions"]) == 6
     wait_for(lambda: _in_page(page, f"{drawer}-action-cancel"), "the bar")
     measure = (
         f"(() => {{ const bar = document.querySelector('#{drawer}-actions .action-bar');"
@@ -554,3 +538,63 @@ def test_the_action_bar_wraps_and_never_scrolls(board_at, seeded):
     wait_for(lambda: _in_page(page, f"{drawer}-action-long"), "the long action")
     found = _js(page, measure)
     assert found["inside"] and found["part"][0] <= found["part"][1], found
+
+
+def test_open_during_turn_hands_off_one_writer(board_at, seeded, posts, tmp_path):
+    """Open on a task mid-turn: the board hands the session off (its agent released, the marker
+    recorded) and only then launches the attach link it answered with - one writer at a time.
+    Copy attach command stays beside it as the fallback."""
+    from avlib import attach
+    from avlib.acp import supervisor
+
+    seed = seeded()
+    bead = seed.task("working")
+    page, view, drawer = _open(board_at, bead)
+    page("set", "viewport", "1280", "800")
+    wait_for(lambda: _in_page(page, f"{drawer}-action-open"), "the Open button")
+    assert "Open" in _text(page, f"{drawer}-action-open")
+    assert "Copy attach command" in _text(page, f"{drawer}-action-terminal")
+    page("screenshot", str(tmp_path / "open-held.png")); assert (tmp_path / "open-held.png").stat().st_size > 0
+    # First launch blocked (stub answers no window): the hand-off still lands; the press must say so.
+    _js(page, "window.avOpened=[]; window.open=(url)=>{window.avOpened.push(url); return null;}")
+
+    page("click", f"#{drawer}-action-open")
+    # The hand-off lands first: marker cut (a turn was running) and this server holds no agent.
+    meta = lambda: seed.repos[0].tracker.bd.beads[bead]["metadata"]
+    wait_for(lambda: meta().get("av_terminal") == "cut", "the hand-off marker to be recorded")
+    run = meta()
+    wait_for(lambda: _js(page, "window.avOpened?.length") == 1, "the attach link to launch")
+    asked = attach.parse(_js(page, "window.avOpened[0]"))
+    assert isinstance(asked, attach.Attach), asked
+    assert (asked.cwd, asked.harness, asked.session, asked.prompt) == (
+        run["av_worktree"], "codex", run["av_session"], "continue"), asked
+    assert not supervisor.holds(run["av_session"])
+    assert [body["verb"] for body in posts.made("/act")] == ["open"]
+    # Nothing launched, and the refusal says why with the fallback named: a toast in the page's words.
+    wait_for(lambda: any("blocked" in said and "Copy attach command" in said for said in _toasts(page)), "the blocked-launch toast")
+    # A re-press answers the same link (the hand-off is already on record); this launch goes through.
+    _js(page, "window.open=(url)=>{window.avOpened.push(url); return {};}")
+    _refresh(seed.repos[0])
+    page("click", f"#{drawer}-action-open")
+    wait_for(lambda: _js(page, "window.avOpened?.length") == 2, "the second launch")
+    assert _js(page, "window.avOpened[1]") == _js(page, "window.avOpened[0]")
+    assert [body["verb"] for body in posts.made("/act")] == ["open", "open"]
+    wait_for(lambda: "Handed to a terminal" in _text(page, f"{drawer}-handoff"), "the hand-off chip to show")
+    page("screenshot", str(tmp_path / "open-handed.png")); assert (tmp_path / "open-handed.png").stat().st_size > 0
+
+
+def test_press_confirms_inline(board_at, seeded, posts):
+    """A successful press confirms inline in the bar, in the server's sentence, with no toast."""
+    seed = seeded(); bead = seed.task("cancelled"); page, view, drawer = _open(board_at, bead); reopen = f"{drawer}-action-reopen"
+    wait_for(lambda: _in_page(page, reopen), "Reopen"); page("click", f"#{reopen}")
+    wait_for(lambda: _task(page, view["uid"], "task.state") == "ready", "the task to reopen"); wait_for(lambda: "is open again" in _text(page, f"{drawer}-actions"), "the press's confirmation inline")
+    assert [body["verb"] for body in posts.made("/act")] == ["reopen"] and not _toasts(page)
+
+
+def test_done_reopen_roundtrip(board_at, seeded, posts):
+    """Done offers Reopen, and the press round-trips through the reopen verb back to open."""
+    seed = seeded(); bead = seed.task("done"); repo = next(each for each in seed.repos if bead in each.tracker.bd.beads); page, view, drawer = _open(board_at, bead)
+    assert view["state"] == "done" and [a["verb"] for a in view["actions"]] == ["reopen"]
+    reopen = f"{drawer}-action-reopen"; wait_for(lambda: _in_page(page, reopen), "Reopen on a Done task")
+    page("click", f"#{reopen}"); wait_for(lambda: _task(page, view["uid"], "task.state") == "ready", "the Done task to show Ready"); wait_for(lambda: "is open again" in _text(page, f"{drawer}-actions"), "the reopen to confirm inline")
+    assert [body["verb"] for body in posts.made("/act")] == ["reopen"] and repo.tracker.bd.beads[bead]["status"] == "open"

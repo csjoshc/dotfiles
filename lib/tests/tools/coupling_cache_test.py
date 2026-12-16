@@ -7,7 +7,7 @@ The reader each run parses the base with is counted, so "no recompute" is proved
 import json
 
 # ruff: noqa: F401, F811 - fixtures are imported for pytest to discover, and a test may shadow one
-from coupling_support import (
+from tooling.coupling_support import (
     Path,
     against,
     committed,

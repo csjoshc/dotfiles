@@ -83,6 +83,7 @@ def looked(project: Path, data: dict, changed: Callable[[Path], None]) -> None:
     that asks for a refresh on every look loops the refresh."""
     repo = _repo(project)
     if repo is not None:
+        deliver.fill_delivery(data)
         _settled(repo[0], repo[1], data)
 
 
@@ -107,6 +108,7 @@ def watched(project: Path) -> None:
         print(f"av: the board of {project} was not collected: {e!r}", flush=True)
         return
     if got is not None:
+        deliver.fill_delivery(got[1])
         _settled(repo[0], repo[1], got[1])
 
 
@@ -168,7 +170,11 @@ def _opening_snapshot(found: dict[Path, str]) -> dict[str, Any]:
                     **_VISIBLE,
                 }
             revision = views.revision()
-        gathered = {**views.snapshot(joined.gather()), "rules": views.rules()}
+        rows = joined.gather()
+        for _, _, data in rows:
+            if data is not None:
+                deliver.fill_delivery(data)
+        gathered = {**views.snapshot(rows), "rules": views.rules()}
         with _LOCK:
             if views.revision() == revision:
                 return {**gathered, "revision": revision, **_VISIBLE}
@@ -226,6 +232,8 @@ def _collect_one(project: Path, key: str, name: str, was: dict[str, Any] | None,
     except Exception as e:  # whatever it is, the next connection tries this repo again
         print(f"av: the board of {project} was not collected: {e!r}", flush=True)
         got = None
+    if got is not None:
+        deliver.fill_delivery(got[1])
     with _LOCK:
         if got is None:
             _STALE.add(key)

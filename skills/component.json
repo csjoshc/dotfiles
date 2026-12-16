@@ -1,10 +1,39 @@
 {
- "components": [],
- "unowned": [
-  "skills/**"
+ "components": [
+  {
+   "id": "skills",
+   "title": "agent skill links (skillshare)",
+   "platforms": [
+    "mac",
+    "linux",
+    "wsl"
+   ],
+   "owns": [
+    "skills/**"
+   ],
+   "check": [
+    "bash",
+    "skills/skills.sh",
+    "status"
+   ],
+   "apply": [
+    "skills/skills.sh",
+    "apply"
+   ],
+   "activate": {
+    "kind": "none",
+    "safe": true
+   },
+   "risk": "safe"
+  }
  ],
  "deps": [
   "herdr",
   "lib"
- ]
+ ],
+ "links": {
+  "shared": [
+   ["skills/tdd/scripts/tdd.py", "~/.local/bin/tdd"]
+  ]
+ }
 }

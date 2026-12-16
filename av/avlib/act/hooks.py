@@ -37,7 +37,10 @@ listeners (`STATUS`, `ENDED`) through `register` below, because review's import 
 hooks/review back-edge cycle. The landing-first invariant: a new entry that can tell a hooks list must
 import landing - via server/board_posts in production - before any tell, or review's listeners are
 absent from its lists. There is no wire-up step for the listeners hooks owns; landing's registration
-of review's is the one exception, made at landing's import.
+of review's is the one exception, made at landing's import. `register` inserts at its index in
+registration order (a later same-index registration sits before an earlier one), dedupes a listener
+already in the list, and drops - with a printed naming, never silently - a registration into a list
+a caller replaced, which is told as it stands.
 """
 
 from __future__ import annotations
@@ -98,6 +101,9 @@ def _wire() -> None:
             }
             for name in _NAMES:
                 if not globals()[name]:
+                    # Fill in place, never by assignment: holders of this list object (the globals
+                    # entry setdefault made, and _FILLED's identity check in register) must see the
+                    # filled contents; a fresh list would strand them on the empty one.
                     globals()[name][:] = filled[name]
                     _FILLED[name] = globals()[name]
             _WIRED = True
@@ -107,14 +113,18 @@ def _wire() -> None:
 
 
 def _apply_pending() -> None:
-    """Merge pending registrations into the lists `_wire` filled, once wired. A list a caller
-    set is not in `_FILLED` (or no longer is that object), so its registration is dropped."""
+    """Merge pending registrations into the lists `_wire` filled, once wired, in order. A list a
+    caller set is not in `_FILLED` (or no longer is that object), so its registration is dropped -
+    and named on stdout, the convention press.tell uses for a failed listener, because a dropped
+    review listener would otherwise vanish without trace."""
     if not _WIRED:
         return
     pending, _PENDING[:] = _PENDING[:], []
     for name, index, listener in pending:
         listeners = _FILLED.get(name)
         if listeners is None or globals().get(name) is not listeners:
+            print(f"av: hooks.register of {listener!r} for {name} was dropped: {name} was replaced, "
+                  "so the replacement list is told as it stands", flush=True)
             continue
         assert listeners is not None
         if listener not in listeners:
@@ -124,12 +134,15 @@ def _apply_pending() -> None:
 def register(name: str, index: int, listener: Callable[..., Any]) -> None:
     """Put in the `name` list a listener this module does not wire (landing's review listeners),
     at `index`. Wires first, so the merge lands in an already-filled list, never a bare one;
-    a caller-set list is left untouched."""
+    a caller-set list is left untouched and the registration is dropped with a printed naming
+    (see `_apply_pending`). Registrations apply in order, each at its index, so a later
+    same-index registration sits before an earlier one; registering a listener already in the
+    list is a no-op."""
     if name not in _NAMES:
         raise ValueError(f"no hooks list {name!r}")
     with _WIRE_LOCK:
         _PENDING.append((name, index, listener))
-        _wire()
+        _wire()  # applies pending itself when it wires; the call below covers the already-wired path
         _apply_pending()
 
 

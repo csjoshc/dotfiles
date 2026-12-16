@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Command adapter for dt: dispatch checks to their existing library owners.
-# Each check returns nonzero on drift and prints its problem details.
+# Each check returns nonzero on drift and prints its problem details. The gh-guard, local-llm,
+# rex and skills components dispatch to their owners' scripts by manifest argv instead.
 # Usage: utils/lib/check.sh <name> [args]. Names are listed in the usage line.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -8,8 +9,6 @@ CC_RULES_SRC=$REPO/config/cc-safety-net/rules  # link-ok: the caller names the f
 VAULT_IGNORE_SRC=$REPO/obsidian/vault.gitignore  # link-ok: the caller names the files the base libraries install
 # shellcheck disable=SC2034  # read by lib/platform/packs.sh and lib/platform/shell.sh
 PACKS_LIB=$REPO/utils/lib/packs.sh  # link-ok: the caller names the files the base libraries install
-# shellcheck disable=SC2034  # read by lib/platform/shell.sh
-GITCONFIG_SRC=$REPO/git/gitconfig  # link-ok: the caller names the files the base libraries install
 # shellcheck disable=SC2034  # read by lib/shell/common.sh  # link-ok: base package owns the shared shell library
 STAMP=none DRY=0
 . "$REPO/lib/shell/common.sh"
@@ -40,23 +39,22 @@ mcp_user_configs() {
 mcp_scoped_configs() {
   mcp_user_configs | grep -v -e '/Application Support/Claude/' -e '/Application Support/Code/'
 }
-. "$REPO/utils/lib/links.sh"
+. "$REPO/lib/shell/links.sh"  # link-ok: base package owns the shared shell library
 . "$REPO/utils/lib/status.sh"
 
-names="base-links wezterm-shadow wezterm-build omp local-llm local-llm-installed rex rex-installed guard mwg gh-guard defaults packs vaults secrets skills app <bundle> login-home"
+names="base-links wezterm-shadow wezterm-build omp guard mwg defaults packs vaults secrets app <bundle> login-home"
 usage() { echo "usage: utils/lib/check.sh <$names>" >&2; exit 2; }
 [[ $# -ge 1 ]] || usage
 
 
 case $1 in
-  base-links) base_links_status ;;
+  base-links)
+    # The Mac rows are installed there alone; elsewhere this check judged the shared rows only.
+    if [[ $(uname -s) == Darwin ]]; then links_load shared mac; else links_load shared; fi
+    base_links_status "${LINKS_ROWS[@]}" ;;
   wezterm-shadow) wezterm_shadow_status ;;
   wezterm-build) wezterm_build_status ;;
   omp) omp_status ;;
-  local-llm) local_llm_status ;;
-  local-llm-installed) local_llm_installed ;;
-  rex) rex_status ;;
-  rex-installed) rex_installed ;;
   guard)
     # Native Windows checks enter WSL without loading the login shell's Node provider.
     if [[ $(uname -s) == Linux ]]; then
@@ -72,7 +70,6 @@ case $1 in
     fi
     mwg_status
     ;;
-  gh-guard) gh_guard_status ;;
   defaults) macos_defaults_status ;;
   packs)
     failed=0
@@ -86,7 +83,6 @@ case $1 in
     ;;
   # Advice only: problems print, the component stays ok.
   secrets) out=$(python3 -B "$REPO/bin/secrets.py" lint) || printf '%s\n' "$out" ;;
-  skills) "$REPO/utils/lib/skills.sh" status ;;
   # Vault drift is reported as a DRIFT line, missing=N with N above 0, or a MISSING word.
   vaults)
     out=$(vaults_status)

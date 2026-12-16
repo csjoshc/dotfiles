@@ -13,9 +13,9 @@ from pathlib import Path
 
 from avlib import passkey, pulls, sweep, tracker
 from avlib.acp import supervisor
-from avlib.board.paths import page_path, task_kept
+from avlib.board.paths import page_path, task_kept, task_subject
 from avlib.board.reviews import REVIEW
-from avlib.board.state import DONE_DAYS, shape
+from avlib.board.state import DONE_DAYS, handed, harness, shape
 
 
 def fix(project: Path, argv: list[str]) -> bool:
@@ -189,6 +189,7 @@ def trim_closed(data: dict, now: datetime | None = None, days: int = DONE_DAYS) 
         "blocked": links(data["blocked"]),
         "runs": only(data["runs"]),
         "agents": only(data["agents"]),
+        "delivery": only(data.get("delivery", {})),
         "reviews": only(data["reviews"]),
         "pulls": only(data["pulls"]),
         "layers": only(data["layers"]),
@@ -228,6 +229,18 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
     data["agents"] |= kept
     data["merge"] = passkey.available()
     data["trust"] = supervisor.offers(project)
+    # A handed task's replies travel by its harness and wait held on its thread until the terminal
+    # takes them: name the harness and the thread here, from the board modules already read above;
+    # the held count is filled where the thread journals are already read (the board routes, the
+    # task CLI), so `collect` gains no new reader and a held reply is never a silent one. The subject
+    # is spelled from the tracker home, as the archive below is: a brief is bound there at start, so
+    # from a linked worktree `project` would name another journal and the held count would read none.
+    handed_issues = [i for i in data["issues"] if handed(i)]
+    subject_home = _tracker_home(project) if handed_issues else project
+    data["delivery"] = {
+        i["id"]: {"harness": harness(i), "subject": task_subject(subject_home, i["id"])}
+        for i in handed_issues
+    }
     stamps = "".join(f"{spec} {path.stat().st_mtime_ns}\n" for spec, path in sorted(data["specs"].items()))
     stamps += "".join(f"{bead} {p['state']} {p['url']}\n" for bead, p in sorted(data["pulls"].items()))
     stamps += "".join(f"{bead} {json.dumps(agent, sort_keys=True)}\n" for bead, agent in sorted((agents | kept).items()))

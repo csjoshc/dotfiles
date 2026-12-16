@@ -45,7 +45,7 @@ brew "beads"
 # One-shot model calls an agent makes itself (local llama.cpp or a keyed provider), and repo-to-prompt packing.
 brew "llm"
 brew "repomix"
-# Links ~/dotfiles/skills into every agent's skill root (config/skillshare.yaml); utils/lib/skills.sh drives it.
+# Links ~/dotfiles/skills into every agent's skill root (config/skillshare.yaml); skills/skills.sh drives it.
 brew "skillshare"
 # Builds Freebuff with the Herdr reporter (freebuff/build-herdr.sh); WSL downloads its own.
 brew "bun"

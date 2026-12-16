@@ -1,5 +1,9 @@
-"""A task's session handed to a terminal (Copy attach command): `hand_off` records the hand-off, releases
-the server's agent and answers the command `_attach` builds, which the panel puts on the clipboard.
+"""A task's session handed to a terminal: `hand_off` (Copy attach command) and `open_in_terminal` (Open)
+share one hand-off - record it, release the server's agent - and differ only in what they answer once it
+lands: the command `_attach` builds, which the panel puts on the clipboard, or what the caller's render
+makes of the run (landing's dispatch supplies the av-attach link, which the panel launches at once).
+Open answers no link where the hand-off could not be recorded or its agent not released: a link launched
+then would open a second writer on a held session.
 `reclaim` forgets a hand-off that was never pasted, once it is older than `runs.HANDOFF_AGED`.
 
 It tells the take-back (takeback.py) what the released agent left running from a terminal a pasted command
@@ -13,6 +17,7 @@ from __future__ import annotations
 
 import re
 import shlex
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -120,9 +125,9 @@ def reclaim(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     return Answer(True, f"The hand-off on {bead} was reclaimed: the board holds it again.")
 
 
-def _record_then_release(project: Path, issue: dict, run: runs.Run, cut: bool) -> Answer | None:
-    """Record the hand-off, then release the agent it is of; an Answer says what stopped it, the command
-    being one the caller answers to copy by hand. The record comes first: a command bd would not record
+def _record_then_release(project: Path, issue: dict, run: runs.Run, cut: bool, word: str = "copied") -> Answer | None:
+    """Record the hand-off, then release the agent it is of; an Answer says what stopped it, in `word`'s
+    terms (copied, opened). The record comes first: a command bd would not record
     is one the panel may never copy, so its agent stays held."""
     bead = issue["id"]
     written = not state.handed(issue)
@@ -130,7 +135,7 @@ def _record_then_release(project: Path, issue: dict, run: runs.Run, cut: bool) -
         refused = runs.mark(project, bead, runs.TERMINAL, CUT if cut else COPIED)
         if refused:
             # An unrecorded hand-off would leave the task Stopped while a TUI may write the session: a Resume would add a second writer.
-            return Answer(False, f"The hand-off could not be recorded ({refused.said}), so nothing was copied and its agent is still held.")
+            return Answer(False, f"The hand-off could not be recorded ({refused.said}), so nothing was {word} and its agent is still held.")
         _recorded(project, bead)
     held = _release(project, issue, run.session)
     if held is None:
@@ -138,16 +143,28 @@ def _record_then_release(project: Path, issue: dict, run: runs.Run, cut: bool) -
     if written and (kept := runs.forget(project, bead, [runs.TERMINAL, runs.HANDOFF_AT])):
         # The task would read handed with its agent still running: two writers on one session.
         print(f"av: {bead}: its agent was not released and its hand-off could not be forgotten ({kept.said})", flush=True)
-    return Answer(False, f"Nothing was copied: its agent was not released: {held.said}.")
+    return Answer(False, f"Nothing was {word}: its agent was not released: {held.said}.")
 
 
-def hand_off(project: Path, issue: dict, data: dict, press: Press) -> Answer:
-    """Copy attach command: record the hand-off, release the server's agent, and answer the command alone,
-    which the panel puts on the clipboard. A task handed off already gets the same command again, read from
-    its marker: `cut` carries the continue prompt, any other value the plain command.
+def _command(run: runs.Run, row: harnesses.Harness, cut: bool, bead: str) -> str | Answer:
+    """The copied command for `run`: "" from `_attach` is a session id no shell may be given."""
+    command = _attach(run, row, CONTINUE_TEXT if cut else "")
+    if not command:
+        return Answer(False, f"Nothing to copy: the session id of {bead} is not one a shell can be given.")
+    return command
 
-    A hand-off that could not be recorded or released leaves its agent held, and the answer carries the
-    command to copy by hand."""
+
+def _hand_off(project: Path, issue: dict, data: dict, press: Press,
+              render: Callable[[runs.Run, harnesses.Harness, bool, str], str | Answer],
+              opened: bool = False) -> Answer:
+    """Record the hand-off, release the server's agent, and answer what `render` makes of the run: the
+    command for Copy attach command, the link for Open. A task handed off already is handed off again
+    by neither: its marker says whether its turn was cut (`cut` carries the continue prompt/word), and
+    an agent still held is released before either answer, so neither answer can open a second writer.
+
+    A hand-off that could not be recorded or released leaves its agent held. Copy attach command then
+    answers the command to copy by hand once no agent is held; Open refuses with the reason instead:
+    in doubt, no link."""
     bead = press.bead
     why = state.no_terminal(issue, data)
     if why:
@@ -156,23 +173,37 @@ def hand_off(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     if isinstance(run, Answer):
         return run
     if not run.session:
-        return Answer(False, f"Nothing to copy: the agent on {bead} has no session yet.")
+        return Answer(False, f"Nothing to {'open' if opened else 'copy'}: the agent on {bead} has no session yet.")
     marker = runs.marker(issue)
     if marker:
         cut = marker == CUT
     else:
         # Read before release: after it the agent is gone from the table.
         cut = (supervisor.status(run.session) or {}).get("status") in _TURN
-    command = _attach(run, harnesses.HARNESSES[run.harness or state.harness(issue)], CONTINUE_TEXT if cut else "")
-    if not command:
-        return Answer(False, f"Nothing to copy: the session id of {bead} is not one a shell can be given.")
+    row = harnesses.HARNESSES[run.harness or state.harness(issue)]
+    rendered = render(run, row, cut, bead)
+    if isinstance(rendered, Answer):
+        return rendered
     restored = bring_back(project, run)
     if isinstance(restored, Answer):
         return restored
-    stopped = _record_then_release(project, issue, run, cut)
+    stopped = _record_then_release(project, issue, run, cut, "opened" if opened else "copied")
     if stopped:
-        # Only a command with no agent behind it may be pasted: a held session would get a second writer.
-        if supervisor.holds(run.session):
+        if opened or supervisor.holds(run.session):
             return stopped
-        return Answer(False, f"{stopped.said} The command, to copy by hand: {command}")
-    return Answer(True, command)
+        return Answer(False, f"{stopped.said} The command, to copy by hand: {rendered}")
+    return Answer(True, rendered)
+
+
+def hand_off(project: Path, issue: dict, data: dict, press: Press) -> Answer:
+    """Copy attach command: hand the session to a terminal and answer the command alone, which the
+    panel puts on the clipboard."""
+    return _hand_off(project, issue, data, press, _command)
+
+
+def open_in_terminal(project: Path, issue: dict, data: dict, press: Press,
+                     render: Callable[[runs.Run, harnesses.Harness, bool, str], str | Answer]) -> Answer:
+    """Open: the same hand-off, answered with what `render` makes of the run (the av-attach link, supplied
+    by landing's dispatch so this module reads no attach module), so the terminal it opens is the only
+    writer. Where the hand-off cannot land, no link is answered."""
+    return _hand_off(project, issue, data, press, render, opened=True)
