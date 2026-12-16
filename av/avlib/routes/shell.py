@@ -225,7 +225,7 @@ class Page(Handler):
         rest = self._rest(signed)
 
         if rest == "/events":
-            return self._sse(signed, deliver.thread_key(row))
+            return self._sse(signed, deliver.thread_key(row), row)
         # The files beside a file. An app has none: what its page loads, its frame host serves.
         if rest.startswith("/asset/") and isinstance(subject, subjects.File):
             return self._asset(file_in(Path(subject.path).parent, rest[len("/asset/") :]))
@@ -352,7 +352,7 @@ class Page(Handler):
         self.wfile.write(json.dumps(result).encode())
 
 
-    def _sse(self, signed: str, subject: str) -> None:
+    def _sse(self, signed: str, subject: str, row: str = "") -> None:
         self._uncount()
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -369,6 +369,10 @@ class Page(Handler):
             snap = deliver.thread_snapshot(subject)
             snap["replay"] = True
             q.put_nowait(("thread", snap))
+            # A note's thoughts too, so a page that reconnected resyncs in place: its client keeps
+            # the stream open and never loads the page again for a drop. The board opens its own.
+            if row and not board_repos.is_board(row):
+                riddle.replay(row, q)
             # A revoke closes a stream opened before it: checked per event and per ping.
             while q in deliver.SUBSCRIBERS.get(signed, []) and not core.revoked(page_id):
                 try:
