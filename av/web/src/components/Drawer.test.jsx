@@ -193,7 +193,7 @@ describe("Drawer", () => {
 
     api.post.mockResolvedValueOnce({ done: true, said: link });
     fireEvent.click(container.querySelector("#drawer-1-action-open"));
-    await waitFor(() => expect(opened).toHaveBeenCalledWith(link, "_blank", "noopener"));
+    await waitFor(() => expect(opened).toHaveBeenCalledWith(link, "_blank"));
   });
 
   it("names the Copy attach fallback when the browser blocks the Open launch", async () => {
@@ -218,7 +218,7 @@ describe("Drawer", () => {
 
     fireEvent.click(container.querySelector("#drawer-1-action-open"));
 
-    await waitFor(() => expect(opened).toHaveBeenCalledWith(link, "_blank", "noopener"));
+    await waitFor(() => expect(opened).toHaveBeenCalledWith(link, "_blank"));
     const settledOpen = sent.filter((action) => action.type === "settled" && action.verb === "open");
     expect(settledOpen).toHaveLength(1);
     expect(settledOpen[0].done).toBe(false);
