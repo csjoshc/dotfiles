@@ -262,8 +262,8 @@ class Host:
         monkeypatch.setattr(teardown, "kept_files", lambda worktree: list(self.dirty.get(str(worktree), [])))
         # contract: av/avlib/act/cancelling.py, on_origin(project, branch) -> bool: whether origin holds the branch.
         monkeypatch.setattr(cancelling, "on_origin", lambda project, branch: branch in self.origin)
-        # contract: av/avlib/act/landing.py, _outlives(pid) -> bool: whether a process of the group the stopped agent led is there.
-        monkeypatch.setattr(landing, "_outlives", lambda pid: pid in self.outliving)
+        # contract: av/avlib/act/cancelling.py, outlives(pid) -> bool: whether a process of the group the stopped agent led is there.
+        monkeypatch.setattr(cancelling, "outlives", lambda pid: pid in self.outliving)
         # contract: lib/tools/managed_merge.py, merge(project, pr, base, head, repo) -> Result.
         monkeypatch.setattr(landing.managed_merge, "merge", self.managed_merge)
         # contract: av/avlib/procs.py, users(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.

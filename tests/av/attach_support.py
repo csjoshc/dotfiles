@@ -25,7 +25,7 @@ START_LINK = _SERVER + "&cwd=/tmp/wt%20it&harness=freebuff&action=start"
 
 def session_link(identity: attach.Identity, worktree: str | os.PathLike[str], harness: str, session: str, prompt: str = "") -> str:
     """The link that resumes `session` of `harness` in `worktree` on the server `identity` names, written as a
-    version 1 link is: no av writes one now, so the tests write the links they hand the parser and the helper.
+    version 1 link is, by hand, so the tests hold the expectation attach.link is checked against.
     Nothing is checked here: `attach.parse` is the one check."""
     fields = {"v": "1", "machine": identity.machine, "host": identity.host, "user": identity.user,
               "cwd": os.fspath(worktree), "harness": harness, "session": session} | ({"prompt": prompt} if prompt else {})

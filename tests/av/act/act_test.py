@@ -79,7 +79,7 @@ def test_a_verb_outside_the_table_runs_nothing(tracker: Tracker, verb):
         step(tracker.project, verb, bead)
     assert tracker.calls == [] and tracker.bd.beads == before
     assert "still" in ACTIONS
-    assert len([*_CALLS, *ACTIONS]) == 16
+    assert len([*_CALLS, *ACTIONS]) == 17
 
 
 

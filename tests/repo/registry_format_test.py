@@ -68,7 +68,8 @@ def test_agents_testpaths_enumeration_matches_pyproject():
     want = set(config["tool"]["pytest"]["ini_options"]["testpaths"])
     line = next(row for row in (REPO / "AGENTS.md").read_text().splitlines()
               if "runs the testpaths" in row)
-    got = {name.rstrip("/") for name in re.findall(r"`([^`]+/)`", line)}
+    # The restated testpaths end at the semicolon; what follows names suites run by their own runners.
+    got = {name.rstrip("/") for name in re.findall(r"`([^`]+/)`", line.split(";")[0])}
     assert got == want, f"AGENTS.md testpaths {sorted(got)} != pyproject {sorted(want)}"
 
 

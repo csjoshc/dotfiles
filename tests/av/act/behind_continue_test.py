@@ -104,7 +104,7 @@ def test_a_fresh_agent_on_a_behind_task_is_briefed_with_the_update(tracker: Trac
 def test_a_resume_that_resumes_nothing_keeps_the_mark(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
     bead = behind(tracker, host, monkeypatch)
     worktree = str(tracker.project / ".worktrees" / bead)
-    host.users[worktree] = [("zsh", 5150)]
+    host.users[worktree] = [("codex", 5150)]  # an agent holds the session: a shell there would not refuse it
 
     assert not step(tracker.project, "resume", bead).done
 

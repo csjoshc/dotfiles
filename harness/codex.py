@@ -355,7 +355,7 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
 def apply(ctx: Context, parts: set[str]) -> list[Result]:
     path = ctx.root("codex") / "hooks.json"
     results = []
-    json_parts = [p for p in ("gate", "lint", "reply", "safety", "notify")
+    json_parts = [p for p in HOOK_PARTS
                   if p in parts and (p != "notify" or ctx.profile in SPEC["notify_hooks"])]
     if json_parts and ctx.root("codex").is_dir() and inline_hooks(ctx):
         results += [Result(f"codex.{p}", "skip", "existing inline hooks in config.toml preserved") for p in json_parts]
@@ -381,3 +381,6 @@ def apply(ctx: Context, parts: set[str]) -> list[Result]:
 
 
 PARTS = ("gate", "lint", "reply", "safety", "notify", "provider")
+# The parts that write hooks.json: a changed one needs one /hooks approval in a Codex session,
+# which probe_setup prints from this declaration rather than naming the parts itself.
+HOOK_PARTS = ("gate", "lint", "reply", "safety", "notify")

@@ -79,7 +79,7 @@ def test_a_review_press_hands_act_the_verb_the_bead_and_the_repo(servers, seeded
     repo = next(repo for repo in seeded.repos if view["id"].startswith(f"{repo.name}-"))
     asked: list[tuple[Path, str, str]] = []
 
-    def step(project, verb, pressed, harness=None, folder=None, changed=None, request=None):
+    def step(project, verb, pressed, harness=None, folder=None, changed=None, request=None, pid=None, confirm=None):
         asked.append((project, verb, pressed))
         return SimpleNamespace(done=True, said="asked a reviewer to start")
 

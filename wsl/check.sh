@@ -2,6 +2,9 @@
 # WSL check adapter: dt dispatches wsl-base here, beside the shell layer it checks, so no
 # linux entry point reaches wsl code. wsl-packages stays in linux/check.sh because
 # linux/wsl/packages.sh owns no WSL data (see the purity rule in wsl/shell.sh).
+# INCOMPLETE policy (the asymmetry with wsl/config.sh, on purpose): this adapter writes nothing
+# and its checks are independent, so it runs them all and folds failures into its exit code; it
+# never sets INCOMPLETE. config.sh aborts its sequencing on failure instead - see wsl/config.sh.
 # Usage: wsl/check.sh <name>
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

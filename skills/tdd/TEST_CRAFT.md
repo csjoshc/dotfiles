@@ -115,7 +115,7 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
 A test buys its place in the loop the same way whether it is new, moved between files, refactored or restored from a parked block. Settle these before writing it, and report the numbers in the PR that adds or moves it:
 
 1. **Tier.** Pure and in process first; a component test (jsdom) for client state; a contract test at a script, route or CLI boundary; a real browser, terminal or container only when no combination of those three can see the behaviour, with that reason on the test. A restored block gets this verdict at triage, before it is uncommented, not after a PR has spent the time.
-2. **Setup.** Batch calls into one process, build a fixture once per module or run, and assert several fields of one spent state instead of rebuilding it. Keep one test per case when the setup costs less than the assertion: in `tests/skills_shared/side_pane_test.py` the fixture is two file writes and the launch is the cost, so its cases stay separate.
+2. **Setup.** Batch calls into one process, build a fixture once per module or run, and assert several fields of one spent state instead of rebuilding it. Keep one test per case when the setup costs less than the assertion: in `skills/tests/side_pane_test.py` the fixture is two file writes and the launch is the cost, so its cases stay separate.
    Batch at the expensive boundary: one child invocation, driver call or bulk read can return several results, each with its own assertion.
    Drive case matrices in process and keep one real-process contract test per distinct entry-point contract (such as argument decoding, exit status or stream routing); justify extra launches by naming the distinct behavior they prove.
    Share immutable setup per module or worker, and reset mutable state or give each case its own directory, browser context, or database namespace.
@@ -219,8 +219,8 @@ Testability is a design property: code that is easy to test tends to be well-str
 2. **Extract sync core from async** — if a function spawns a thread, extract the computation into a synchronous helper. Test the helper; leave the async wrapper untested or integration-tested.
 
 3. **Split a script that branches** into gather, plan and act ([INTERFACE_DESIGN.md](INTERFACE_DESIGN.md#2-return-results-dont-produce-side-effects)), so the table of cases runs in-process.
-   `tests/git/tidy_test.py` runs 42 `pure` tests of `lib/tools/tidy.py` in 0.1-0.2 s, while `uv run pytest -p no:xdist -m pure tests/git` takes 0.5-1.6 s wall at load 11-16: the edit loop's floor is interpreter and plugin start.
-   Keep one end-to-end run through the entry point the user runs, plus parser tests on the tool's real output formats (`tests/git/tidy_git_test.py`).
+   `git/tests/tidy_test.py` runs 42 `pure` tests of `lib/tools/tidy.py` in 0.1-0.2 s, while `uv run pytest -p no:xdist -m pure git/tests` takes 0.5-1.6 s wall at load 11-16: the edit loop's floor is interpreter and plugin start.
+   Keep one end-to-end run through the entry point the user runs, plus parser tests on the tool's real output formats (`git/tests/tidy_git_test.py`).
 
 ```python
 # Hard to test — depends on HTTP context
@@ -287,7 +287,7 @@ Key patterns:
 - Reset state before each test (`@BeforeEach` truncates DB tables, clears queues)
 - Clean up connections after each test (`@AfterEach`)
 - Slower than unit tests — run less frequently, but at minimum in CI
-- Build expensive state once per session (once per xdist worker) and give each test a copy-on-write clone (`cp -c` on APFS, `--reflink=auto` elsewhere), as `tests/git/tidy_git_test.py` does.
+- Build expensive state once per session (once per xdist worker) and give each test a copy-on-write clone (`cp -c` on APFS, `--reflink=auto` elsewhere), as `git/tests/tidy_git_test.py` does.
 - Build it in one batch process where the tool has one: `git fast-import` writes that fixture in one process, where the old suite built commit by commit and started 647 git processes.
 - A copy costs per file (about 0.5 ms each under load), so keep fixtures small (no reflogs, no hook templates, one pack) and share what no test writes.
 - A tool that stores absolute paths (a git worktree's `.git` file and admin `gitdir`, remote URLs) needs them rewritten in the copy, or the copy points back at the original.

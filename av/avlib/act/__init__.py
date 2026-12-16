@@ -28,9 +28,18 @@ press the state does not offer is refused with the state named, so a stale page 
   delivery (deliver, harness.py), since no agent of the server holds the session. Where the row has no
   resume command, a press is refused with the reason the board shows (board.no_terminal). No terminal
   tab is opened.
+- Open is that hand-off's other answer (`handoff.open_in_terminal`, wired by landing's dispatch with its
+  link render): the same record and release first, then the av-attach link (`attach.link`, written only
+  as `attach.parse` accepts one) instead of the command, and
+  the panel launches it at once. Where the hand-off cannot land it answers no link, so a terminal never opens
+  on a session this server still holds. The link asks for is a session resume only: no page can make it start
+  or run anything else.
 - Stop ends the agent; the task shows Stopped. Resume continues its session in its harness, the
   worktree brought back from its branch when it was removed; when the conversation cannot be
   continued a fresh agent is briefed from the task's notes and its changes, and the answer says so.
+  While an agent process works in the worktree Resume refuses, naming its pid; a shell or an editor
+  there does not refuse it (`procs.blockers`), and the override_blocker verb (`av override-blocker`)
+  records a confirmed pid allowed to stay, spent by the Resume it lets through.
 - Try again starts a failed start again, or sends a failed turn's message again.
 - Request review starts a reviewer agent of the default harness on the task's pull request, in a
   worktree of its own detached at the pull's head; when its turn ends the reviewer is ended, the
