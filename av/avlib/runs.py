@@ -87,7 +87,7 @@ CLEANUPS = ("merge", "cancel")
 # terminal, how many turns it was continued in a row, whether the last end asked a question, that a
 # Try again send is taken, and why a handover could not continue the conversation. Each is written
 # one key at a time, so a key an older av does not know is ignored, not overwritten.
-BLOCKER_OVERRIDE = "av_blocker_override"  # pids in the worktree the user confirmed may share it, comma-joined
+BLOCKER_OVERRIDE = "av_blocker_override"  # identities confirmed to share the worktree, comma-joined (procs.identity)
 HANDOFF_AT = "av_handoff_at"
 # How long in seconds a hand-off may go unpasted before the board offers to reclaim it: a command
 # pasted within the half hour is a terminal's, and an older one was probably lost with its clipboard.
@@ -320,15 +320,17 @@ def arm_retry(project: Path, bead: str) -> Refusal | None:
     return mark(project, bead, RETRY, "1")
 
 
-def blocker_overrides(issue: dict) -> tuple[int, ...]:
-    """The pids recorded as confirmed to share `bead`'s worktree (`BLOCKER_OVERRIDE`), () when none is."""
+def blocker_overrides(issue: dict) -> tuple[str, ...]:
+    """The process identities recorded as confirmed to share `bead`'s worktree (`BLOCKER_OVERRIDE`), each a
+    `procs.identity` token, () when none is. A legacy bare-pid entry reads as itself and matches nothing
+    (`procs.identity_matches`): it is pruned, never spent."""
     kept = marks(issue).get(BLOCKER_OVERRIDE, "")
-    return tuple(int(word) for word in kept.split(",") if word.isdigit())
+    return tuple(word for word in kept.split(",") if word)
 
 
-def record_blocker_override(project: Path, bead: str, pids: list[int]) -> Refusal | None:
-    """Record `pids` as confirmed to share `bead`'s worktree, beside the run, overwriting what was kept."""
-    return mark(project, bead, BLOCKER_OVERRIDE, ",".join(str(pid) for pid in sorted(set(pids))))
+def record_blocker_override(project: Path, bead: str, tokens: list[str]) -> Refusal | None:
+    """Record `tokens` as confirmed to share `bead`'s worktree, beside the run, overwriting what was kept."""
+    return mark(project, bead, BLOCKER_OVERRIDE, ",".join(sorted(set(tokens))))
 
 
 def fail_reattach(project: Path, bead: str, reason: str) -> Refusal | None:

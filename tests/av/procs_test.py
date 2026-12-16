@@ -130,6 +130,59 @@ def test_a_conflicting_comm_and_argv0_blocks_whatever_argv0_claims():
     assert procs.blockers(users) == users[:2]
 
 
+def test_a_mac_listing_row_carries_comm_and_exe_path_as_identity(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """A listing row's identity fields reach the Process: start time where the platform gives one
+    (Linux, below), and the executable path both platforms give. Rows of the older shapes, with no
+    identity fields, read as empty fields, never as another process's."""
+    worktree = (tmp_path / "one").resolve()
+    monkeypatch.setattr(procs, "_listing", lambda: [
+        (5150, "codex", str(worktree), ("/usr/local/bin/codex", "resume"), "998877", "/usr/local/bin/codex"),
+        (5151, "zsh", str(worktree)),
+        (5152, "vim", str(worktree), ("vim", "x.py")),
+    ])
+    found = procs.users(worktree)
+    assert [(getattr(user, "started", None), getattr(user, "exe", None)) for user in found] == [
+        ("998877", "/usr/local/bin/codex"), ("", ""), ("", ""),
+    ]
+
+
+def test_linux_starttime_is_field_22_of_stat(tmp_path: Path):
+    """Linux identity: /proc/<pid>/stat field 22 (clock ticks since boot), read past a comm that may
+    hold spaces and parens. An unreadable stat reads "", never a guess."""
+    fields = ["S"] + ["0"] * 18 + ["998877"] + ["0"] * 30
+    stat = tmp_path / "stat"
+    stat.write_text(f"4242 (my agent (x)) {' '.join(fields)}\n")
+    assert procs._starttime(stat) == "998877"
+    assert procs._starttime(tmp_path / "gone") == ""
+
+
+def test_identity_matches_on_every_recorded_field_and_legacy_never_matches():
+    """The recorded token matches only the same process: same pid, and every field the record holds
+    (start time, comm, exe path) equal. A field the record left empty matches anything (a platform
+    that gave none), but a bare legacy pid records no identity and matches nothing."""
+    held = procs.Process("codex", 4242, None, ("codex", "resume"), started="1000", exe="/usr/local/bin/codex")
+    token = procs.identity(held)
+    assert procs.identity_matches(token, held)
+    recycled = procs.Process("codex", 4242, None, ("codex", "resume"), started="2000", exe="/usr/local/bin/codex")
+    assert not procs.identity_matches(token, recycled)
+    moved = procs.Process("codex", 4242, None, ("codex", "resume"), started="1000", exe="/opt/other/codex")
+    assert not procs.identity_matches(token, moved)
+    renamed = procs.Process("omp", 4242, None, ("omp",), started="1000", exe="/usr/local/bin/codex")
+    assert not procs.identity_matches(token, renamed)
+    other_pid = procs.Process("codex", 4343, None, ("codex",), started="1000", exe="/usr/local/bin/codex")
+    assert not procs.identity_matches(token, other_pid)
+    # A plain (name, pid) row records only pid and comm: it matches the same plain row, and a row
+    # carrying more identity, since its empty fields recorded nothing to disagree with.
+    plain_token = procs.identity(("codex", 4242))
+    assert procs.identity_matches(plain_token, ("codex", 4242))
+    # Fields a record left empty recorded nothing to disagree with, so they match any current value:
+    # a plain row cannot tell a recycled pid from the original, which is why production rows carry
+    # a start time where the platform gives one.
+    assert procs.identity_matches(plain_token, held)
+    assert procs.identity_matches(plain_token, recycled)
+    assert not procs.identity_matches("4242", ("codex", 4242))  # legacy bare pid: never matches
+
+
 def test_users_carries_each_process_argv_when_the_listing_read_one(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     """Synthetic rows only: a listing row's argv reaches the Process the board reads, and a row with
     none (an older listing) reads as a plain (name, pid) pair still."""
