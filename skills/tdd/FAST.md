@@ -67,7 +67,7 @@ Each pattern already has a working instance in this repo, so copy the instance r
 | starts a Python double | run it without `site` | `python3 -I -S` when it needs only the stdlib | the fake `omp` in `tests/bootstrap/conftest.py` |
 | sleeps or polls for something | fence on the channel the work writes | watch the file, socket or line the work produces, and bound only the hung case with a timeout; wait inside the page with one promise | `windows/tests/test_dt_windows_report.py`, `wezterm/tests/script_test.py`, `until` in `board_waits.py` |
 | pays one expensive setup, then asserts several fields | several asserts over one spent state | name the state in each assertion so a red run still says which field broke | `RemoteAlias` in `windows/tests/test_dt_windows_report.py` |
-| has a cheap setup and several cases | one test per case | xdist cannot split one test, so a long one sets the wall | `tests/skills_shared/side_pane_test.py` |
+| has a cheap setup and several cases | one test per case | xdist cannot split one test, so a long one sets the wall | `skills/tests/side_pane_test.py` |
 | needs a real tool, hook, server or clock | tier it | `pure` / unmarked / `slow` / `e2e`, `timing` for a wall-clock window, and `test-impact` selection | `suite-budget.toml`, every suite |
 | asserts something only a browser can show | a browser test, annotated | `# browser reason: <assertion>` on the test; otherwise move it to a component (jsdom/vitest) or a route test | `tests/av/board_ui/`, `av/web/test-components.sh` |
 | is restored from a parked block | one verdict per block | the cheapest seam that still fails, then fold rows into a table or delete it and name the covering test | `suite-budget.toml`, `max_disabled_cases` |
