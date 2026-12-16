@@ -1,5 +1,6 @@
 """`av board`: keeping a page live (`board/live.py`), refresh and the watcher. Pure."""
 
+import io
 import json
 import os
 import threading
@@ -12,7 +13,8 @@ from avlib.acp import client, supervisor
 from avlib.board import joined, live, paths
 from avlib.board import repos as repos_board
 from avlib.board import state as board_state
-from avlib.routes import board_stream
+from avlib.routes import board_api, board_stream
+from avlib.routes.common import Handler
 from board_support import _answers, _issue, _opened, _shape, _started
 from fake_bd import answer_reads
 
@@ -245,16 +247,56 @@ def test_refetch_on_stream_open(tmp_path: Path, monkeypatch):
     assert "north" not in board_stream._STALE
 
 
-def test_watcher_staleness_shown_in_header():
+class _BoardHandler(Handler):
+    """A board.json handler with no socket: its answer's bytes are kept for the test to read."""
+
+    def __init__(self):
+        self.sent = io.BytesIO()
+        self.wfile = self.sent
+
+    def send_response(self, code, message=None):
+        self.code = code
+
+    def send_header(self, *args):
+        pass
+
+    def end_headers(self):
+        pass
+
+    def _reject(self, code, msg):
+        raise AssertionError(f"board.json rejected: {code} {msg}")
+
+
+def test_watcher_staleness_shown_in_header(monkeypatch):
     """The header shows the staleness the page can know: App's stream state (down, and a newer
     build stamp after a reopen) passed into Header's notices. The board watcher process itself
-    (`live.watch_running`, the snapshot.txt mtime) is sent by no snapshot, board.json or event
-    today, so there is nothing honest to show for it yet: this pins that boundary - adding such
-    a source must update the header and this test together, not claim it silently."""
+    (`live.watch_running`, the snapshot.txt mtime) is sent by no payload a header notice could
+    arrive by today. This pins the exact key sets of every such route - the event names, the
+    snapshot's top-level and per-repo keys, board.json's keys, the opening snapshot's keys
+    (snapshot plus rules/revision plus the `_VISIBLE` spread) and `_VISIBLE`'s own - so a
+    watcher state added by any of them, under any name, fails here until the header shows it
+    and this test is updated with it, rather than passing under a claim nothing displays."""
     src = Path(__file__).resolve().parents[2] / "av/web/src"
     header = (src / "components/Header.jsx").read_text()
     app = (src / "App.jsx").read_text()
     assert 'id="conn-status"' in header and 'id="board-stale"' in header
+    assert 'role="status"' in header and 'aria-live="polite"' in header
     assert "down={down}" in app and "stale={stale}" in app
-    assert not any("watch" in event for event in views.EVENTS)
+
+    assert set(views.EVENTS) == {
+        "snapshot", "task", "agent", "permission", "removed", "repo", "activity", "epics", "restart",
+    }
+    assert set(views.snapshot([])) == {"version", "repos", "tasks", "epics"}
+    assert set(views.snapshot([("r1", "north", None)])["repos"][0]) == {"key", "name", "error", "findings"}
+
+    monkeypatch.setattr(joined, "gather", lambda: [])
+    handler = _BoardHandler()
+    board_api.board_json(handler, "signed", "row", "/board.json")
+    assert set(json.loads(handler.sent.getvalue())) == {"version", "repos", "tasks", "epics", "rules", "revision"}
+
+    assert set(board_stream._VISIBLE) == {"restart", "serving"}
+    assert set(board_stream._VISIBLE["restart"]) == {"state", "version", "reason"}
+    assert set(board_stream._opening_snapshot({})) == {
+        "version", "repos", "tasks", "epics", "rules", "revision", "restart", "serving",
+    }
 

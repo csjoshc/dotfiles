@@ -96,6 +96,11 @@ describe("Header", () => {
     const built = header.querySelector("#board-stale");
     expect(built?.textContent).toMatch(/newer board has been built/);
     expect(built?.querySelector("button")?.textContent).toBe("Reload");
+    // Both notices sit in one polite live region, as they did in App's old status wrapper:
+    // a stream drop is announced, and the two together are announced once, not twice.
+    const region = header.querySelector("#conn-status")?.closest('[role="status"]');
+    expect(region?.getAttribute("aria-live")).toBe("polite");
+    expect(region?.querySelector("#board-stale")).toBe(built);
   });
 
   it("served version skew named", () => {
