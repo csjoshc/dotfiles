@@ -71,7 +71,7 @@ def build_seed(base: Path) -> None:
     repo = base / "repo"
     repo.mkdir()
     copy_checkout(repo)
-    for name in pinned(repo):  # installed, as utils/lib/skills.sh apply leaves a machine
+    for name in pinned(repo):  # installed, as skills/skills.sh apply leaves a machine
         (repo / "skills" / name).mkdir()
         (repo / "skills" / name / "SKILL.md").write_text(STUB_SKILL)
     for name in ("post-merge", "post-rewrite"):  # installed, so the header stays "dirty: N"
@@ -93,7 +93,7 @@ def build_seed(base: Path) -> None:
     stub(bin_dir, "modern-web-guidance", mwg_stub.body())
     stub(bin_dir, "omp", f'[ "$1" = --version ] && {{ echo omp/0.0.0; exit 0; }}\n'
                          f"exec python3 '{ROOT}/harness/tests/fake_omp.py' \"$@\"")
-    # utils/lib/skills.sh drives skillshare, which would link the seed home's roots; the stub reports every
+    # skills/skills.sh drives skillshare, which would link the seed home's roots; the stub reports every
     # target in sync, writes the stub skill on `install` (bin/ and repo/ are siblings in every clone of
     # the seed) and records its argv when a test asks for it.
     stub(bin_dir, "skillshare", '[ -n "$DT_TEST_SKILLSHARE_CALLS" ] && echo "$*" >> "$DT_TEST_SKILLSHARE_CALLS"\n'
@@ -295,7 +295,7 @@ class RealRepoTests(unittest.TestCase):
 
 
     def test_skills_component_checks_and_applies_through_skillshare(self):
-        """The real manifest's skills row: utils/lib/check.sh skills and utils/lib/skills.sh apply, both through skillshare.
+        """The real manifest's skills row: dt runs skills/skills.sh status to check and skills/skills.sh apply to repair, both through skillshare.
 
         The pinned install is removed first, as a fresh clone lacks it, so the apply installs it before the sync.
         """

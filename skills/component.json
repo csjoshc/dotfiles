@@ -9,12 +9,15 @@
     "wsl"
    ],
    "owns": [
-    "skills/**",
-    "utils/lib/skills.sh"
+    "skills/**"
    ],
-   "check": "skills",
+   "check": [
+    "bash",
+    "skills/skills.sh",
+    "status"
+   ],
    "apply": [
-    "utils/lib/skills.sh",
+    "skills/skills.sh",
     "apply"
    ],
    "activate": {

@@ -1,4 +1,4 @@
-"""bootstrap.sh --rex (utils/lib/rex.sh): the config link, the check and reload of a running server, and
+"""bootstrap.sh --rex (rex/setup.sh): the config link, the check and reload of a running server, and
 what a machine without the app is told. A throwaway HOME is never the login home, so the app's settings
 and themes are not written here; check_test.py's rex cases read the settings through a stub.
 """
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-LIBS = ("lib/shell/common.sh", "utils/lib/status.sh", "utils/lib/rex.sh")  # link-ok: base package owns the shared shell library
+LIBS = ("lib/shell/common.sh", "utils/lib/status.sh", "rex/status.sh", "rex/setup.sh")  # link-ok: base package owns the shared shell library
 CLI = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 SETUP = 'INCOMPLETE=0; rex_setup; echo "incomplete=$INCOMPLETE"'
 

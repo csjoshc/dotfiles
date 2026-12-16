@@ -148,22 +148,6 @@
    }
   },
   {
-   "id": "gh-guard",
-   "title": "the gh guard is the first gh on PATH",
-   "platforms": [
-    "mac",
-    "linux",
-    "wsl"
-   ],
-   "owns": [],
-   "check": "gh-guard",
-   "activate": {
-    "kind": "none",
-    "safe": true,
-    "hint": "put ~/.local/bin first on PATH in this shell (BOM.md, Git guards)"
-   }
-  },
-  {
    "id": "wezterm-shadow",
    "title": "nothing overrides the linked WezTerm config",
    "platforms": [
@@ -236,16 +220,12 @@
   "av",
   "bin",
   "config",
-  "freebuff",
   "git",
   "harness",
   "herdr",
   "iterm2",
   "lib",
-  "llm",
   "obsidian",
-  "rex",
-  "skills",
   "wezterm",
   "theme"
  ]
