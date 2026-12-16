@@ -295,6 +295,65 @@ def test_a_stale_render_does_not_overwrite_a_deduped_revert(servers, tmp_path, e
 
 
 
+def test_a_replay_send_is_not_marked_sent_so_the_live_publish_of_that_revision_still_sends(servers, tmp_path, events):
+    """A replay is sent on every stream connect, and a first-connect page drops it by design
+    (shell.js gates `replay` on a dropped stream): marking it sent would dedupe away the watcher's
+    live publish of the revision it rendered, leaving the served text stale. The replay therefore
+    publishes without recording `_SENT`; a live publish after it still sends, and a second replay
+    re-sends idempotently."""
+    doc = a_doc(tmp_path / "work", event_of("First")["text"].encode())
+    signed = open_page(doc)
+    waiting, page_id = events(signed), signed.partition(".")[0]
+
+    # The served revision, sent live once: `_SENT` holds it.
+    doc_edit.publish(page_id, doc)
+    assert sent(waiting) == [("doc", event_of("First"))]
+    assert doc_edit._SENT.get(page_id) == rev(event_of("First")["text"].encode())
+
+    # The file moves to a second revision before the stream's replay renders it, as an edit during
+    # the page load does: the replay carries the new text, marked, and records nothing as sent.
+    doc.write_text(event_of("Second")["text"])
+    doc_edit.replay(page_id, str(doc))
+    [(event, told)] = sent(waiting)
+    assert (event, told["text"], told.get("replay")) == ("doc", event_of("Second")["text"], True)
+    assert doc_edit._SENT.get(page_id) == rev(event_of("First")["text"].encode())
+
+    # A second replay re-sends the same render: a replay is not deduped by `_SENT` either way.
+    doc_edit.replay(page_id, str(doc))
+    [(event, told)] = sent(waiting)
+    assert (event, told["text"], told.get("replay")) == ("doc", event_of("Second")["text"], True)
+    assert doc_edit._SENT.get(page_id) == rev(event_of("First")["text"].encode())
+
+    # The watcher's live publish of that revision is not deduped away, and now marks it sent.
+    doc_edit.publish(page_id, doc)
+    assert sent(waiting) == [("doc", event_of("Second"))]
+    assert doc_edit._SENT.get(page_id) == rev(event_of("Second")["text"].encode())
+    doc_edit.publish(page_id, doc)
+    assert sent(waiting) == []
+
+
+def test_a_riddle_replay_send_leaves_no_sent_mark_either(servers, tmp_path, events):
+    """The riddle branch is immune by construction (`_deliver_riddle` pops `_SENT`): a replay there
+    still sends marked, and the live publish after it sends again."""
+    riddle_text = "---\nriddle: true\n---\n# Riddle\n"
+    doc = a_doc(tmp_path / "work", riddle_text.encode())
+    signed = open_page(doc)
+    waiting, page_id = events(signed), signed.partition(".")[0]
+
+    doc_edit.publish(page_id, doc)
+    assert [event for event, _ in sent(waiting)] == ["doc"]
+
+    doc.write_text("---\nriddle: true\n---\n# Riddle\n\nSecond.\n")
+    doc_edit.replay(page_id, str(doc))
+    [(event, told)] = sent(waiting)
+    assert event == "doc" and told.get("replay") is True and "Second." in told["html"]
+    assert page_id not in doc_edit._SENT
+
+    doc_edit.publish(page_id, doc)
+    [(event, told)] = sent(waiting)
+    assert event == "doc" and "replay" not in told and "Second." in told["html"]
+
+
 def test_a_stale_riddle_publish_does_not_overwrite_a_newer_publish(servers, tmp_path, events, monkeypatch):
     riddle_text = "---\nriddle: true\n---\n# Riddle\n"
     doc = a_doc(tmp_path / "work", riddle_text.encode())
