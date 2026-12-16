@@ -5,8 +5,8 @@ and list what needs a person (uncommitted work, unmerged branches, stashes). Dro
 Usage: git tidy [-n]   (-n shows what would be removed)
 
 gather() reads the repo with a few batched git calls, plan() decides without touching anything,
-and act() removes, re-checking each worktree first. tests/git/tidy_test.py drives plan() and act()
-in-process; tests/git/tidy_git_test.py runs the rest against real git. Keeps to Python 3.9: macOS's
+and act() removes, re-checking each worktree first. git/tests/tidy_test.py drives plan() and act()
+in-process; git/tests/tidy_git_test.py runs the rest against real git. Keeps to Python 3.9: macOS's
 /usr/bin/python3 may be the one on PATH (ruff checks it, see pyproject.toml).
 
 The /todo helper (skills/todo/scripts/todo.py) loads this file for the guards its own cleanup must share:
