@@ -53,18 +53,28 @@ anchor the file neither roots nor fixture-binds, with at least two leading liter
 starting at a top-level folder (`root/'lib'/'tool.py'`, `roots[0]/'lib'/'tool.py'`,
 `(root+'x')/'lib'/'tool.py'`); and shell-like load lines whose quoted path varies after a
 literal segment. An assigned program name is followed through its assignments, so a program
-bound twice (`p = ...; q = p; subprocess.run([q])`) surfaces as the assigned-once form does.
+bound twice (`p = ...; q = p; subprocess.run([q])`) surfaces as the assigned-once form does,
+and a program bound from a call to a helper defined in the same file surfaces as the return
+form the helper spells, through its assignments too (`p = make(root, v); q = p` over a helper
+returning `root / 'lib' / v / 'tool.py'` surfaces `lib/<var>/tool.py`).
 Below the thresholds a spelling is dropped on purpose: an unrooted call anchor
-(`venv()/'bin'/'python'`, `get_root()/'lib'/v/'tool.py'`, `f'{get_root()}/lib/tool.py'` are
-computed paths; a rooted call is the rooted form above), one leading literal segment
+(`venv()/'bin'/'python'`, `get_root()/'lib'/v/'tool.py'`, `f'{get_root()}/lib/tool.py'`,
+`f'{get_root()}/lib/{v}/tool.py'` are computed paths; a name bound from an unrooted call is
+the same anchor spelled through a variable, propagated whole-file like the rooted and fixture
+names (assignment, parameter default or call site, helper return), so `r = get_root()` then
+`r/'lib'/v/'tool.py'` drops in a load or not; a rooted call is the rooted form above, and
+`str(...)`/`Path(...)` around an anchor changes nothing (`f'{str(REPO)}/lib/{v}/tool.py'`
+surfaces, `f'{str(tmp_path)}/lib/{v}/tool.py'` drops), one leading literal segment
 (`state.parent/'config'` is a state file), a fixture-anchored path (a name bound from
 `tmp_path`/`tmpdir`/`sandbox`/`tmp`/`fixture`, propagated whole-file, so
-`f'{tmp_path}/lib/{v}/tool.py'` is authored sandbox data), and any unknown-root path in a
+`f'{tmp_path}/lib/{v}/tool.py'` is authored sandbox data, and a fixture first segment drops
+however later segments vary, rooted ones included: `f'{tmp_path}/lib/{REPO}/tool.py'`), and
+any unknown-root path in a
 dev source (test files and the named test doubles: the authored sandbox layout). The
 thresholds are measured, not guessed: on this tree the reader proves exactly 1
 unresolved-load (the rooted `wsl/tests/test_codex_hooks.py` herdr build), and loosening the
-Div fallback from two leading literals to one would flag 1 shipped Python path and 86 Python
-paths in all sources - 6 of them already at the two-literal threshold, in dev sources the
+Div fallback from two leading literals to one would flag 1 shipped Python path and 74 Python
+paths in all sources - 4 of them already at the two-literal threshold, in dev sources the
 gate drops: state files and authored sandbox layouts, not built loads. Re-measure by
 counting the `_pkg_div_fallbacks` candidates at `len(names) < 1` over the tracked Python
 files. The budget file's

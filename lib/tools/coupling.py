@@ -53,18 +53,28 @@ anchor the file neither roots nor fixture-binds, with at least two leading liter
 starting at a top-level folder (`root/'lib'/'tool.py'`, `roots[0]/'lib'/'tool.py'`,
 `(root+'x')/'lib'/'tool.py'`); and shell-like load lines whose quoted path varies after a
 literal segment. An assigned program name is followed through its assignments, so a program
-bound twice (`p = ...; q = p; subprocess.run([q])`) surfaces as the assigned-once form does.
+bound twice (`p = ...; q = p; subprocess.run([q])`) surfaces as the assigned-once form does,
+and a program bound from a call to a helper defined in the same file surfaces as the return
+form the helper spells, through its assignments too (`p = make(root, v); q = p` over a helper
+returning `root / 'lib' / v / 'tool.py'` surfaces `lib/<var>/tool.py`).
 Below the thresholds a spelling is dropped on purpose: an unrooted call anchor
-(`venv()/'bin'/'python'`, `get_root()/'lib'/v/'tool.py'`, `f'{get_root()}/lib/tool.py'` are
-computed paths; a rooted call is the rooted form above), one leading literal segment
+(`venv()/'bin'/'python'`, `get_root()/'lib'/v/'tool.py'`, `f'{get_root()}/lib/tool.py'`,
+`f'{get_root()}/lib/{v}/tool.py'` are computed paths; a name bound from an unrooted call is
+the same anchor spelled through a variable, propagated whole-file like the rooted and fixture
+names (assignment, parameter default or call site, helper return), so `r = get_root()` then
+`r/'lib'/v/'tool.py'` drops in a load or not; a rooted call is the rooted form above, and
+`str(...)`/`Path(...)` around an anchor changes nothing (`f'{str(REPO)}/lib/{v}/tool.py'`
+surfaces, `f'{str(tmp_path)}/lib/{v}/tool.py'` drops), one leading literal segment
 (`state.parent/'config'` is a state file), a fixture-anchored path (a name bound from
 `tmp_path`/`tmpdir`/`sandbox`/`tmp`/`fixture`, propagated whole-file, so
-`f'{tmp_path}/lib/{v}/tool.py'` is authored sandbox data), and any unknown-root path in a
+`f'{tmp_path}/lib/{v}/tool.py'` is authored sandbox data, and a fixture first segment drops
+however later segments vary, rooted ones included: `f'{tmp_path}/lib/{REPO}/tool.py'`), and
+any unknown-root path in a
 dev source (test files and the named test doubles: the authored sandbox layout). The
 thresholds are measured, not guessed: on this tree the reader proves exactly 1
 unresolved-load (the rooted `wsl/tests/test_codex_hooks.py` herdr build), and loosening the
-Div fallback from two leading literals to one would flag 1 shipped Python path and 86 Python
-paths in all sources - 6 of them already at the two-literal threshold, in dev sources the
+Div fallback from two leading literals to one would flag 1 shipped Python path and 74 Python
+paths in all sources - 4 of them already at the two-literal threshold, in dev sources the
 gate drops: state files and authored sandbox layouts, not built loads. Re-measure by
 counting the `_pkg_div_fallbacks` candidates at `len(names) < 1` over the tracked Python
 files. The budget file's
@@ -526,6 +536,38 @@ def _pkg_fixture_names(tree: ast.Module) -> set[str]:
     return names
 
 
+def _pkg_unwrapped_call(expr: ast.expr) -> ast.expr:
+    """The anchor inside `str(...)`/`Path(...)` wrappers: they change the spelling, not the provenance."""
+    while isinstance(expr, ast.Call) and expr.args:
+        func = expr.func
+        named = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
+        if named not in ("str", "Path"):
+            break
+        expr = expr.args[0]
+    return expr
+
+
+def _pkg_computed_names(tree: ast.Module, rooted: set[str]) -> set[str]:
+    """Names this file binds from an unrooted call (`r = get_root()`, a parameter ever passed one, a
+    helper returning one), to a fixpoint like the fixture names: a name so bound is the call anchor
+    itself spelled through a variable, computed wherever the call would be, while a name bound from a
+    rooted call stays rooted and never lands here."""
+    names: set[str] = set()
+    bound = _pkg_bindings(tree) + _pkg_function_returns(tree)
+    grew = True
+    while grew:
+        grew = False
+        for name, value in bound:
+            if name in names or name in rooted:
+                continue
+            anchor = _pkg_unwrapped_call(value)
+            if (isinstance(anchor, ast.Call) and not _pkg_rooted(anchor, rooted)) \
+                    or _pkg_refers_fixture(value, names):
+                names.add(name)
+                grew = True
+    return names
+
+
 def _pkg_docstrings(tree: ast.Module) -> set[int]:
     docstrings = set()
     for node in ast.walk(tree):
@@ -712,12 +754,19 @@ _PKG_LOAD_NAMES = {"run", "Popen", "call", "check_call", "check_output", "system
 
 def _pkg_joined_fragment(expr: ast.JoinedStr, tops: set[str], rooted: set[str],
                          fixture: set[str], surface_divs: bool) -> str | None:
-    # An unrooted f-string over a fixture root is authored sandbox data, and over an unknown root in a
-    # dev source it is the sandbox layout: neither surfaces. A rooted segment surfaces in any source.
+    # Mirror the first-segment guard on the anchor segment: an f-string over a fixture (or computed,
+    # see _pkg_computed_names) root is authored sandbox data however a later segment varies, rooted
+    # or not, and over an unrooted call anchor it is a computed path. An unknown name anchor in a dev
+    # source surfaces only through a rooted later segment; a rooted anchor surfaces in any source.
     formatted = [value.value for value in expr.values if isinstance(value, ast.FormattedValue)]
-    if formatted and not any(_pkg_rooted(value, rooted) for value in formatted):
-        if _pkg_root_name(formatted[0]) in fixture or not surface_divs:
+    if expr.values and isinstance(expr.values[0], ast.FormattedValue):
+        anchor = _pkg_unwrapped_call(expr.values[0].value)
+        if _pkg_root_name(anchor) in fixture:
             return None
+        if isinstance(anchor, ast.Call) and not _pkg_rooted(anchor, rooted):
+            return None
+    if not surface_divs and not any(_pkg_rooted(value, rooted) for value in formatted):
+        return None
     pieces: list[str] = []
     variable = False
     token = ""
@@ -760,18 +809,33 @@ def _pkg_binop_fragment(expr: ast.BinOp, rooted: set[str], tops: set[str],
     return "/".join(pieces) if variable and any(part in tops for part in literal) else None
 
 
+def _pkg_call_name(expr: ast.expr) -> str | None:
+    if not isinstance(expr, ast.Call):
+        return None
+    return expr.func.id if isinstance(expr.func, ast.Name) \
+        else expr.func.attr if isinstance(expr.func, ast.Attribute) else None
+
+
 def _pkg_built_fragment(expr: ast.expr, rooted: set[str], assigned: dict[str, ast.expr],
                         tops: set[str], depth: int = 0, fixture: set[str] | None = None,
-                        surface_divs: bool = True) -> str | None:
+                        surface_divs: bool = True,
+                        returns: dict[str, list[ast.expr]] | None = None) -> str | None:
     if depth > 4:
         return None
     if isinstance(expr, ast.Name) and expr.id in assigned:
         return _pkg_built_fragment(assigned[expr.id], rooted, assigned, tops, depth + 1,
-                                   fixture, surface_divs)
+                                   fixture, surface_divs, returns)
     if isinstance(expr, ast.JoinedStr):
         return _pkg_joined_fragment(expr, tops, rooted, fixture or set(), surface_divs)
     if isinstance(expr, ast.BinOp) and isinstance(expr.op, (ast.Div, ast.Add)):
         return _pkg_binop_fragment(expr, rooted, tops, surface_divs)
+    # A call to a helper defined in this file spells what its returns spell, scope-blind like the
+    # rooted/fixture fixpoints: the return parameters carry whatever the call sites passed them.
+    for returned in returns.get(_pkg_call_name(expr) or "", []) if returns else []:
+        fragment = _pkg_built_fragment(returned, rooted, assigned, tops, depth + 1,
+                                       fixture, surface_divs, returns)
+        if fragment:
+            return fragment
     return None
 
 
@@ -887,11 +951,19 @@ def _pkg_binop_first_fragment(expr: ast.BinOp, rooted: set[str], fixture: set[st
 
 
 def _pkg_first_segment_fragment(expr: ast.expr, rooted: set[str], fixture: set[str],
-                                tops: set[str]) -> str | None:
+                                tops: set[str],
+                                returns: dict[str, list[ast.expr]] | None = None,
+                                depth: int = 0) -> str | None:
+    if depth > 4:
+        return None
     if isinstance(expr, ast.JoinedStr):
         return _pkg_joined_first_fragment(expr, rooted, fixture, tops)
     if isinstance(expr, ast.BinOp) and isinstance(expr.op, (ast.Div, ast.Add)):
         return _pkg_binop_first_fragment(expr, rooted, fixture, tops)
+    for returned in returns.get(_pkg_call_name(expr) or "", []) if returns else []:
+        fragment = _pkg_first_segment_fragment(returned, rooted, fixture, tops, returns, depth + 1)
+        if fragment:
+            return fragment
     return None
 
 
@@ -901,7 +973,12 @@ def _py_unresolved(tree: ast.Module, tops: set[str], surface_divs: bool = True) 
     # Unknown-root paths surface only in shipped sources (`surface_divs`, computed by the caller):
     # in a dev source such a path is the authored layout of the sandbox being built, which the
     # anchor rule excludes, and its root arrives through a fixture the file may not define.
-    fixture = _pkg_fixture_names(tree)
+    # Computed names (bound from an unrooted call) suppress exactly where fixture names do: the
+    # call-anchor exclusion spelled through a variable is the same computed path.
+    fixture = _pkg_fixture_names(tree) | _pkg_computed_names(tree, rooted)
+    returns: dict[str, list[ast.expr]] = {}
+    for func_name, returned in _pkg_function_returns(tree):
+        returns.setdefault(func_name, []).append(returned)
     found: list[tuple[int, str]] = (_pkg_div_fallbacks(tree, rooted, fixture, tops)
                                     if surface_divs else [])
     for node in ast.walk(tree):
@@ -912,7 +989,8 @@ def _py_unresolved(tree: ast.Module, tops: set[str], surface_divs: bool = True) 
         if name not in _PKG_LOAD_NAMES:
             continue
         for target in _pkg_call_targets(node):
-            fragment = _pkg_built_fragment(target, rooted, assigned, tops, 0, fixture, surface_divs)
+            fragment = _pkg_built_fragment(target, rooted, assigned, tops, 0, fixture, surface_divs,
+                                           returns)
             if not fragment and surface_divs:
                 # Follow an assigned program name to the end of its chain: a program bound twice
                 # (`p = ...; q = p; run([q])`) is the same spelling as the assigned-once form.
@@ -922,7 +1000,7 @@ def _py_unresolved(tree: ast.Module, tops: set[str], surface_divs: bool = True) 
                         and candidate.id not in seen:
                     seen.add(candidate.id)
                     candidate = assigned[candidate.id]
-                fragment = _pkg_first_segment_fragment(candidate, rooted, fixture, tops)
+                fragment = _pkg_first_segment_fragment(candidate, rooted, fixture, tops, returns)
             if fragment and (node.lineno, fragment) not in found:
                 found.append((node.lineno, fragment))
     return found
@@ -966,11 +1044,12 @@ def unresolved_loads(text: str, src: str, repo: Checkout) -> list[tuple[int, str
     first literal segment is a top-level folder and a later segment varies, and Div paths over a
     bare-name, attribute, subscript or +-joined anchor this file neither roots nor fixture-binds
     with at least two leading literal segments starting at a top-level folder; and shell-like
-    load lines whose quoted path varies after a literal segment. Below those thresholds a
-    spelling is dropped on purpose: an unrooted call anchor, one literal segment, a
-    fixture-anchored path, and unknown roots in dev sources (test files and the named test
-    doubles). A fully spelled built path is a read, not a finding; a fixture-anchored Python
-    path is neither."""
+    load lines whose quoted path varies after a literal segment; an assigned program name is
+    followed through its assignments and through a same-file helper's return. Below those
+    thresholds a spelling is dropped on purpose: an unrooted call anchor (or a name bound from
+    one), one literal segment, a fixture-anchored path, and unknown roots in dev sources (test
+    files and the named test doubles). A fully spelled built path is a read, not a finding; a
+    fixture-anchored Python path is neither."""
     tops = {folder(path) for path in repo.dirs} | {folder(path) for path in repo.files}
     if src.endswith(".py"):
         try:
