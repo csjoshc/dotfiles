@@ -330,6 +330,101 @@ def test_report_aggregates_rows_and_prints_denominators(tmp_path, capsys):
     assert "inconclusive 1" in out
 
 
+def _matrix_rows(tmp_path, specs):
+    import json
+    rows: list[dict] = []
+    for (via, file, verdict, idx) in specs:
+        rows.append({"sid": f"{via}-{file}-{idx}-{len(rows)}", "area": "t", "file": file, "blob": "blob1",
+                     "op": "cmp", "line": 1, "desc": f"d{idx}", "payload": {"idx": idx}, "via": via,
+                     "verdict": verdict})
+    path = tmp_path / "r.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return str(path)
+
+
+def test_report_reader_matrix_flags_zero_kill_per_file(tmp_path, capsys):
+    mod = mutation_module()
+    # Reader A kills 0 of 3 distinct valid mutants on F (the duplicate row must not inflate the
+    # denominator); reader B kills 2 of the same 3 on F.
+    path = _matrix_rows(tmp_path, [
+        ("reader-a", "src/f.py", "survived", 1), ("reader-a", "src/f.py", "survived", 1),
+        ("reader-a", "src/f.py", "survived", 2), ("reader-a", "src/f.py", "survived", 3),
+        ("reader-b", "src/f.py", "killed", 1), ("reader-b", "src/f.py", "killed", 2),
+        ("reader-b", "src/f.py", "survived", 3),
+    ])
+    assert mod.report([path]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    a_lines = [line for line in lines if "reader-a" in line and "src/f.py" in line]
+    b_lines = [line for line in lines if "reader-b" in line and "src/f.py" in line]
+    assert len(a_lines) == 1 and "killed 0" in a_lines[0] and "of 3 valid" in a_lines[0]
+    assert len(b_lines) == 1 and "killed 2" in b_lines[0] and "of 3 valid" in b_lines[0]
+    flagged = [line for line in lines if "zero-kill hypothesis" in line]
+    assert len(flagged) == 1 and "reader-a" in flagged[0] and "src/f.py" in flagged[0]
+
+
+def test_report_reader_matrix_never_flags_inconclusive_only(tmp_path, capsys):
+    mod = mutation_module()
+    path = _matrix_rows(tmp_path, [
+        ("reader-c", "src/f.py", "inconclusive", 1), ("reader-c", "src/f.py", "inconclusive", 2),
+        ("reader-c", "src/f.py", "inconclusive", 3),
+    ])
+    assert mod.report([path]) == 0
+    out = capsys.readouterr().out
+    assert "zero-kill hypothesis" not in out
+    c_lines = [line for line in out.splitlines() if "reader-c" in line and "src/f.py" in line]
+    assert len(c_lines) == 1 and "of 0 valid" in c_lines[0]
+
+
+def test_report_reader_matrix_flags_per_file_only(tmp_path, capsys):
+    mod = mutation_module()
+    path = _matrix_rows(tmp_path, [
+        ("reader-a", "src/f1.py", "killed", 1), ("reader-a", "src/f1.py", "killed", 2),
+        ("reader-a", "src/f1.py", "survived", 3),
+        ("reader-a", "src/f2.py", "survived", 1), ("reader-a", "src/f2.py", "survived", 2),
+        ("reader-a", "src/f2.py", "survived", 3),
+    ])
+    assert mod.report([path]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    flagged = [line for line in lines if "zero-kill hypothesis" in line]
+    assert len(flagged) == 1 and "src/f2.py" in flagged[0]
+    f1_lines = [line for line in lines if "reader-a" in line and "src/f1.py" in line]
+    assert len(f1_lines) == 1 and "killed 2" in f1_lines[0]
+
+
+def test_report_reader_matrix_does_not_flag_two_valid_survivors(tmp_path, capsys):
+    mod = mutation_module()
+    # Exactly 2 valid mutants, 0 killed: below the >= 3 threshold the zero-kill hypothesis
+    # exists for, so the pair is shown but never flagged.
+    path = _matrix_rows(tmp_path, [
+        ("reader-d", "src/f.py", "survived", 1), ("reader-d", "src/f.py", "survived", 2),
+    ])
+    assert mod.report([path]) == 0
+    out = capsys.readouterr().out
+    assert "zero-kill hypothesis" not in out
+    d_lines = [line for line in out.splitlines() if "reader-d" in line and "src/f.py" in line]
+    assert len(d_lines) == 1 and "killed 0" in d_lines[0] and "of 2 valid" in d_lines[0]
+
+
+def test_report_reader_matrix_counts_timeout_toward_denominator(tmp_path, capsys):
+    mod = mutation_module()
+    # Timeout is valid like killed/survived: 2 survived + 1 timeout is denom 3, so reader-e
+    # is flagged; reader-f has a kill over the same denom-3 shape and is not.
+    path = _matrix_rows(tmp_path, [
+        ("reader-e", "src/f.py", "survived", 1), ("reader-e", "src/f.py", "survived", 2),
+        ("reader-e", "src/f.py", "timeout", 3),
+        ("reader-f", "src/f.py", "killed", 1), ("reader-f", "src/f.py", "survived", 2),
+        ("reader-f", "src/f.py", "timeout", 3),
+    ])
+    assert mod.report([path]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    e_lines = [line for line in lines if "reader-e" in line and "src/f.py" in line]
+    f_lines = [line for line in lines if "reader-f" in line and "src/f.py" in line]
+    assert len(e_lines) == 1 and "killed 0" in e_lines[0] and "timeout 1" in e_lines[0] and "of 3 valid" in e_lines[0]
+    assert len(f_lines) == 1 and "killed 1" in f_lines[0] and "of 3 valid" in f_lines[0]
+    flagged = [line for line in lines if "zero-kill hypothesis" in line]
+    assert len(flagged) == 1 and "reader-e" in flagged[0]
+
+
 # ---------- execution ----------
 
 def git(root: Path, *args: str) -> None:

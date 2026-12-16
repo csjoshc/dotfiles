@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # WSL keeps Windows checkout links, default-shell changes and notifications.
 . "$REPO/lib/platform/config.sh"  # link-ok: base package owns the platform library
-. "$REPO/linux/wsl/shell.sh"
-. "$REPO/linux/wsl/agents.sh"
+. "$REPO/wsl/shell.sh"
+. "$REPO/linux/wsl/agents.sh"  # link-ok: agent hooks stay in linux/ as a one-way leaf read
 
 wsl_configure() {
   wsl_runtime_path || return

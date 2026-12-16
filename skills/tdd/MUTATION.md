@@ -124,6 +124,9 @@ Reading the output:
 - A file listed `unparseable` produced no mutants at all. It is in no denominator; find out why before quoting the area's rate.
 - A low kill rate on one reader is a hypothesis, not a finding. The same mutant often dies under a slower,
   more focused test: retest it against the most specific reader before writing an assertion.
+- The `per-reader kill matrix` lines count distinct valid mutants per (reader, file, blob); a
+  `zero-kill hypothesis` line (at least 3 valid, none killed) names a pair worth retesting with a
+  more focused reader. It is a hypothesis, not a finding, and says nothing about other files.
 - Survivors come in four kinds: an equivalent mutant (dead or defensive code), a branch the host cannot run
   (macOS/Windows code on Linux), a mutator artifact (a constant nothing pins), or a real assertion gap. Only the
   last one gets a new assertion, grounded in the documented contract.

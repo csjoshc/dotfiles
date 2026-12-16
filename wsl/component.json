@@ -19,6 +19,9 @@
   }
  ],
  "unowned": [
-  "wsl/**"
+  "wsl/hub-budget.toml",
+  "wsl/packages.apt",
+  "wsl/packages.tsv",
+  "wsl/tests/**"
  ]
 }

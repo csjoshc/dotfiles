@@ -1,8 +1,14 @@
 # shellcheck shell=bash
-# Caller provides REPO, DRY, STAMP, INCOMPLETE and lib/shell/common.sh.
+# WSL owns the base link list (SHARED_LINKS plus WSL_LINKS from the sibling table), the
+# ~/dotfiles alias and the configure/status loops over them, with the wsl_* delegates to
+# lib/platform below. Pure delegates to the base stay in linux/wsl/ (packages, packs and
+# agents); logic owning WSL data or WSL-only state lives here in wsl/.
+# Must not import from linux/: the caller sequences this layer, linux/ never reaches back.
+# Caller provides REPO, DRY, INCOMPLETE, GITCONFIG_SRC and BOOTSTRAP_WSL_WINDOWS_HOST,
+# plus run/link_to helpers from lib/shell/common.sh.
 . "$REPO/lib/platform/shell.sh"  # link-ok: base package owns the platform library
 . "$REPO/utils/lib/links.sh"
-. "$REPO/wsl/links_tables.sh"  # link-ok: wsl owns the install rows its shell layer links
+. "$REPO/wsl/links_tables.sh"
 wsl_default_shell_status() { linux_default_shell_status "$@"; }
 wsl_default_shell() { linux_default_shell "$@"; }
 wsl_git_setup() { linux_git_setup; }

@@ -49,7 +49,7 @@ done
 syntax() {
   local script
   shopt -s globstar
-  for script in "$REPO"/*.sh "$REPO"/utils/lib/*.sh "$REPO"/lib/shell/*.sh "$REPO"/herdr/*.sh "$REPO"/lib/platform/*.sh "$REPO"/linux/wsl/*.sh "$REPO"/wsl/tests/*.sh "$REPO"/linux/tests/*.sh "$REPO"/iterm2/**/*.sh; do  # link-ok: base package owns the shared shell library
+  for script in "$REPO"/*.sh "$REPO"/utils/lib/*.sh "$REPO"/lib/shell/*.sh "$REPO"/herdr/*.sh "$REPO"/lib/platform/*.sh "$REPO"/linux/wsl/*.sh "$REPO"/wsl/*.sh "$REPO"/wsl/tests/*.sh "$REPO"/linux/tests/*.sh "$REPO"/iterm2/**/*.sh; do  # link-ok: base package owns the shared shell library
     bash -n "$script" || { echo "syntax error: $script" >&2; return 1; }
   done
 }

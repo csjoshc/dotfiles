@@ -1,7 +1,7 @@
 # shellcheck shell=bash
-# The WSL install rows, read by the WSL shell layer (linux/wsl/shell.sh).
+# The WSL install rows, read by the WSL shell layer (wsl/shell.sh).
 # Needs no variables: paths are repo-relative or $HOME targets.
-# shellcheck disable=SC2034  # read by linux/wsl/shell.sh
+# shellcheck disable=SC2034  # read by wsl/shell.sh
 WSL_LINKS=(
   bin/agent-notify.sh               "$HOME/.local/bin/bootstrap-notify"
   herdr/clone.sh                    "$HOME/.local/bin/bootstrap-clone"

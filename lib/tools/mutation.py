@@ -717,6 +717,46 @@ def _rows(path: str) -> list[dict]:
     return rows
 
 
+def _area_detail_lines(group: list[dict], valid: tuple[str, ...]) -> list[str]:
+    """An area's detail lines: its low-kill files, then the per-reader kill matrix."""
+    per_file: dict[str, list[dict]] = defaultdict(list)
+    for r in group:
+        per_file[r["file"]].append(r)
+    ranked = []
+    for f, g in per_file.items():
+        counts = Counter(mutant_verdicts(g))
+        denom = sum(counts[v] for v in valid)
+        if denom and counts["survived"]:
+            ranked.append((counts["killed"] / denom, f, dict(counts)))
+    lines = [f"    low {100 * pct:5.1f}% {f} {count_map}" for pct, f, count_map in sorted(ranked)[:10]]
+    return lines + _reader_lines(group, valid)
+
+
+def _reader_lines(group: list[dict], valid: tuple[str, ...]) -> list[str]:
+    """Per-reader lines over `group`: distinct mutants per (via, file, blob), so a reader that
+    never kills one file is visible even when another reader kills its mutants there."""
+    by_reader: dict[tuple, list[dict]] = defaultdict(list)
+    for r in group:
+        by_reader[(r.get("via", "?"), r["file"], r.get("blob"))].append(r)
+    lines = []
+    if by_reader:
+        lines.append("    per-reader kill matrix:")
+        for (via, f, blob), g in sorted(by_reader.items(),
+                                        key=lambda kv: (str(kv[0][0]), kv[0][1], str(kv[0][2] or ""))):
+            counts = Counter(mutant_verdicts(g))
+            denom = sum(counts[v] for v in valid)
+            pct_text = f"{100 * counts['killed'] / denom:.1f}%" if denom else "n/a"
+            # Zero kills over at least 3 valid mutants is a hypothesis to retest with a focused
+            # reader, never a verdict: an inconclusive-only pair has no denominator to judge.
+            flag = (f" [zero-kill hypothesis: 0 killed of {denom} valid - hypothesis, not a verdict]"
+                    if denom >= 3 and counts["killed"] == 0 else "")
+            blob_part = f"@{blob}" if blob else ""
+            lines.append(f"    reader {via} {f}{blob_part}: killed {counts['killed']}, "
+                         f"survived {counts['survived']}, timeout {counts['timeout']} -> "
+                         f"kill {pct_text} of {denom} valid{flag}")
+    return lines
+
+
 def report(paths: list[str]) -> int:
     rows = []
     for path in paths:
@@ -743,17 +783,8 @@ def report(paths: list[str]) -> int:
     print(line("all", rows)[0])
     for area, group in sorted(per_area.items()):
         print(line(f"  area {area}", group)[0])
-        per_file: dict[str, list[dict]] = defaultdict(list)
-        for r in group:
-            per_file[r["file"]].append(r)
-        ranked = []
-        for f, g in per_file.items():
-            counts = Counter(mutant_verdicts(g))
-            denom = sum(counts[v] for v in valid)
-            if denom and counts["survived"]:
-                ranked.append((counts["killed"] / denom, f, dict(counts)))
-        for pct, f, count_map in sorted(ranked)[:10]:
-            print(f"    low {100 * pct:5.1f}% {f} {count_map}")
+        for text in _area_detail_lines(group, valid):
+            print(text)
     return 0
 
 
