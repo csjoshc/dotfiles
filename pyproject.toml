@@ -33,7 +33,7 @@ exclude-newer = "1 week"
 # every folder that reaches the root reach work_template/ too.
 # run.sh passes skills/ by path.
 python_files = ["*_test.py", "test_*.py"]
-testpaths = ["tests", "harness/tests", "lib/tests"]
+testpaths = ["tests", "harness/tests", "lib/tests", "llm/tests", "git/tests"]
 # tests/ holds the suites' shared modules (repo_scan.py); the lib testsupport dir and  # link-ok: root config puts bin-owned test support on pytest path
 # the other package's support dir hold the extracted support the staying suites import by bare name, so each suite reads only
 # its own fixtures. lib/tests/support/ is put on the path by lib/tests/conftest.py (Trial B), not here.
