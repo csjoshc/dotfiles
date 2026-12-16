@@ -31,6 +31,9 @@ press the state does not offer is refused with the state named, so a stale page 
 - Stop ends the agent; the task shows Stopped. Resume continues its session in its harness, the
   worktree brought back from its branch when it was removed; when the conversation cannot be
   continued a fresh agent is briefed from the task's notes and its changes, and the answer says so.
+  While an agent process works in the worktree Resume refuses, naming its pid; a shell or an editor
+  there does not refuse it (`procs.blockers`), and the override_blocker verb (`av override-blocker`)
+  records a confirmed pid allowed to stay, spent by the Resume it lets through.
 - Try again starts a failed start again, or sends a failed turn's message again.
 - Request review starts a reviewer agent of the default harness on the task's pull request, in a
   worktree of its own detached at the pull's head; when its turn ends the reviewer is ended, the

@@ -370,7 +370,8 @@ def test_plan_start_refuses_a_feature_worktree_another_process_works_in(tracker:
     answer = step(tracker.project, "start", epic)
 
     # As a Resume: the process is named, and nothing is set or started beside it.
-    said = f"Nothing started: claude (pid 4321) still runs in {feature.worktree}: quit it there, then Start."
+    said = (f"Nothing started: claude (pid 4321) still runs in {feature.worktree}: quit it there, then Start."
+            " To start anyway, confirm overriding claude (pid 4321) with the override_blocker verb naming that pid, then press again.")
     assert (answer.done, answer.said) == (False, said)
     assert tracker.bd.beads == before and tracker.calls == [] and host.agents == {} and feature.made == []
 
