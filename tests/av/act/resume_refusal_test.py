@@ -3,11 +3,13 @@ nothing new, a `gone` one briefs a fresh agent, and while another process works 
 worktree nothing starts at all — the same for Try again and a Reply, which resume through the same
 step. In memory (Host, FakeBd). Pure: no process starts."""
 
+import threading
+
 import pytest
 from act_support import Host, Tracker, meta, shown, shown_view
 from avlib import procs, runs
 from avlib.acp import supervisor
-from avlib.act import messages
+from avlib.act import lifecycle, messages
 from avlib.act.landing import step
 from avlib.act.press import Refused
 
@@ -185,6 +187,100 @@ def test_an_override_covers_each_blocker_it_names_and_no_other(tracker: Tracker,
     assert runs.blocker_overrides(tracker.bd.beads[bead]) == (4242, 4343)
     assert step(tracker.project, "resume", bead).done
     assert runs.blocker_overrides(tracker.bd.beads[bead]) == ()
+
+
+def test_an_override_left_by_a_blocker_that_left_cannot_cover_its_recycled_pid(tracker: Tracker, host: Host):
+    """Override pid 4242, its TUI leaves before any Resume uses it, and a Resume with no blockers
+    prunes the record: when the OS recycles 4242 for a new agent TUI, the next Resume refuses for it
+    instead of spending the stale record beside a TUI never confirmed."""
+    bead = stopped(tracker, host)
+    worktree = _worktree(tracker, bead)
+    host.users[worktree] = [("codex", 4242)]
+    assert step(tracker.project, "override_blocker", bead, pid=4242, confirm=True).done
+    assert runs.blocker_overrides(tracker.bd.beads[bead]) == (4242,)
+
+    host.users[worktree] = []  # the TUI exits; this Resume needs no override
+    assert step(tracker.project, "resume", bead).done
+    assert runs.blocker_overrides(tracker.bd.beads[bead]) == ()
+    assert step(tracker.project, "stop", bead).done
+
+    host.users[worktree] = [("codex", 4242)]  # the pid recycled by a new TUI
+    answer = step(tracker.project, "resume", bead)
+    assert not answer.done and "codex (pid 4242)" in answer.said
+    assert runs.blocker_overrides(tracker.bd.beads[bead]) == ()
+
+
+@pytest.mark.slow
+def test_a_resume_refuses_when_the_spent_override_cannot_be_forgotten(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    """Every blocker is covered, so the Resume would spend the record: bd refusing to forget it
+    refuses the Resume instead, since a record left spendable could cover the same pid again."""
+    bead = stopped(tracker, host)
+    host.users[_worktree(tracker, bead)] = [("codex", 4242)]
+    assert step(tracker.project, "override_blocker", bead, pid=4242, confirm=True).done
+
+    real_forget = runs.forget
+
+    def refused_forget(project, held, keys):
+        return runs.Refusal("bd is down") if keys == [runs.BLOCKER_OVERRIDE] else real_forget(project, held, keys)
+
+    monkeypatch.setattr(runs, "forget", refused_forget)
+    with pytest.raises(Refused, match="could not be forgotten"):
+        step(tracker.project, "resume", bead)
+    assert host.agents == {} and runs.blocker_overrides(tracker.bd.beads[bead]) == (4242,)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(("pid", "confirm"), [
+    (4242, 1),
+    (4242, "true"),
+    (4242, None),
+    (4242.0, True),
+    (True, True),
+    ("4242", False),
+])
+def test_the_override_type_matrix_refuses_and_records_nothing(tracker: Tracker, host: Host, pid, confirm):
+    """Raw board JSON types: only a true boolean confirm with an int pid (or its digit string, the
+    board route's coercion) records. 1, "true", a missing confirm, a float pid and a bool pid refuse."""
+    bead = stopped(tracker, host)
+    host.users[_worktree(tracker, bead)] = [("codex", 4242)]
+    with pytest.raises(Refused):
+        step(tracker.project, "override_blocker", bead, pid=pid, confirm=confirm)
+    assert runs.blocker_overrides(tracker.bd.beads[bead]) == ()
+
+
+@pytest.mark.slow
+def test_the_override_accepts_the_digit_string_pid_the_board_route_coerces(tracker: Tracker, host: Host):
+    """A digit-string pid names the same blocker an int does and must still match one live."""
+    bead = stopped(tracker, host)
+    host.users[_worktree(tracker, bead)] = [("codex", 4242)]
+    assert step(tracker.project, "override_blocker", bead, pid="4242", confirm=True).done
+    assert runs.blocker_overrides(tracker.bd.beads[bead]) == (4242,)
+
+
+@pytest.mark.slow
+def test_concurrent_overrides_for_different_pids_both_record(tracker: Tracker, host: Host):
+    """Two overrides landing together serialize on lifecycle.LOCK: the second re-reads the record
+    inside the lock, so neither write overwrites the other pid away (the loser would need a fresh
+    confirm, never a silent spend)."""
+    bead = stopped(tracker, host)
+    host.users[_worktree(tracker, bead)] = [("codex", 4242), ("claude", 4343)]
+    assert step(tracker.project, "override_blocker", bead, pid=4242, confirm=True).done
+
+    done: list[bool] = []
+    lifecycle.LOCK.acquire()
+    try:
+        thread = threading.Thread(
+            target=lambda: done.append(step(tracker.project, "override_blocker", bead, pid=4343, confirm=True).done)
+        )
+        thread.start()
+        thread.join(timeout=1.0)
+        assert thread.is_alive(), "the second record waited for the lock instead of overwriting"
+        assert runs.blocker_overrides(tracker.bd.beads[bead]) == (4242,)
+    finally:
+        lifecycle.LOCK.release()
+    thread.join(timeout=10)
+    assert not thread.is_alive() and done == [True]
+    assert runs.blocker_overrides(tracker.bd.beads[bead]) == (4242, 4343)
 
 
 def test_av_override_blocker_is_the_same_verb_the_board_runs(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch, capsys):
