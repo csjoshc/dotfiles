@@ -310,6 +310,12 @@ def mark_document(riddle: Riddle) -> None:
     riddle.js("(window.loadedBefore = true)")
 
 
+def gen(riddle: Riddle) -> int:
+    """How many thoughts events the page has taken: a live event, or the snapshot it is sent when its
+    stream connects, each counts one. A page that loaded again starts over at 0."""
+    return held(riddle, "gen")
+
+
 def reloaded(riddle: Riddle, what: str = "the page to load again", seconds: int = 40) -> None:
     """Waits until the page marked by `mark_document` was replaced and the layout read its thoughts again."""
 

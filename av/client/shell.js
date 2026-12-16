@@ -202,19 +202,19 @@ es.addEventListener("doc", (ev) => {
 document.addEventListener("av:doc", (e) => {
   if (e.detail.layout === (riddlePage ? "plain" : "riddle")) location.reload();
 });
-// A note's thoughts, handed on as they came. The page has this one stream, so what shows them listens on the
-// document for `av:thoughts`.
-es.addEventListener("thoughts", (ev) => {
-  document.dispatchEvent(new CustomEvent("av:thoughts", { detail: JSON.parse(ev.data) }));
-});
-// The stream reconnects by itself. An `open` after an `error` means the server was away and is back:
-// the shell reloads, so it shows what the server serves now. The drafts and the comment being typed
-// come back from the page's own store.
-// Not the board's page: its client rides a drop out, catches up from the stream's snapshot and
-// offers a newer build itself; the thread's replay brings the panel up to date.
 let lost = false;
+// A note's thoughts, handed on as they came. The page has this one stream, so what shows them listens on the
+// document for `av:thoughts`. A snapshot sent on connect is marked `replay`: it resyncs a dropped page, and
+// a first connect keeps to its own read, which says why when it fails where a snapshot would hide it.
+es.addEventListener("thoughts", (ev) => {
+  const thoughts = JSON.parse(ev.data); if (!thoughts.replay || lost) document.dispatchEvent(new CustomEvent("av:thoughts", { detail: thoughts }));
+});
+// The stream reconnects by itself: an `open` after an `error` means the server was away and is back, so
+// the shell reloads what it serves now - but not a board's page, nor a riddle note's whose layout runs:
+// each resyncs from its stream's snapshot in place (routes/riddle.replay) and keeps scroll and focus. A
+// riddle note with no layout still reloads, the only way its page gets the layout's script.
 es.addEventListener("error", () => { lost = true; if (statusEl.textContent.startsWith("connecting")) statusEl.textContent = "not connected"; });
-es.addEventListener("open", () => { if (lost && !document.querySelector("#board-root")) location.reload(); });
+es.addEventListener("open", () => { if (lost && !document.querySelector("#board-root") && !(riddlePage && window.riddlePage)) location.reload(); });
 
 // Send is pending while its request is out: `aria-busy`, the hook .av-button's style reads (pages.py), and
 // words that say so, as its label and in the status line: a screen reader reads out a status line's new
