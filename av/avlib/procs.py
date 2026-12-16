@@ -26,18 +26,29 @@ def _binary(word: str) -> str:
 
 def classify(name: str, argv: Iterable[str] = ()) -> str:
     """What a process is, from its argv: "agent", "shell", "editor" or "other". With no argv read, the
-    name alone says. Only argv[0]'s binary counts, never a word later in the line, save a node's script."""
+    name alone says. Only argv[0]'s binary counts, never a word later in the line, save a node's script.
+    A shell or an editor -- the classes that never block -- is trusted only when the comm name and
+    argv[0] agree on that class, and a comm name claiming either never agrees with any other argv
+    class: argv[0] alone is spoofable (exec -a, a renamed copy, a title rewrite), so any conflict
+    classifies "other" and blocks."""
     words = tuple(word for word in argv if word) or (name,)
     head = _binary(words[0]) if words else _binary(name)
     if head in AGENTS:
-        return "agent"
-    if head in SHELLS:
-        return "shell"
-    if head in EDITORS:
-        return "editor"
-    if head == "node" and len(words) > 1 and _binary(words[1]).removesuffix(".js") in AGENTS:
-        return "agent"
-    return "other"
+        kind = "agent"
+    elif head in SHELLS:
+        kind = "shell"
+    elif head in EDITORS:
+        kind = "editor"
+    elif head == "node" and len(words) > 1 and _binary(words[1]).removesuffix(".js") in AGENTS:
+        kind = "agent"
+    else:
+        kind = "other"
+    named = _binary(name)
+    named_kind = ("agent" if named in AGENTS else "shell" if named in SHELLS
+                  else "editor" if named in EDITORS else "other")
+    if (kind in ("shell", "editor") or named_kind in ("shell", "editor")) and named_kind != kind:
+        return "other"
+    return kind
 
 
 class Process(tuple[str, int]):
