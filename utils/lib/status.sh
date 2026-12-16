@@ -47,17 +47,6 @@ wezterm_shadow_status() {
   (( bad == 0 ))
 }
 
-# Reports a shell where the linked gh guard is not the first gh on PATH: the real gh ahead of it
-# skips the merge confirmation and the signature check. Each harness's shell sets PATH itself, so
-# the answer belongs to the shell dt runs in, not to the machine.
-gh_guard_status() {
-  local guard=$HOME/.local/bin/gh found
-  [[ $guard -ef $REPO/git/gh-guard.sh ]] || return 0
-  found=$(command -v gh || true)
-  [[ -z $found || $found -ef $guard ]] && return 0
-  echo "SHADOW   gh resolves to $found, ahead of the guard $guard; put ~/.local/bin first on PATH (BOM.md, Git guards)"
-  return 1
-}
 
 # The tab bar inset and pill layout were checked on this nightly build; another build can shift
 # them. Prints one line and returns 1 when the installed WezTerm differs; silent when it matches
@@ -73,76 +62,6 @@ wezterm_build_status() {
   return 1
 }
 
-# The qwen-38 CLI and client profiles are normal bootstrap content; only local model files are opt-in.
-LOCAL_LLM_LINK=$HOME/.local/bin/qwen-38
-LOCAL_LLM_LLAMA_LINK=$HOME/.local/bin/qwen-38-llama
-QWEN40_LINK=$HOME/.local/bin/qwen-40
-qwen_cli_installed() { link_target_matches "$LOCAL_LLM_LINK" "$REPO/llm/local_llm.py"; }
-qwen_llama_cli_installed() { link_target_matches "$LOCAL_LLM_LLAMA_LINK" "$REPO/llm/local_llm.py"; }
-qwen40_cli_installed() { link_target_matches "$QWEN40_LINK" "$REPO/llm/qwen40.py"; }
-# The weights are the opt-in: the linked client alone must not make dt offer a 17 GB pull
-# whenever llm/ changes. A host with a model still reports a missing link or binary below.
-local_llm_installed() { python3 "$REPO/llm/local_llm.py" has-model; }
-local_llm_status() {
-  local out rc=0
-  local_llm_installed || return 0
-  qwen_cli_installed \
-    || { echo "WRONG    $LOCAL_LLM_LINK does not link to $REPO/llm/local_llm.py"; return 1; }
-  qwen40_cli_installed \
-    || { echo "WRONG    $QWEN40_LINK does not link to $REPO/llm/qwen40.py"; return 1; }
-  [[ $(uname -s) != Linux ]] || qwen_llama_cli_installed \
-    || { echo "WRONG    $LOCAL_LLM_LLAMA_LINK does not link to $REPO/llm/local_llm.py"; return 1; }
-  out=$(python3 "$REPO/llm/local_llm.py" check) || rc=1
-  [[ -z $out ]] || printf '%s\n' "$out"
-  return "$rc"
-}
-
-# Rex is a la carte (dt setup --rex, BOM.md): the config link is the opt-in. The app reads
-# these settings when it starts, except Remote Control, which a running app picks up.
-REX_LINK=$HOME/.config/rex/init.lua
-REX_DOMAIN=com.superlogical.rex
-# Key, type and value of each setting bootstrap.sh writes and rex_status checks. The app is the Mac
-# client's, so a Linux server keeps neither them nor the themes (BOM.md, Rex).
-REX_SETTINGS=(
-  Workspace.terminalCopyOnSelect bool true
-  # The Brewfile's family; plain "JetBrains Mono" is only inside WezTerm, and Rex falls back without a word.
-  Workspace.terminalFontName string "JetBrainsMono Nerd Font"
-  Workspace.terminalFontPointSize float 14
-  # Tabs in a column beside the panes, under their session; rex/init.lua's Cmd+Up/Down walk them.
-  Workspace.tabStyle string vertical
-  rex.client.remoteControl bool true
-)
-rex_installed() { [[ -L $REX_LINK ]]; }
-# rex_setting_is <key> <type> <value>; defaults prints a true bool as 1.
-rex_setting_is() {
-  local got
-  got=$(defaults read "$REX_DOMAIN" "$1" 2>/dev/null) || return 1
-  if [[ $2 == bool ]]; then [[ $got == 1 ]]; else [[ $got == "$3" ]]; fi
-}
-# The app keeps imported themes as JSON inside one defaults key.
-rex_themes_present() {
-  local themes
-  themes=$(defaults export "$REX_DOMAIN" - 2>/dev/null | plutil -extract 'Workspace\.customThemes' raw - 2>/dev/null |
-    base64 -d 2>/dev/null) || return 1
-  [[ $themes == *catppuccin-latte* && $themes == *catppuccin-mocha* ]]
-}
-rex_status() {
-  local i out cli=0 rc=0
-  rex_installed || return 0
-  link_target_matches "$REX_LINK" "$REPO/rex/init.lua" && [[ -e $REX_LINK ]] \
-    || { echo "WRONG    $REX_LINK does not link to $REPO/rex/init.lua"; rc=1; }
-  if [[ $(uname -s) == Darwin ]]; then
-    for (( i = 0; i < ${#REX_SETTINGS[@]}; i += 3 )); do
-      rex_setting_is "${REX_SETTINGS[@]:i:3}" && continue
-      echo "DRIFT    defaults $REX_DOMAIN ${REX_SETTINGS[i]} is not ${REX_SETTINGS[i + 2]} (run dt setup --rex)"
-      rc=1
-    done
-  fi
-  # 127: the app has not installed its server yet, so nothing can load the file.
-  out=$("$REPO/rex/cli.sh" config check 2>&1) || cli=$?
-  if (( cli != 0 && cli != 127 )); then echo "DRIFT    rex config check fails: ${out##*$'\n'} (see rex/cli.sh config check)"; rc=1; fi
-  return "$rc"
-}
 
 # OMP is not a cask, so brew bundle cannot install it. Any version counts: `omp update` moves it,
 # as /update does for the other agents, and the live tests are what catch a breaking release.

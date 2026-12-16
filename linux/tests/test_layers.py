@@ -24,7 +24,7 @@ def copy_checkout(dst: Path) -> list[str]:
     """What git sees of the checkout (tracked and untracked, not ignored) as a repo of its own, with
     skills/.metadata.json pinned to the stub skill; returns the pinned names."""
     impact.copy_checkout(ROOT, dst)
-    # linux_git_hooks installs only into a checkout, and utils/lib/skills.sh asks git what it tracks.
+    # linux_git_hooks installs only into a checkout, and skills/skills.sh asks git what it tracks.
     subprocess.run(["git", "-C", str(dst), "init", "-q"], check=True, capture_output=True,
                    env=dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull))
     impact.mark_unread(ROOT, dst)  # from here on test-impact counts a read in the copy
@@ -56,13 +56,13 @@ class LayersTests(unittest.TestCase):
                         CC_RULES_SRC=str(ROOT / "config/cc-safety-net/rules"), GITCONFIG_SRC=str(ROOT / "git/gitconfig"),
                         GH_GUARD_SRC=str(ROOT / "git/gh-guard.sh"), VAULT_IGNORE_SRC=str(ROOT / "obsidian/vault.gitignore"),  # link-ok: the caller names the vault template the base library copies
                         MCP_TEMPLATE_SRC=str(ROOT / "skills/sync/references/mcp.example.json"),
-                        SKILLS_LIB="utils/lib/skills.sh", PACKS_LIB=str(ROOT / "utils/lib/packs.sh"),
+                        SKILLS_LIB="skills/skills.sh", PACKS_LIB=str(ROOT / "utils/lib/packs.sh"),
                         FREEBBUFF_BUILD_SRC=str(ROOT / "freebuff/build-herdr.sh"))
         self.env['CODEX_HOME'] = str(self.home / '.codex')
         tools = self.base / 'tools/bin'
         tools.mkdir(parents=True)
         (tools / 'python3').symlink_to(sys.executable)
-        # utils/lib/skills.sh's one external boundary: each call lands in $HOME/sync-order, in order, and
+        # skills/skills.sh's one external boundary: each call lands in $HOME/sync-order, in order, and
         # `install` writes the stub skill the copy pins.
         skillshare = tools / 'skillshare'
         skillshare.write_text('#!/bin/bash\necho "$*" >> "$HOME/sync-order"\n'

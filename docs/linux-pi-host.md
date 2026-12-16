@@ -59,7 +59,7 @@ Each remaining step is one branch and merges on its own.
 1. **Rex on Linux.**
    `rex/cli.sh` and `rex/init.lua` run `rex` from PATH on Linux; `cli.sh` looks under `~/Library` today.
    `rex/watch.lua` registers neither the desktop notice nor the appearance timer there, so it never queues a theme switch to an attached Mac client.
-   `utils/lib/rex.sh` and `rex_status` write and check app settings only on macOS, behind an explicit check.
+   `rex/setup.sh` and `rex_status` write and check app settings only on macOS, behind an explicit check.
    Acceptance: a Linux test beside `tests/bootstrap/rex_setup_test.py`; the watcher and notify-router tests with a Linux input; every Mac Rex test unchanged.
 2. **Host steps, drift checks and docs.**
    `dt` has six read-only rows: `linux-tailscale`, `linux-rex`, `linux-paseo`, `linux-watchdog`, `linux-deadman` and `linux-host`.

@@ -24,7 +24,7 @@ CC_RULES_SRC=$REPO/config/cc-safety-net/rules  # link-ok: the root installer nam
 GITCONFIG_SRC=$REPO/git/gitconfig  # link-ok: the caller names the files the base libraries install
 VAULT_IGNORE_SRC=$REPO/obsidian/vault.gitignore  # link-ok: the root installer names the template the base library copies
 MCP_TEMPLATE_SRC=$REPO/skills/sync/references/mcp.example.json  # link-ok: the caller names the files the base libraries install
-SKILLS_LIB=utils/lib/skills.sh  # link-ok: the caller names the files the base libraries install
+SKILLS_LIB=skills/skills.sh  # link-ok: the caller names the files the base libraries install
 PACKS_LIB=$REPO/utils/lib/packs.sh  # link-ok: the caller names the files the base libraries install
 FREEBBUFF_BUILD_SRC=$REPO/freebuff/build-herdr.sh  # link-ok: the caller names the files the base libraries install
 export PYTHONDONTWRITEBYTECODE=1
@@ -48,7 +48,8 @@ native_paseo_startup || INCOMPLETE=1
 linux_configure_shared linux
 # Rex is a la carte (BOM.md): its config link is the opt-in, and the Linux server reads it.
 if ((REX)); then
-  . "$REPO/utils/lib/rex.sh"
+  . "$REPO/rex/status.sh"  # link-ok: the caller names the files the setup libraries install
+  . "$REPO/rex/setup.sh"  # link-ok: the caller names the files the setup libraries install
   rex_setup
 fi
 native_freebuff_build || INCOMPLETE=1

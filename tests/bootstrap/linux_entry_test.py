@@ -65,7 +65,7 @@ class ConfigTests(unittest.TestCase):
                         GITCONFIG_SRC=str(ROOT / "git/gitconfig"), GH_GUARD_SRC=str(ROOT / "git/gh-guard.sh"),
                         VAULT_IGNORE_SRC=str(ROOT / "obsidian/vault.gitignore"),  # link-ok: the caller names the vault template the base library copies
                         MCP_TEMPLATE_SRC=str(ROOT / "skills/sync/references/mcp.example.json"),
-                        SKILLS_LIB="utils/lib/skills.sh", PACKS_LIB=str(ROOT / "utils/lib/packs.sh"),
+                        SKILLS_LIB="skills/skills.sh", PACKS_LIB=str(ROOT / "utils/lib/packs.sh"),
                         FREEBBUFF_BUILD_SRC=str(ROOT / "freebuff/build-herdr.sh"),
                         GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
         self.payload = self.base / "obsidian"
@@ -89,7 +89,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_shared_linux_agent_sync_preserves_wsl_dry_run_and_failure_contract(self):
         # Stub the two external boundaries, skillshare (never the real binary) and the MCP seed; the
-        # python3 utils/lib/skills.sh runs for its pins is real. This asserts orchestration only.
+        # python3 skills/skills.sh runs for its pins is real. This asserts orchestration only.
         skillshare = self.base / "bin/skillshare"
         skillshare.write_text(
             '#!/bin/sh\n'

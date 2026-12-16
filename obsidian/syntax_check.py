@@ -11,7 +11,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 # Vendored skills carry their own checks; obsidian plugin data is third-party output.
 IGNORED = ("skills/", "obsidian/plugins/")
 # The path arrives in the environment: -Command takes everything after it as script text, not as $args.

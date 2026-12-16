@@ -70,7 +70,7 @@ class BaseTests(unittest.TestCase):
                   'CC_RULES_SRC=$REPO/config/cc-safety-net/rules; GITCONFIG_SRC=$REPO/git/gitconfig; '
                   'GH_GUARD_SRC=$REPO/git/gh-guard.sh; VAULT_IGNORE_SRC=$REPO/obsidian/vault.gitignore; '
                   'PACKS_LIB=$REPO/utils/lib/packs.sh; MCP_TEMPLATE_SRC=$REPO/skills/sync/references/mcp.example.json; '
-                  'SKILLS_LIB=utils/lib/skills.sh; FREEBBUFF_BUILD_SRC=$REPO/freebuff/build-herdr.sh; '
+                  'SKILLS_LIB=skills/skills.sh; FREEBBUFF_BUILD_SRC=$REPO/freebuff/build-herdr.sh; '
                   'source "$REPO/lib/shell/common.sh"; source "$REPO/wsl/shell.sh"; ') + action  # link-ok: base package owns the shared shell library
         return subprocess.run(["bash", "-c", script, "test", str(self.repo), str(dry)], env=self.env, text=True, capture_output=True)
 

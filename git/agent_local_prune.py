@@ -3,7 +3,7 @@
 
 Durable paths are never touched, and anything the rules do not name is only reported.
 plan() decides without touching anything; act() removes, re-checking each path first.
-tests/repo/agent_local_prune_test.py drives both against temp directories.
+git/tests/agent_local_prune_test.py drives both against temp directories.
 Keeps to Python 3.9, like lib/tools/tidy.py.
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 DAY = 86400
 LOG_SUFFIXES = (".log", ".log.exit", ".log.pid")
 # Directories whose entries are scratch; the directory itself stays.

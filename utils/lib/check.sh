@@ -42,6 +42,9 @@ mcp_scoped_configs() {
 }
 . "$REPO/utils/lib/links.sh"
 . "$REPO/utils/lib/status.sh"
+. "$REPO/git/status.sh"  # link-ok: the caller names the files the base libraries install
+. "$REPO/llm/status.sh"  # link-ok: the caller names the files the base libraries install
+. "$REPO/rex/status.sh"  # link-ok: the caller names the files the base libraries install
 
 names="base-links wezterm-shadow wezterm-build omp local-llm local-llm-installed rex rex-installed guard mwg gh-guard defaults packs vaults secrets skills app <bundle> login-home"
 usage() { echo "usage: utils/lib/check.sh <$names>" >&2; exit 2; }
@@ -86,7 +89,7 @@ case $1 in
     ;;
   # Advice only: problems print, the component stays ok.
   secrets) out=$(python3 -B "$REPO/bin/secrets.py" lint) || printf '%s\n' "$out" ;;
-  skills) "$REPO/utils/lib/skills.sh" status ;;
+  skills) "$REPO/skills/skills.sh" status ;;
   # Vault drift is reported as a DRIFT line, missing=N with N above 0, or a MISSING word.
   vaults)
     out=$(vaults_status)
