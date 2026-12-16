@@ -131,3 +131,59 @@ def test_copy_attach_command_again_answers_the_same_command(tracker: Tracker, ho
     assert first.done and again.done and again.said == first.said and host.agents == {}
     assert meta(tracker, bead)["av_terminal"] == "copied"
 
+
+
+def test_open_emits_attach_link_after_handing_off(tracker: Tracker, host: Host, agents: Agents,
+                                                  monkeypatch: pytest.MonkeyPatch):
+    """Open during a turn: the server's agent is released and the hand-off recorded before the link is
+    answered, so the terminal the link opens is the only writer; a second Open answers the same link."""
+    from attach_support import IDENTITY
+    from avlib import attach
+
+    monkeypatch.setattr(attach, "identity", lambda: IDENTITY)
+    bead = tracker.bd.create("WAIT on the parser tests")
+    assert step(tracker.project, "start", bead).done
+    session = meta(tracker, bead)["av_session"]
+    agents.until("the brief's turn runs", lambda: agents.status(bead).get("status") == "working")
+    fake = agents.fakes[bead]
+
+    answer = step(tracker.project, "open", bead)
+
+    assert answer.done, answer.said
+    worktree = str(tracker.project / ".worktrees" / bead)
+    # The turn cut, so the link carries the fixed continue word, as the copied command carries its sentence.
+    assert answer.said == (
+        f"av-attach://open?v=1&machine={IDENTITY.machine}&host={IDENTITY.host}&user={IDENTITY.user}"
+        f"&cwd={worktree.replace(' ', '%20')}&harness=codex&session={session}&prompt=continue")
+    asked = attach.parse(answer.said)
+    assert isinstance(asked, attach.Attach) and (asked.cwd, asked.harness, asked.session, asked.prompt) == (
+        worktree, "codex", session, "continue"), asked
+    # One writer: the agent ended before the answer and the hand-off is on record.
+    assert fake.process.ended.is_set() and not supervisor.holds(session)
+    assert meta(tracker, bead)["av_terminal"] == "cut"
+    assert shown_view(tracker.project, bead)["label"] == "Handed to a terminal"
+
+    again = step(tracker.project, "open", bead)
+    assert again.done and again.said == answer.said and host.agents == {}
+
+
+def test_open_refuses_without_a_link_when_the_hand_off_cannot_be_recorded(
+        tracker: Tracker, host: Host, agents: Agents, monkeypatch: pytest.MonkeyPatch):
+    """Record refused, agent still held: Open answers no link at all, since launching it would open a
+    second writer on a session this server still holds."""
+    from attach_support import IDENTITY
+    from avlib import attach
+
+    monkeypatch.setattr(attach, "identity", lambda: IDENTITY)
+    bead = tracker.bd.create("one task")
+    assert step(tracker.project, "start", bead).done
+    session = meta(tracker, bead)["av_session"]
+    run = avlib_tracker.run
+    monkeypatch.setattr(avlib_tracker, "run",
+                        lambda project, argv: (1, "database is locked") if is_record(argv) else run(project, argv))
+
+    answer = step(tracker.project, "open", bead)
+
+    assert not answer.done and "still held" in answer.said
+    assert "av-attach://" not in answer.said and "codex resume" not in answer.said
+    assert supervisor.holds(session) and "av_terminal" not in meta(tracker, bead)

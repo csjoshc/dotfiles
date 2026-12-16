@@ -165,6 +165,35 @@ describe("Drawer", () => {
     expect(container.querySelector("#drawer-1-deps-said").getAttribute("role")).toBe("alert");
   });
 
+  it("launches the attach link Open answers with, beside Copy attach command", async () => {
+    const task = view(1, {
+      state: "working",
+      column: "working",
+      label: "Working",
+      actions: [
+        { verb: "reply", label: "Reply", primary: true, disabled: "", tip: "Sends your text." },
+        { verb: "open", label: "Open", primary: false, disabled: "", tip: "Opens a terminal on this conversation." },
+        { verb: "terminal", label: "Copy attach command", primary: false, disabled: "", tip: "Copies the attach command." },
+      ],
+    });
+    const link = "av-attach://open?v=1&machine=0123456789abcdef0123456789abcdef&host=mac.tail1.ts.net&user=josh&cwd=/tmp/wt&harness=codex&session=abc123";
+    const opened = vi.fn(() => null);
+    window.open = opened;
+    api.post.mockResolvedValueOnce({ done: false, said: "its agent is still held" });
+    const { container } = drawn([task], task, empty(task));
+    expect(container.querySelector("#drawer-1-action-open")?.textContent).toContain("Open");
+    expect(container.querySelector("#drawer-1-action-terminal")?.textContent).toContain("Copy attach command");
+
+    // A refusal launches nothing: no link left the server, so no terminal opens on a held session.
+    fireEvent.click(container.querySelector("#drawer-1-action-open"));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/act", expect.objectContaining({ verb: "open" })));
+    expect(opened).not.toHaveBeenCalled();
+
+    api.post.mockResolvedValueOnce({ done: true, said: link });
+    fireEvent.click(container.querySelector("#drawer-1-action-open"));
+    await waitFor(() => expect(opened).toHaveBeenCalledWith(link, "_blank", "noopener"));
+  });
+
   it("copies by an icon button that names itself in its label", () => {
     const task = view(1);
     const { container } = drawn([task], task, empty(task));

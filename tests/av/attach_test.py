@@ -284,3 +284,19 @@ def test_the_tailscale_name_is_kept_for_a_minute(home, monkeypatch):
     attach.identity()
     assert len(asked) == 2
 
+
+
+@pytest.mark.pure
+def test_open_emits_attach_link_for_codex():
+    """The link Open writes is one `parse` accepts back: codex, this session, this folder, prompt as a fixed word."""
+    written = attach.link(IDENTITY, WORKTREE, "codex", SESSION)
+    assert isinstance(written, str) and written == SESSION_LINK
+    assert attach.link(IDENTITY, WORKTREE, "codex", SESSION, prompt="continue") == SESSION_LINK + "&prompt=continue"
+    assert parsed(written) == attach.Attach(
+        machine=IDENTITY.machine, host=IDENTITY.host, user=IDENTITY.user, cwd=WORKTREE,
+        harness="codex", session=SESSION)
+    # What no link may carry is refused instead of written: a session a shell would read, a folder one could misread.
+    bad_session = attach.link(IDENTITY, WORKTREE, "codex", "s-1; rm -rf ~")
+    assert isinstance(bad_session, attach.Refusal) and bad_session.field == "session", bad_session
+    quoted = attach.link(IDENTITY, "/tmp/it's here", "codex", SESSION)
+    assert isinstance(quoted, attach.Refusal) and quoted.field == "cwd", quoted
