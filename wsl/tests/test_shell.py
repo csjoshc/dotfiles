@@ -506,6 +506,21 @@ class BaseTests(unittest.TestCase):
                 self.assertIn("BOOTSTRAP_READY", result.stdout)
 
 
+class ConfigHeaderTests(unittest.TestCase):
+    def test_config_names_itself_the_exception_and_both_state_the_incomplete_policy(self):
+        config = (ROOT / "wsl/config.sh").read_text()
+        check = (ROOT / "wsl/check.sh").read_text()
+        # config.sh is the composition root shell.sh's no-linux rule exempts, and says why.
+        self.assertIn("declared exception", config)
+        self.assertIn("no-linux-import rule", config)
+        # Both headers state the INCOMPLETE asymmetry and point at each other.
+        self.assertIn("INCOMPLETE policy:", config)
+        self.assertIn("freebuff", config)
+        self.assertIn("wsl/check.sh differs on purpose", config)
+        self.assertIn("INCOMPLETE policy (the asymmetry with wsl/config.sh, on purpose)", check)
+        self.assertIn("never sets INCOMPLETE", check)
+
+
 @unittest.skipUnless(shutil.which("tmux"), "requires real tmux")
 class TmuxTests(unittest.TestCase):
     def setUp(self):

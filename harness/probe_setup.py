@@ -1,11 +1,14 @@
 """Apply or check the keys this repo owns in each agent harness's native config.
 
-Usage: apply.py [--check | --dry-run] [--profile mac|wsl|linux] [--stamp S] [PART ...]
+Usage: apply.py [--check | --dry-run] [--profile mac|wsl|linux] [--stamp S] [PART ...] (apply.py, the installed entry point, re-exports this runner)
 A PART is a harness (claude, codex, devin, opencode, omp) or one of its parts (claude.notify,
 claude.gate, claude.safety, claude.deny, claude.background, claude.lint, claude.reply, claude.av, claude.inbound, codex.gate,
 codex.lint, codex.reply, codex.safety, codex.notify, codex.provider, devin.attribution, devin.imports, devin.gate, devin.safety, devin.lint, devin.unattended, devin.deny, devin.av, opencode.permissions, opencode.provider, opencode.gate,
 opencode.safety, opencode.lint, omp.gate, omp.safety, omp.lint, omp.reply, omp.notify, omp.herdr, omp.av, omp.provider, omp.defaults).
-No PART means every part.
+No PART means every part. The enumeration above is pinned to each adapter's PARTS by a test in
+harness/tests/test_harness.py; adapters declare PARTS (required) and may declare PACK_PARTS or
+HOOK_PARTS, read with an empty default. The default profile is the host runtime (mac, wsl or linux);
+native Windows has no profile of its own and defaults to wsl.
 A safety part points the agent at the global cc-safety-net install and skips when it is absent.
 A lint part runs lib/tools/edit_check.py from this checkout after the agent's file-edit tools.
 An installed agent gets its config directory (and any pack profile's) created first, so its keys,
@@ -14,7 +17,8 @@ has no config root is skipped with one line. Devin is skipped on its CLI alone: 
 its root (CLI_ONLY). omp.defaults also skips when omp is not installed.
 Output is one line per part: ok, MISSING, DRIFT (check), changed, would (dry run), skip, note, conflict.
 --dry-run also prints a unified diff of each JSON file to stderr; values it leaves unchanged show as ***.
-Exit 1 on a conflict, or with --check on anything MISSING or DRIFT.
+Exit 1 on a conflict, or with --check on anything MISSING or DRIFT. Exit 2 when a gate part is
+selected and the merge gate file is missing, before anything is written.
 """
 from __future__ import annotations
 
@@ -111,7 +115,8 @@ def main(argv: list[str] | None = None) -> int:
             results.append(Result(f"{name}.root", "conflict", str(exc)))
     for result in results:
         print(result.line())
-    hooks = {"codex.gate", "codex.lint", "codex.reply", "codex.safety", "codex.notify"}
+    # The codex adapter owns which parts write hooks; the orchestrator only prints the approval hint.
+    hooks = {f"codex.{part}" for part in getattr(modules.get("codex"), "HOOK_PARTS", ())}
     if any(r.part in hooks and r.action == "changed" for r in results):
         print("next     run /hooks once in a Codex session; an untrusted hook is skipped silently")
     return int(any(r.action in PROBLEMS for r in results))

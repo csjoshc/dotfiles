@@ -270,3 +270,43 @@ def test_register_merges_at_index_into_a_filled_list_and_leaves_a_caller_list():
     done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip().endswith("ok")
+
+
+def test_register_same_index_registrations_apply_in_order_and_dedupe():
+    """Two registrations at one index end with the later first (each inserts at the index, in
+    registration order), and re-registering a listener already in the list is a no-op."""
+    code = (
+        f"import sys; sys.path.insert(0, r{str(AV)!r})\n"
+        "import avlib.act.refresher\n"
+        "from avlib.act import hooks\n"
+        "def first(project, data, changed):\n    pass\n"
+        "def second(project, data, changed):\n    pass\n"
+        "hooks.register('LOOKED', 1, first)\n"
+        "hooks.register('LOOKED', 1, second)\n"
+        "hooks.register('LOOKED', 1, first)\n"
+        "print(','.join(f.__qualname__ for f in hooks.LOOKED))\n"
+    )
+    # boundary reason: only a fresh interpreter proves which modules its import loaded
+    done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "looked,second,first,looked", done.stdout
+
+
+def test_register_into_a_replaced_list_is_dropped_loudly_not_silently():
+    """A caller-replaced list is told as it stands, but the dropped registration is named on
+    stdout (press.tell's convention) instead of vanishing without trace."""
+    code = (
+        f"import sys; sys.path.insert(0, r{str(AV)!r})\n"
+        "import avlib.act.refresher\n"
+        "from avlib.act import hooks\n"
+        "def mine(project, data, changed):\n    pass\n"
+        "def extra(project, data, changed):\n    pass\n"
+        "hooks.LOOKED = [mine]\n"
+        "hooks.register('LOOKED', 0, extra)\n"
+        "print('list', [f.__qualname__ for f in hooks.LOOKED])\n"
+    )
+    # boundary reason: only a fresh interpreter proves which modules its import loaded
+    done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert "was dropped" in done.stdout and "LOOKED" in done.stdout, done.stdout
+    assert done.stdout.strip().endswith("list ['mine']"), done.stdout
