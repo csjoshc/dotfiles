@@ -137,7 +137,7 @@ REPO=$3
 VAULT=$4
 PACKS_LIB=$REPO/utils/lib/packs.sh  # link-ok: the caller names the shared packs library
 . "$REPO/lib/shell/common.sh"  # link-ok: base package owns the shared shell library
-. "$REPO/linux/wsl/packs.sh"
+. "$REPO/lib/platform/packs.sh"  # link-ok: base package owns the platform library
 . "$REPO/lib/shell/vaults.sh"  # link-ok: base package owns the shared shell library
 plugins=
 while IFS=$'\t' read -r rel src; do
