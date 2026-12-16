@@ -79,9 +79,13 @@ links_load() {
         fi
         if (( in_links == 0 )); then
           # A links key spelled any other way would open a block this reader cannot see: the
-          # literal word misspelled, or any quoted key carrying a backslash escape (this reader
-          # keys on literal spellings only, so an escaped key is one it would silently skip).
-          if [[ $line =~ ^[[:space:]]*\"links\" ]] || [[ $line =~ \"[^\"]*\\[^\"]*\"[[:space:]]*: ]]; then
+          # literal word misspelled, or any key at key position (the first quoted token on the
+          # line) carrying a backslash escape, colon on this line or the next. Manifests are
+          # machine-written in one fixed format and this reader keys on literal spellings only,
+          # so an escaped key anywhere at key position fails loud even when it is not links:
+          # python would read a different key than the loader sees. An escape inside a string
+          # value later on the line is not a key and loads fine.
+          if [[ $line =~ ^[[:space:]]*\"links\" ]] || [[ $line =~ ^[[:space:]]*\"[^\"]*\\[^\"]*\" ]]; then
             echo "links_load: $file:$lineno: malformed links declaration: $line" >&2; return 1
           fi
           continue

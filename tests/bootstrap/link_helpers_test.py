@@ -338,6 +338,43 @@ def test_links_load_fails_on_an_escaped_links_key(tmp_path: Path) -> None:
 
 
 @pytest.mark.slow
+def test_links_load_fails_on_an_escaped_links_key_with_colon_on_the_next_line(tmp_path: Path) -> None:
+    # The colon-agnostic literal guard fails this shape loudly; the escaped spelling must too,
+    # or python sees links+row while the loader loads zero rows at rc 0.
+    text = ('{\n "components": [],\n "lin\\u006bs"\n : {\n  "shared": [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ]\n }\n}\n')
+    repo = manifest_repo(tmp_path, text)
+    result = load_rows(repo, "shared")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert str(repo / "pkg0" / "component.json") in result.stderr, result.stderr
+
+
+@pytest.mark.slow
+def test_links_load_tolerates_an_escaped_quote_colon_inside_a_check_value(tmp_path: Path) -> None:
+    # Outside links the guard keys on the first quoted token only (key position): a check
+    # string whose value carries an escaped quote before a colon is valid JSON the loader
+    # ignores, and the load must succeed with the declared rows.
+    text = ('{\n "components": [\n  {\n   "id": "x",\n   "check": "echo \\"a\\": b"\n  }\n ],\n'
+            ' "links": {\n  "shared": [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ]\n }\n}\n')
+    repo = manifest_repo(tmp_path, text)
+    result = load_rows(repo, "shared")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines() == ["pkg/a.sh", f"{repo}/home/.local/bin/a"], result.stdout
+
+
+@pytest.mark.slow
+def test_links_load_fails_on_an_escaped_non_links_key(tmp_path: Path) -> None:
+    # Manifests are machine-written in one fixed format: an escaped key at key position is a
+    # spelling this reader cannot see (python would read a different key), so it fails loud
+    # even though the key is not links. Escapes inside values load fine (previous test).
+    text = ('{\n "tit\\u006ce": "x",\n "components": [],\n'
+            ' "links": {\n  "shared": [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ]\n }\n}\n')
+    repo = manifest_repo(tmp_path, text)
+    result = load_rows(repo, "shared")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert str(repo / "pkg0" / "component.json") in result.stderr, result.stderr
+
+
+@pytest.mark.slow
 def test_links_load_fails_on_a_duplicate_links_key(tmp_path: Path) -> None:
     text = ('{\n "components": [],\n "links": {\n  "shared": [\n   ["pkg/a.sh", "~/.local/bin/a"]\n  ]\n },\n'
             ' "links": {\n  "shared": [\n   ["pkg/b.sh", "~/.local/bin/b"]\n  ]\n }\n}\n')
