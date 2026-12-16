@@ -272,6 +272,33 @@ def test_wrong_exported_repo_does_not_redirect_owner_probes(world: World) -> Non
     assert (wrong.returncode, wrong.stdout) == (clean.returncode, clean.stdout) == (0, ""), wrong.stdout + wrong.stderr
 
 
+def test_owner_probes_resolve_the_physical_path_through_a_symlink(world: World) -> None:
+    # Executed through a link (the ~/.local/bin shape), the forced REPO must be the checkout
+    # the link resolves to, not the link's folder. Before the fix the gh-guard probe derived
+    # the link's parent, its -ef test failed, and it passed silent rc0.
+    gh_guard_linked(world, broken=False)
+    stub(world.bin / "gh", "exit 0")
+    ahead = f"{world.bin}:{SYSTEM_PATH}"
+    link = world.bin / "probe-git"
+    link.symlink_to(REPO / "git/status.sh")
+    clean = run_check(link, world.home, "gh-guard", path=ahead)
+    wrong = run_check(link, world.home, "gh-guard", path=ahead, env={"REPO": "/nonexistent"})
+    assert (wrong.returncode, wrong.stdout) == (clean.returncode, clean.stdout) and "SHADOW" in clean.stdout, wrong.stdout + wrong.stderr
+    qwen = world.home / ".local/bin/qwen-38"
+    qwen.symlink_to(REPO / "llm/local_llm.py")
+    (world.home / ".local/bin/qwen-40").symlink_to(REPO / "llm/qwen40.py")
+    stub_has_model(world)
+    link = world.bin / "probe-llm"
+    link.symlink_to(REPO / "llm/status.sh")
+    result = run_check(link, world.home, "local-llm", path=ahead, env={"REPO": "/nonexistent"})
+    assert (result.returncode, result.stdout) == (0, ""), result.stdout + result.stderr
+    rex("none")(world, broken=False)
+    link = world.bin / "probe-rex"
+    link.symlink_to(REPO / "rex/status.sh")
+    result = run_check(link, world.home, "rex", path=ahead, env={"REPO": "/nonexistent"})
+    assert (result.returncode, result.stdout) == (0, ""), result.stdout + result.stderr
+
+
 def test_rex_is_checked_only_once_its_config_is_linked(world: World) -> None:
     # Every setting off and no link: the link is the opt-in, so there is nothing to report.
     stub(world.bin / "defaults", "echo 0")

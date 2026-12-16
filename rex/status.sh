@@ -3,7 +3,19 @@
 # Rex drift checks dt runs for the rex component (rex/component.json); rex/setup.sh writes
 # the same settings. Executed, REPO is forced from this file's folder so an inherited
 # wrong REPO cannot redirect the audit; sourced, the caller's REPO stands.
-[[ ${BASH_SOURCE[0]} != "$0" ]] || REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  # Resolve a linked execution to the physical script first (the ~/.local/bin shape), with
+  # plain readlink only: readlink -f is absent on macOS. Physical runs never reach the loop.
+  _src=${BASH_SOURCE[0]}
+  _n=0
+  while [[ -L $_src && $_n -lt 40 ]]; do
+    _dst=$(readlink "$_src") || break
+    [[ $_dst == /* ]] || _dst="$(dirname "$_src")/$_dst"
+    _src=$_dst
+    _n=$((_n + 1))
+  done
+  REPO="$(cd "$(dirname "$_src")/.." && pwd -P)"
+fi
 
 # Rex is a la carte (dt setup --rex, BOM.md): the config link is the opt-in. The app reads
 # these settings when it starts, except Remote Control, which a running app picks up.
