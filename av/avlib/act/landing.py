@@ -511,14 +511,16 @@ _REQUEST_CAP = 200
 
 
 def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any = None,  # noqa: PLR0913
-         changed: Callable[[Path], None] | None = None, request: Any = None) -> Answer:
+         changed: Callable[[Path], None] | None = None, request: Any = None,
+         pid: Any = None, confirm: Any = None) -> Answer:
     """Run `verb` on `bead` in `project`, and answer what came of it. Raises Refused, having run
     nothing, for a verb that is neither a task's action nor a fix, when the tracker cannot be read, and
     for a bead that is not, whole, an id the tracker holds: bd resolves part of an id and reads a
     leading dash as a flag, so it is handed neither. A task's action is refused too when the task's
     state does not offer it now (`_action`). `harness` is the one a Start chose (else the task's own),
     `folder` the one a Trust and start showed, `request` the id of the permission request an Allow or a
-    Deny answers; no other press reads them. `changed` is told the project when an agent's status
+    Deny answers, and for the override_blocker verb `pid` the process it names and `confirm` its confirm;
+    no other press reads them. `changed` is told the project when an agent's status
     changes (the server refreshes the board on it).
     A bead or a request over its cap (`press.BEAD_CAP`, `_REQUEST_CAP`) is refused as one the tracker
     does not hold or the card did not show. A task's action reads the tracker once before its call, in
@@ -528,8 +530,8 @@ def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any =
     is bd's reaper's to take, once its worker is gone.
     A tool that refuses, is missing or runs out of time is an answer, not an exception. Once a call
     was made the board page is refreshed, before the answer."""
-    if not isinstance(verb, str) or (verb not in _CALLS and verb not in ACTIONS):
-        raise Refused(f"a step is one of: {', '.join((*_CALLS, *ACTIONS))}")
+    if not isinstance(verb, str) or (verb not in _CALLS and verb not in ACTIONS and verb != lifecycle.OVERRIDE):
+        raise Refused(f"a step is one of: {', '.join((*_CALLS, *ACTIONS, lifecycle.OVERRIDE))}")
     bead = named(bead)
     if verb in ACTIONS:
         if not all(value is None or isinstance(value, str) for value in (harness, folder)):
@@ -538,6 +540,13 @@ def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any =
             raise Refused("an Allow or a Deny names the permission request the card showed")
         asked = request if verb in ("allow", "deny") else None
         return _action(project, Press(verb, bead, harness or None, folder, changed or show, asked))
+    if verb == lifecycle.OVERRIDE:
+        # No state offers this verb: a blocker is read from the system, not the task's state, so the
+        # service checks the tracker, the pid and the confirm itself (`lifecycle.override_blocker`).
+        try:
+            return lifecycle.override_blocker(project, bead, pid, confirm)
+        finally:
+            show(project)
     held = beads(project)
     if bead not in held:
         raise Refused("the project's tracker holds no such bead")

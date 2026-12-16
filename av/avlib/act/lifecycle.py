@@ -4,7 +4,8 @@ Cancel (cancelling.py) share about a running agent, kept under `LOCK`: the tasks
 (`CANCELLED`), the heartbeat times (`_TOUCHED`) and the Try again sends already taken (`_RETRIED`); the text
 last sent is sent.py's. `_now` is read here by that name, so a test replaces it on this module. A
 step's `press` argument hides the module of that name inside the step: `_fresh_brief`, which takes
-none, is the one that reads `press.call`. A status change is told to its listeners (press.py tells the
+none, is the one that reads `press.call`. It also holds `override_blocker`, the confirm that names the
+pid of a worktree blocker allowed to stay, which the board posts and `av override-blocker` runs. A status change is told to its listeners (press.py tells the
 list hooks.py wires). A /todo plan's
 epic is handed to plans.py where it differs from a task: the worktree its Start works in and its brief. A
 task a merge left behind main is told so with what its agent is continued with
@@ -30,6 +31,7 @@ from avlib.act.press import (
     TIMEOUT,
     Answer,
     Press,
+    Refused,
     ask,
     bring_back,
     named,
@@ -94,6 +96,64 @@ def start(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     return _launch(_Launch(project, bead, run, brief, offer is not None, press.changed))
 
 
+# The verb that confirms a worktree blocker may stay: the board posts it and `av override-blocker` runs
+# it, the one service (`override_blocker`) under both.
+OVERRIDE = "override_blocker"
+
+
+def _uncovered(project: Path, issue: dict, users: list[tuple[str, int]]) -> list[tuple[str, int]]:
+    """The blockers among `users` no recorded override names: every one named spends the record here, a
+    list of pids confirmed for this bead, so the next blocker needs its own confirm (`override_blocker`)."""
+    blocking = procs.blockers(users)
+    if not blocking:
+        return []
+    named = set(runs.blocker_overrides(issue))
+    remaining = [user for user in blocking if user[1] not in named]
+    if not remaining and (kept := runs.forget(project, issue["id"], [runs.BLOCKER_OVERRIDE])):
+        print(f"av: {issue['id']}: its blocker override was not forgotten ({kept.said}): "
+              "the next Resume may start for a pid it named again", flush=True)
+    return remaining
+
+
+def _override_hint(blocking: list[tuple[str, int]]) -> str:
+    """How a refusal for `blocking` says the override: confirming the first pid it names, with the verb."""
+    name, pid = blocking[0]
+    return (f" To start anyway, confirm overriding {name} (pid {pid}) with the override_blocker verb "
+            f"naming that pid, then press again.")
+
+
+def override_blocker(project: Path, bead: Any, pid: Any, confirm: Any = None) -> Answer:
+    """Confirm that the process at `pid` may share `bead`'s worktree, and record it beside the run
+    (`runs.BLOCKER_OVERRIDE`): the next Resume, Reply or Try again starts anyway for a blocker it names,
+    and spends the record. The one service the board's override_blocker step and `av override-blocker`
+    run. Raises Refused, recording nothing, unless `pid` is the pid of a process that blocks the
+    worktree now and `confirm` is True: a shell, an editor or a pid no blocker holds confirms nothing."""
+    bead = named(bead)
+    if isinstance(pid, str) and pid.isdigit():
+        pid = int(pid)
+    if type(pid) is not int or pid <= 0:
+        raise Refused("an override names the pid of the process that blocks the worktree, as the refusal showed it")
+    if confirm is not True:
+        raise Refused("an override is confirmed: confirm overriding the process at that pid first")
+    issue = press.beads(project).get(bead)
+    if issue is None:
+        raise Refused("the project's tracker holds no such bead")
+    run = runs.read(issue)
+    if run is None:
+        return Answer(False, f"Nothing overridden: {bead} was not started from the board: it has no run to act on.")
+    users = procs.users(Path(run.worktree))
+    if isinstance(users, str):
+        return Answer(False, f"Nothing overridden: {users}.")
+    match = [user for user in procs.blockers(users) if user[1] == pid]
+    if not match:
+        return Answer(False, f"Nothing overridden: no process that writes the session works in {run.worktree} at pid {pid} now.")
+    recorded = sorted(set(runs.blocker_overrides(issue)) | {pid})
+    if refused := runs.record_blocker_override(project, bead, recorded):
+        return Answer(False, f"The override could not be recorded ({refused.said}), so it overrides nothing.")
+    return Answer(True, f"Overriding {match[0][0]} (pid {pid}) in {run.worktree}: it is recorded, and the next "
+                         "Resume starts anyway. The override is spent once used.")
+
+
 def _place(project: Path, issue: dict) -> plans.Plan | runs.Refusal | None:
     """Where a plan's epic starts its drive (plans.named), None for a task, or why it starts nothing: plans.py
     refuses what the bead or its DAG names, or the plan's worktree is there already and another process works
@@ -104,7 +164,8 @@ def _place(project: Path, issue: dict) -> plans.Plan | runs.Refusal | None:
     users = procs.users(plan.worktree)
     if isinstance(users, str):
         return runs.Refusal(f"{users}.")
-    return runs.Refusal(f"{teardown.still(users, plan.worktree)}: quit it there, then Start.") if users else plan
+    blocking = _uncovered(project, issue, users)
+    return runs.Refusal(f"{teardown.still(blocking, plan.worktree)}: quit it there, then Start.{_override_hint(blocking)}") if blocking else plan
 
 
 def _made(project: Path, bead: str, plan: plans.Plan | None) -> runs.Run | runs.Refusal:
@@ -393,12 +454,15 @@ def continue_session(project: Path, issue: dict, run: runs.Run, text: str, chang
     if isinstance(restored, Answer):
         return restored
     # A TUI the task was handed to, or one a take runs, writes the session in the worktree while the
-    # board holds no agent: a second process on it would write the same conversation.
+    # board holds no agent: a second process on it would write the same conversation. A shell or an
+    # editor there writes no session (`procs.blockers`), and a confirmed override (`override_blocker`)
+    # names the pids allowed to stay.
     users = procs.users(Path(run.worktree))
     if isinstance(users, str):
         return Answer(False, f"{restored}Nothing resumed: {users}.")
-    if users:
-        return Answer(False, f"{restored}Nothing resumed: {teardown.still(users, run.worktree)}: quit it there, then Resume.")
+    if blocking := _uncovered(project, issue, users):
+        return Answer(False, f"{restored}Nothing resumed: {teardown.still(blocking, run.worktree)}: quit it there, "
+                             f"then Resume.{_override_hint(blocking)}")
     update, unread = owed(project, issue)
     text = after(text, update)
     said = "the task has no session yet"

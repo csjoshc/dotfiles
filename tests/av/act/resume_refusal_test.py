@@ -5,9 +5,11 @@ step. In memory (Host, FakeBd). Pure: no process starts."""
 
 import pytest
 from act_support import Host, Tracker, meta, shown, shown_view
+from avlib import procs, runs
 from avlib.acp import supervisor
 from avlib.act import messages
 from avlib.act.landing import step
+from avlib.act.press import Refused
 
 pytestmark = pytest.mark.pure
 
@@ -107,3 +109,106 @@ def test_resume_refuses_while_another_process_works_in_the_worktree(tracker: Tra
     del host.failed[bead]
     assert step(tracker.project, "resume", bead).done
     assert host.agent(bead)["session"] == session and host.agent(bead)["resumed"]
+
+
+def _worktree(tracker: Tracker, bead: str) -> str:
+    return str(tracker.project / ".worktrees" / bead)
+
+
+def test_a_shell_or_an_editor_in_the_worktree_does_not_stop_a_resume(tracker: Tracker, host: Host):
+    """A shell or an editor whose working directory is in the worktree writes no session: Resume is
+    not refused for one, even a shell whose own command line would run a TUI next."""
+    bead = stopped(tracker, host)
+    session = meta(tracker, bead)["av_session"]
+    host.users[_worktree(tracker, bead)] = [
+        procs.Process("zsh", 5101, None, ("zsh", "-c", "codex resume s-1")),
+        procs.Process("vim", 5102, None, ("vim", "src/main.py")),
+    ]
+
+    answer = step(tracker.project, "resume", bead)
+
+    assert answer.done
+    assert host.agent(bead)["session"] == session and host.agent(bead)["resumed"]
+
+
+@pytest.mark.slow
+def test_an_override_needs_the_blockers_pid_and_a_confirm_and_is_recorded(tracker: Tracker, host: Host):
+    """The override verb: it records the pid it was given, beside the run, only for a confirmed press
+    naming a pid that today blocks the worktree. An agent TUI named is spent by the Resume it lets
+    through; naming a shell records nothing, and naming no pid or confirming nothing records nothing."""
+    bead = stopped(tracker, host)
+    session = meta(tracker, bead)["av_session"]
+    worktree = _worktree(tracker, bead)
+    host.users[worktree] = [("zsh", 4241), ("codex", 4242)]
+    assert runs.blocker_overrides(tracker.bd.beads[bead]) == ()
+
+    # Neither confirm alone, nor a pid alone, nor naming a pid that is no blocker records anything.
+    with pytest.raises(Refused):
+        step(tracker.project, "override_blocker", bead, pid=4242)
+    with pytest.raises(Refused):
+        step(tracker.project, "override_blocker", bead, confirm=True)
+    with pytest.raises(Refused):
+        step(tracker.project, "override_blocker", bead, pid=4242, confirm=False)
+    with pytest.raises(Refused):
+        step(tracker.project, "override_blocker", bead, pid="codex", confirm=True)
+    assert not step(tracker.project, "override_blocker", bead, pid=9999, confirm=True).done
+    assert not step(tracker.project, "override_blocker", bead, pid=4241, confirm=True).done  # the shell
+    assert runs.blocker_overrides(tracker.bd.beads[bead]) == ()
+    assert step(tracker.project, "resume", bead).done is False
+
+    # The blocker's own pid, confirmed: recorded where the board reads it, and the refusal names it.
+    said = step(tracker.project, "resume", bead).said
+    assert "To start anyway, confirm overriding codex (pid 4242)" in said
+    assert step(tracker.project, "override_blocker", bead, pid=4242, confirm=True).done
+    assert runs.blocker_overrides(tracker.bd.beads[bead]) == (4242,)
+
+    # The Resume it was recorded for goes through with the TUI still there, and the record is spent.
+    answer = step(tracker.project, "resume", bead)
+    assert answer.done
+    assert host.agent(bead)["session"] == session and host.agent(bead)["resumed"]
+    assert runs.blocker_overrides(tracker.bd.beads[bead]) == ()
+
+
+@pytest.mark.slow
+def test_an_override_covers_each_blocker_it_names_and_no_other(tracker: Tracker, host: Host):
+    """Two agent TUIs in the worktree, one override: Resume still refuses, and the record stands until
+    the second pid is named too; then the Resume goes through and spends it."""
+    bead = stopped(tracker, host)
+    worktree = _worktree(tracker, bead)
+    host.users[worktree] = [("codex", 4242), ("claude", 4343)]
+
+    assert step(tracker.project, "override_blocker", bead, pid=4242, confirm=True).done
+    assert not step(tracker.project, "resume", bead).done
+    assert runs.blocker_overrides(tracker.bd.beads[bead]) == (4242,)
+
+    assert step(tracker.project, "override_blocker", bead, pid=4343, confirm=True).done
+    assert runs.blocker_overrides(tracker.bd.beads[bead]) == (4242, 4343)
+    assert step(tracker.project, "resume", bead).done
+    assert runs.blocker_overrides(tracker.bd.beads[bead]) == ()
+
+
+def test_av_override_blocker_is_the_same_verb_the_board_runs(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch, capsys):
+    """`av override-blocker <bead> --pid N --confirm` records through the one service the board's
+    override_blocker step runs, and a press without --confirm records nothing."""
+    import av
+
+    bead = stopped(tracker, host)
+    host.users[_worktree(tracker, bead)] = [("codex", 4242)]
+    argv = ["av", "override-blocker", bead, "--pid", "4242", "--repo", str(tracker.project)]
+
+    monkeypatch.setattr("sys.argv", argv)
+    with pytest.raises(SystemExit) as unconfirmed:
+        av.main()
+    assert unconfirmed.value.code != 0
+    assert runs.blocker_overrides(tracker.bd.beads[bead]) == ()
+
+    monkeypatch.setattr("sys.argv", [*argv, "--confirm", "--json"])
+    with pytest.raises(SystemExit) as confirmed:
+        av.main()
+    assert confirmed.value.code == 0
+    import json
+
+    said = json.loads(capsys.readouterr().out)["said"]
+    assert "(pid 4242)" in said
+    assert runs.blocker_overrides(tracker.bd.beads[bead]) == (4242,)
+    assert step(tracker.project, "resume", bead).done
