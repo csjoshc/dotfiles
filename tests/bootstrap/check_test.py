@@ -1,4 +1,4 @@
-"""utils/lib/check.sh owns status-class detection (the brew checks live in packages/brew_status.sh):
+"""The dt checks own status-class detection (the brew, gh-guard, local-LLM and rex checks live with their owners):
 each check is silent on a healthy home and names its class once one thing breaks. The checkout's
 checks run against a throwaway HOME and stub commands.
 """
@@ -18,6 +18,11 @@ import mwg_stub  # noqa: E402
 
 CHECK = REPO / "utils/lib/check.sh"
 BREW_CHECK = REPO / "packages/brew_status.sh"  # link-ok: the brew checks dispatch from their owner
+OWNER_CHECKS = {  # link-ok: these probes dispatch from their owner package, by manifest argv
+    "local-llm": REPO / "llm/status.sh", "local-llm-installed": REPO / "llm/status.sh",
+    "rex": REPO / "rex/status.sh", "rex-installed": REPO / "rex/status.sh",
+    "gh-guard": REPO / "git/status.sh",
+}
 SYSTEM_PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 # Each declared shared+mac pair, source made absolute, then the gh-gate rulebook guard_status compares.
 LINKED_HOME = ('DRY=0 STAMP=test; . lib/shell/common.sh; . lib/shell/links.sh; links_load shared mac; guard_rules_sync >/dev/null\n'
@@ -62,8 +67,8 @@ class World:
         stub(self.home / ".local/bin/modern-web-guidance", mwg_stub.body())
 
     def run(self, name: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-        # brew-shadow moved to packages/brew_status.sh with the brew component; dispatch it there.
-        script = BREW_CHECK if name == "brew-shadow" else self.check
+        # brew-shadow and the owner probes moved to their packages; dispatch them there.
+        script = BREW_CHECK if name == "brew-shadow" else OWNER_CHECKS.get(name, self.check)
         return run_check(script, self.home, name, path=f"{self.bin}:{SYSTEM_PATH}", env=env)
 
 
@@ -257,6 +262,8 @@ def test_rex_is_checked_only_once_its_config_is_linked(world: World) -> None:
 @pytest.mark.pure
 def test_every_problem_word_has_a_case() -> None:
     words = set(re.findall(r'echo "([A-Z]{3,})\s', (REPO / "utils/lib/status.sh").read_text()))
+    for owner in ("git/status.sh", "llm/status.sh", "rex/status.sh"):
+        words |= set(re.findall(r'echo "([A-Z]{3,})\s', (REPO / owner).read_text()))
     words |= set(re.findall(r'echo "pack [^"]* ([A-Z]{3,}) ', (REPO / "utils/lib/packs.sh").read_text()))
     covered = set(BROKEN_HOME) | {str(case.values[2]).split()[0] for case in CASES}
     assert words and words <= covered, f"problem words with no case: {sorted(words - covered)}"

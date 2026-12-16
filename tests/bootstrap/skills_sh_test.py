@@ -1,4 +1,4 @@
-"""utils/lib/skills.sh against a fake skillshare first on PATH and a repo copy holding one pinned skill.
+"""skills/skills.sh against a fake skillshare first on PATH and a repo copy holding one pinned skill.
 
 status exits 1 on a target skillshare reports unsynced, on an empty diff, on a pin whose files are
 missing, changed or behind a symlink, and on a pinned file that holds hidden Unicode; apply names the
@@ -68,7 +68,7 @@ def sha256(text: str) -> str:
 
 
 class Box:
-    """A copy of utils/lib/skills.sh in a git repo of its own with one pinned, untracked skill, and a bin/ holding
+    """A copy of skills/skills.sh in a git repo of its own with one pinned, untracked skill, and a bin/ holding
     the fake skillshare plus the python3, jq and git the script needs, so nothing else on PATH answers."""
 
     def __init__(self, root: Path, template: Path | None = None) -> None:
@@ -77,8 +77,8 @@ class Box:
         if template is not None:
             shutil.copytree(template, root, symlinks=True, dirs_exist_ok=True)
             return
-        (self.repo / "utils/lib").mkdir(parents=True)
-        shutil.copy2(REPO / "utils/lib/skills.sh", self.repo / "utils/lib/skills.sh")
+        (self.repo / "skills").mkdir(parents=True)
+        shutil.copy2(REPO / "skills/skills.sh", self.repo / "skills/skills.sh")
         self.bin.mkdir()
         self.pristine.mkdir()
         (self.bin / "skillshare").write_text(FAKE)
@@ -120,7 +120,7 @@ class Box:
 
     def run(self, *args: str, env: dict[str, str] | None = None,
             cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-        return subprocess.run([str(self.repo / "utils/lib/skills.sh"), *args], env={**self.env(), **(env or {})},
+        return subprocess.run([str(self.repo / "skills/skills.sh"), *args], env={**self.env(), **(env or {})},
                               cwd=cwd or self.repo, capture_output=True, text=True, timeout=60)
 
     def took(self) -> list[str]:
@@ -383,6 +383,7 @@ def test_apply_drops_a_retired_skill_from_a_pack_profile_with_the_real_binary(bo
     (box.bin / "skillshare").symlink_to(SKILLSHARE)
     shutil.rmtree(box.repo / "skills")
     (box.repo / "skills/kept").mkdir(parents=True)
+    shutil.copy2(REPO / "skills/skills.sh", box.repo / "skills/skills.sh")  # the script lives in the tree it rebuilds
     (box.repo / "skills/kept/SKILL.md").write_text("---\nname: kept\ndescription: fixture\n---\n")
     config = box.root / "skillshare.yaml"
     config.write_text(f"sources:\n  skills: {box.repo / 'skills'}\nmode: merge\n"
@@ -429,6 +430,8 @@ def test_apply_restores_a_bumped_pin_with_the_real_binary(box: Box) -> None:
     (box.bin / "skillshare").symlink_to(SKILLSHARE)
     shutil.rmtree(box.repo / "skills")
     (box.repo / "skills").mkdir()
+    shutil.copy2(REPO / "skills/skills.sh", box.repo / "skills/skills.sh")  # the script lives in the tree it rebuilds
+    shutil.copy2(REPO / "skills/skills.sh", box.repo / "skills/skills.sh")  # the script lives in the tree it rebuilds
     config = box.root / "skillshare.yaml"
     config.write_text(f"sources:\n  skills: {box.repo / 'skills'}\nmode: merge\n"
                       f"targets:\n  claude:\n    skills:\n      path: {box.root / 'home/.claude/skills'}\n")
@@ -475,7 +478,7 @@ def test_apply_restores_a_bumped_pin_with_the_real_binary(box: Box) -> None:
     assert (result.returncode, result.stdout) == (0, ""), result.stdout + result.stderr
 
 
-# Start modes: how an agent is launched must not change what utils/lib/skills.sh reads or does.
+# Start modes: how an agent is launched must not change what skills/skills.sh reads or does.
 def start_dirs(box: Box) -> dict[str, Path]:
     """One cwd per way an agent starts: a plain folder, a git repo, a linked worktree, the (sandboxed)
     home, and a folder holding a skillshare/ or .skillshare/ directory."""

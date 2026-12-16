@@ -1,5 +1,26 @@
 {
- "components": [],
+ "components": [
+  {
+   "id": "gh-guard",
+   "title": "the gh guard is the first gh on PATH",
+   "platforms": [
+    "mac",
+    "linux",
+    "wsl"
+   ],
+   "owns": [],
+   "check": [
+    "bash",
+    "git/status.sh",
+    "gh-guard"
+   ],
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "put ~/.local/bin first on PATH in this shell (BOM.md, Git guards)"
+   }
+  }
+ ],
  "unowned": [
   "git/**"
  ],
