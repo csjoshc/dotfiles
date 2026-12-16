@@ -301,6 +301,63 @@ def test_stream_drop_resyncs_without_reload(riddle):
 
 
 
+def test_a_note_edited_while_the_stream_is_down_is_drawn_again_on_reconnect_without_a_reload(riddle):
+    """The note's text changes while the stream is down: on reconnect the page is sent the doc as it
+    is now beside its thoughts, draws the new text in place, and its thought's mark stands on the
+    passage the new text still holds. The watcher alone would not send it: a change first seen after
+    a restart only records the file's time.
+    (This case used to assert the opposite: that a returning stream loaded the page again.)"""
+    riddle.say({"text": "Only on a sorted list.", "quote": BINARY})
+    opened(riddle)
+    riddle.wait(f"{SHOWN} === 1", "the thought's card")
+    riddle.page("focus", FIELD)
+    mark_document(riddle)
+
+    stopped(riddle.server)
+    edited = riddle.note.read_text().replace(
+        "We could cache results per query or per user; I haven't decided.",
+        "We could cache results per query or per user; deciding Friday.",
+    )
+    assert "deciding Friday" in edited
+    riddle.note.write_text(edited)
+    riddle.server.restart()
+
+    riddle.wait(
+        'window.loadedBefore === true && document.querySelector(".av-doc").innerText.includes("deciding Friday")'
+        ' && document.querySelectorAll(\'.rd-mark[data-thought="1"]\').length > 0',
+        "the new text to be drawn in place, with the thought's mark on it",
+    )
+    assert riddle.js("document.activeElement.id") == "rd-field", "the keyboard stayed where it was"
+    assert riddle.js(SHOWN) == 1 and thrown(riddle) == []
+
+
+
+def test_a_note_that_stops_being_a_riddle_while_the_stream_is_down_loads_plain_on_reconnect(riddle):
+    """The note loses its riddle layout while the stream is down: the doc sent on reconnect names the
+    plain layout, so the page loads again into the plain layout, as a live flip already does."""
+    opened(riddle)
+    mark_document(riddle)
+
+    stopped(riddle.server)
+    turned_plain = riddle.note.read_text().split("---\n", 2)[-1]
+    assert not turned_plain.startswith("riddle:")
+    riddle.note.write_text(turned_plain)
+    riddle.server.restart()
+
+    def plain() -> object:
+        try:  # while the page is being replaced there is no document to ask
+            return riddle.js(
+                'window.loadedBefore !== true && !!document.querySelector(".av-doc") && !window.riddlePage'
+                ' && document.querySelector(".av-doc").innerText.includes("Binary search works on any list")'
+            )
+        except AssertionError:
+            return False
+
+    wait_for(plain, "the page to load again plain, with the note's text", seconds=40)
+    assert riddle.js('!!document.querySelector("#rd-root")') is False and thrown(riddle) == []
+
+
+
 def test_with_no_layout_built_the_note_reads_and_the_page_says_how_to_build_it(riddle, built, tmp_path, monkeypatch):
     riddle.say({"text": "By how much at p99?", "quote": P50})
     # A build that holds the board's entry alone, as one made before there was a layout.

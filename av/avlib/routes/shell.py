@@ -369,10 +369,12 @@ class Page(Handler):
             snap = deliver.thread_snapshot(subject)
             snap["replay"] = True
             q.put_nowait(("thread", snap))
-            # A note's thoughts too, so a page that reconnected resyncs in place: its client keeps
-            # the stream open and never loads the page again for a drop. The board opens its own.
+            # A note's thoughts and its current doc too, so a page that reconnected resyncs in place:
+            # its client keeps the stream open and never loads the page again for a drop, and a note
+            # edited or flipped while it was down is drawn as it is now. The board opens its own.
             if row and not board_repos.is_board(row):
                 riddle.replay(row, q)
+                doc_edit.replay(page_id, row)
             # A revoke closes a stream opened before it: checked per event and per ping.
             while q in deliver.SUBSCRIBERS.get(signed, []) and not core.revoked(page_id):
                 try:
