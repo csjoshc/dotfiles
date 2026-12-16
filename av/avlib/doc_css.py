@@ -2,23 +2,69 @@
 markdown doc's rendered text, which `pages._css()` writes into its stylesheet. Held in a module of their
 own so pages.py stays under its line limit.
 
-The palette is theme/palette.json's Tokyo Night, Night and Day; a page, a frame and a drawing all name
+The palette is Tokyo Night, Night and Day, as generated tokens embedded below (emitted from
+theme/palette.json by utils/tools/palette_tokens.py); a page, a frame and a drawing all name
 their colours through what this module writes, and it imports nothing of av.
 """
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
-_REPO = Path(__file__).resolve().parents[2]
+# --- generated palette tokens: begin ---
+TOKYO_NIGHT: dict[str, str] = {
+  "_readme": "av's pages in dark: Tokyo Night's Night. Only av/avlib/pages.py reads it: colour_variables gives each role to a page as a CSS variable, and inks writes a drawing's colours. muted and faint are lighter at Night's own hue so each reaches 4.5:1 on bg_hi; field_edge (3:1 on bg, bg_sunk, bg_raised), error_tint and info_tint are av's own (tests/repo/palette_contrast_test.py). Test roles carry a night. prefix.",
+  "bg": "#1a1b26",
+  "bg_sunk": "#16161e",
+  "bg_raised": "#1f2335",
+  "bg_hi": "#292e42",
+  "line": "#2f334d",
+  "line_strong": "#3b4261",
+  "field_edge": "#606c9f",
+  "error_tint": "#352632",
+  "info_tint": "#262b3f",
+  "fg": "#c0caf5",
+  "fg_soft": "#a9b1d6",
+  "muted": "#9ba0bc",
+  "faint": "#8d95b8",
+  "blue": "#7aa2f7",
+  "cyan": "#7dcfff",
+  "teal": "#1abc9c",
+  "green": "#9ece6a",
+  "yellow": "#e0af68",
+  "orange": "#ff9e64",
+  "red": "#f7768e",
+  "magenta": "#bb9af7"
+}
+TOKYO_NIGHT_DAY: dict[str, str] = {
+  "_readme": "av's pages in light: Tokyo Night Day, role for role, with each role a page uses as text darkened to 4.5:1 on bg and bg_sunk at the same hue (tests/repo/palette_contrast_test.py); Day's own run 2.3 to 4.0:1 on bg_sunk. fg is a neutral ink, not Day's blue, so blue on a page means a link; bg_hi is lighter than Day's so every text role reaches 4.5:1 on it. field_edge, error_tint and info_tint are av's own. Test roles carry a day. prefix.",
+  "bg": "#e1e2e7",
+  "bg_sunk": "#d5d6db",
+  "bg_raised": "#e9e9ed",
+  "bg_hi": "#d4d7e4",
+  "line": "#c8cad6",
+  "line_strong": "#a8aecb",
+  "field_edge": "#6b75a6",
+  "error_tint": "#f7dee3",
+  "info_tint": "#dee9f7",
+  "fg": "#363c49",
+  "fg_soft": "#4c5a8a",
+  "muted": "#4a5a95",
+  "faint": "#525b88",
+  "blue": "#145abb",
+  "cyan": "#006587",
+  "teal": "#0d6957",
+  "green": "#4c6531",
+  "yellow": "#735933",
+  "orange": "#914b00",
+  "red": "#a83246",
+  "magenta": "#781eed"
+}
+# --- generated palette tokens: end ---
 
 
 def _palette() -> tuple[dict[str, str], dict[str, str]]:
-    """Tokyo Night's Night and Day, from the one file that holds them. No colours are kept here for a
-    file that cannot be read: a second palette is one that drifts."""
-    data = json.loads((_REPO / "theme" / "palette.json").read_text())
-    return data["tokyo_night"], data["tokyo_night_day"]
+    """Tokyo Night's Night and Day, from the generated block above. No fallback colours are kept for
+    a role the block lacks: a second-hand palette is one that drifts, so a missing role is a KeyError."""
+    return dict(TOKYO_NIGHT), dict(TOKYO_NIGHT_DAY)
 
 
 # The names pages read before Tokyo Night, each with the palette role it shows now.
@@ -79,7 +125,7 @@ def colour_variables(scope: str = ":root") -> str:
     # A state names a variable, not a colour, so the one rule holds in both themes.
     states = " ".join(f"--st-{state}: var(--{colour});" for state, colour in _STATE_COLOURS.items())
     # How secondary text is told from body text: in Night by its paler colour, and in Day by a
-    # lighter weight and a smaller size as well, since Day's quiet colours sit at AA (theme/palette.json)
+    # lighter weight and a smaller size as well, since Day's quiet colours sit at AA (the generated tokens)
     # and can be no paler. Night's scale is 1 and its quiet weight the body's,
     # so every page in dark draws as it did.
     light = f"""{colours(day)}

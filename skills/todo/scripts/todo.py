@@ -308,10 +308,10 @@ def write_briefs(out: Path, parts: list[tuple[str, str]]) -> str:
 @cache
 def tidy_safety() -> Any:
     """git tidy's worktree-removal guards (durable .agent-local state, live processes), loaded by
-    path because git/ is not a package; cleanup must refuse exactly what git tidy refuses."""
-    spec = importlib.util.spec_from_file_location("todo_tidy_safety", Path(__file__).resolve().parents[3] / "git/tidy.py")
+    path from lib/tools; cleanup must refuse exactly what git tidy refuses."""
+    spec = importlib.util.spec_from_file_location("todo_tidy_safety", Path(__file__).resolve().parents[3] / "lib/tools/tidy.py")
     if spec is None or spec.loader is None:
-        raise TodoError("cannot import git/tidy.py safety guards")
+        raise TodoError("cannot import lib/tools/tidy.py safety guards")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)

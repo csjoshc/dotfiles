@@ -91,7 +91,7 @@ const attentionSaid = (count, urgent) => {
   return urgent ? `${findings}, ${urgent} now` : findings;
 };
 
-export function Header({ state, dispatch }) {
+export function Header({ state, dispatch, down = false, stale = false }) {
   const nowhere = state.repos.length === 0;
   const row = useRef(null);
   const folded = useFolded(row);
@@ -108,6 +108,7 @@ export function Header({ state, dispatch }) {
   const zone = (
     <div id="app-header" ref={row} data-folded={folded || undefined}>
       <RestartNotices restart={state.restart} serving={state.serving} />
+      <StalenessNotices down={down} stale={stale} />
       <div className="seg" role="group" aria-label="View">
         {VIEWS.map(([view, label, tip]) => (
           <Tool
@@ -222,6 +223,35 @@ function RestartNotices({ restart, serving = [] }) {
           {text}
         </span>
       ))}
+    </div>
+  );
+}
+
+// What the page itself knows of its own staleness, beside the server's notices above: the event
+// stream is down and has not reopened, so what is shown may be out of date; or the server now
+// serves a newer build than this page is of, offered with a reload and never taken for it. One
+// polite live region for both, as App's old status wrapper held them, so a drop is announced.
+function StalenessNotices({ down, stale }) {
+  if (!down && !stale) return null;
+  return (
+    <div className="header-notices" role="status" aria-live="polite">
+      {down && (
+        <span
+          id="conn-status"
+          className="header-notice header-notice-error"
+          title="Reconnecting. What the board shows may be out of date."
+        >
+          Reconnecting… What the board shows may be out of date.
+        </span>
+      )}
+      {stale && (
+        <span id="board-stale" className="header-notice header-notice-error">
+          A newer board has been built.
+          <button type="button" onClick={() => location.reload()}>
+            Reload
+          </button>
+        </span>
+      )}
     </div>
   );
 }

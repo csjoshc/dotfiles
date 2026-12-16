@@ -56,7 +56,7 @@ def render(mode="dark", home=None):
                       f"description = {json.dumps('Dotfiles: ' + ' '.join(args))}"])
         if popup:
             lines.extend([f"width = {json.dumps(popup[0])}", f"height = {json.dumps(popup[1])}"])
-    palette = json.loads((ROOT.parents[1] / "theme/palette.json").read_text())
+    palette = json.loads((ROOT / "palette_tokens.json").read_text())  # generated from theme/palette.json
     colors = dict(palette["catppuccin_latte" if mode == "light" else "catppuccin_mocha"])
     if mode == "light":
         colors.update(palette["latte_ink"])

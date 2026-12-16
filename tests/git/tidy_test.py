@@ -1,4 +1,4 @@
-"""git/tidy.py in-process: the decision table, the parsers, the filesystem checks and act().
+"""lib/tools/tidy.py in-process: the decision table, the parsers, the filesystem checks and act().
 
 Nothing here starts a process; tidy_git_test.py runs the same code against real git.
 """
@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "git"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib/tools"))
 import tidy  # noqa: E402
 
 pytestmark = pytest.mark.pure

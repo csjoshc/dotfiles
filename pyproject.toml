@@ -58,7 +58,7 @@ target-version = "py312"
 # git tidy runs on whichever python3 is on PATH, which can be macOS's 3.9.
 # todo.py and its sibling scripts run on the python3 an agent finds, which BOM.md allows to be 3.11.
 # Under py312 the edit ratchet (UP047) asks for a type parameter list; under py311 ruff reports one as invalid syntax.
-per-file-target-version = { "git/tidy.py" = "py39", "skills/todo/scripts/*.py" = "py311" }
+per-file-target-version = { "lib/tools/tidy.py" = "py39", "skills/todo/scripts/*.py" = "py311" }
 
 [tool.ruff.lint]
 # E7 (one statement per line) is off: the WezTerm harness scripts use compact one-liners on purpose.
@@ -90,7 +90,7 @@ explicit_package_bases = true
 # wezterm/herdr/config.py is imported as `config`; the root config/ folder must not shadow it.
 mypy_path = "wezterm/herdr:herdr:av"
 ignore_missing_imports = true
-files = ["av", "git", "harness", "herdr", "iterm2", "lib", "skills", "tests", "wezterm", "wsl", "windows", "utils/tools"]
+files = ["av", "harness", "herdr", "iterm2", "lib", "skills", "tests", "wezterm", "wsl", "windows", "utils/tools"]
 # mypy skips unannotated bodies by default, which would leave most tests and scripts unchecked.
 check_untyped_defs = true
 

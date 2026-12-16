@@ -1,5 +1,6 @@
 """`av board`: keeping a page live (`board/live.py`), refresh and the watcher. Pure."""
 
+import io
 import json
 import os
 import threading
@@ -7,11 +8,14 @@ import time
 from pathlib import Path
 
 import pytest
-from avlib import pulls
+from avlib import pulls, views
 from avlib.acp import client, supervisor
-from avlib.board import live, paths
+from avlib.board import joined, live, paths
+from avlib.board import repos as repos_board
 from avlib.board import state as board_state
-from board_support import _answers, _issue, _started
+from avlib.routes import board_api, board_stream
+from avlib.routes.common import Handler
+from board_support import _answers, _issue, _opened, _shape, _started
 from fake_bd import answer_reads
 
 pytestmark = pytest.mark.pure
@@ -220,4 +224,79 @@ def test_two_writers_of_one_page_each_swap_in_a_whole_page(tmp_path: Path, monke
     assert errors == []
     assert page.read_text() == "a" * 1000
     assert [p.name for p in tmp_path.iterdir()] == ["index.html"]
+
+
+def test_refetch_on_stream_open(tmp_path: Path, monkeypatch):
+    """A stream that opens collects a repo whose snapshot.txt moved while nobody was subscribed:
+    the opening snapshot is refetched, not the views kept from before the move (`_STALE`/`_fill`)."""
+    north = tmp_path / "north"
+    north.mkdir()
+    monkeypatch.setattr(repos_board, "registered", lambda: {north: "north"})
+    monkeypatch.setattr(board_stream, "_signed", lambda: "s")
+    monkeypatch.setattr(board_stream, "_LAST", {})
+    monkeypatch.setattr(board_stream, "_STALE", set())
+    monkeypatch.setattr(board_stream, "_FILLING", {})
+    monkeypatch.setattr(board_stream, "_OPENING", set())
+    titles = iter(["first name", "second name"])
+    monkeypatch.setattr(joined, "collected", lambda project: ("text", _shape([_issue("aa-1", title=next(titles))])))
+
+    assert _opened()["tasks"][0]["title"] == "first name"
+    # The watcher wrote the snapshot while no page was subscribed: `watched` records the move.
+    board_stream._STALE.add("north")
+    assert _opened()["tasks"][0]["title"] == "second name"
+    assert "north" not in board_stream._STALE
+
+
+class _BoardHandler(Handler):
+    """A board.json handler with no socket: its answer's bytes are kept for the test to read."""
+
+    def __init__(self):
+        self.sent = io.BytesIO()
+        self.wfile = self.sent
+
+    def send_response(self, code, message=None):
+        self.code = code
+
+    def send_header(self, *args):
+        pass
+
+    def end_headers(self):
+        pass
+
+    def _reject(self, code, msg):
+        raise AssertionError(f"board.json rejected: {code} {msg}")
+
+
+def test_watcher_staleness_shown_in_header(monkeypatch):
+    """The header shows the staleness the page can know: App's stream state (down, and a newer
+    build stamp after a reopen) passed into Header's notices. The board watcher process itself
+    (`live.watch_running`, the snapshot.txt mtime) is sent by no payload a header notice could
+    arrive by today. This pins the exact key sets of every such route - the event names, the
+    snapshot's top-level and per-repo keys, board.json's keys, the opening snapshot's keys
+    (snapshot plus rules/revision plus the `_VISIBLE` spread) and `_VISIBLE`'s own - so a
+    watcher state added by any of them, under any name, fails here until the header shows it
+    and this test is updated with it, rather than passing under a claim nothing displays."""
+    src = Path(__file__).resolve().parents[2] / "av/web/src"
+    header = (src / "components/Header.jsx").read_text()
+    app = (src / "App.jsx").read_text()
+    assert 'id="conn-status"' in header and 'id="board-stale"' in header
+    assert 'role="status"' in header and 'aria-live="polite"' in header
+    assert "down={down}" in app and "stale={stale}" in app
+
+    assert set(views.EVENTS) == {
+        "snapshot", "task", "agent", "permission", "removed", "repo", "activity", "epics", "restart",
+    }
+    assert set(views.snapshot([])) == {"version", "repos", "tasks", "epics"}
+    assert set(views.snapshot([("r1", "north", None)])["repos"][0]) == {"key", "name", "error", "findings"}
+
+    monkeypatch.setattr(joined, "gather", lambda: [])
+    handler = _BoardHandler()
+    board_api.board_json(handler, "signed", "row", "/board.json")
+    assert set(json.loads(handler.sent.getvalue())) == {"version", "repos", "tasks", "epics", "rules", "revision"}
+
+    assert set(board_stream._VISIBLE) == {"restart", "serving"}
+    assert set(board_stream._VISIBLE["restart"]) == {"state", "version", "reason"}
+    assert set(board_stream._opening_snapshot({})) == {
+        "version", "repos", "tasks", "epics", "rules", "revision", "restart", "serving",
+    }
 

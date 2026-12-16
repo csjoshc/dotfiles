@@ -1,6 +1,7 @@
 """routes/shell.py, who a page answers: a signed id nobody forged, the hostname its shell was given, and
 the same page refused at the old address or under another host. What a served page carries, and the
-snapshot its event stream opens with. In-process servers, no subprocess."""
+snapshot its event stream opens with. In-process servers; the snapshot test is not pure
+since the reconnect replay renders the doc (cmark subprocess), the rest are."""
 
 import http.client
 import json
@@ -10,15 +11,15 @@ from avlib import claude, core, deliver, kinds, render, threads
 from opened import open_page
 from server_support import carried, own_host, page, tags
 
-pytestmark = pytest.mark.pure
 
-
+@pytest.mark.pure
 def test_page_requires_valid_signature(servers):
     c = http.client.HTTPConnection(core.HOST, core.page_port())
     c.request("GET", "/p/forged.id/")
     assert c.getresponse().status == 403
 
 
+@pytest.mark.pure
 def test_no_page_route_answers_a_badly_signed_id(servers, tmp_path):
     subject = tmp_path / "doc.html"
     subject.write_text("<p>x</p>")
@@ -53,6 +54,7 @@ def test_no_page_route_answers_a_badly_signed_id(servers, tmp_path):
     assert [r.text for r in threads.Thread(str(subject)).requests.values()] == ["filed under the real id"]
 
 
+@pytest.mark.pure
 def test_the_old_address_of_an_html_page_redirects_to_its_hostname(servers, tmp_path):
     subject = tmp_path / "report.html"
     subject.write_text("<p>Sales rose.</p>")
@@ -85,6 +87,7 @@ def test_the_old_address_of_an_html_page_redirects_to_its_hostname(servers, tmp_
     assert status >= 400 and location is None
 
 
+@pytest.mark.pure
 def test_no_route_of_a_page_answers_under_another_host(servers, tmp_path, monkeypatch):
     # contract: av/avlib/render.py, render_markdown(path) -> str: the body HTML cmark-gfm prints.
     # cmark-gfm is a process, which a pure test may not start, and the doc's body is not what is read here.
@@ -136,6 +139,7 @@ def test_no_route_of_a_page_answers_under_another_host(servers, tmp_path, monkey
     assert filed(doc) == ["under 127.0.0.1"]
 
 
+@pytest.mark.pure
 def test_a_shell_page_may_not_be_framed(servers, tmp_path, monkeypatch):
     # contract: av/avlib/render.py, render_markdown(path) -> str: the body HTML cmark-gfm prints.
     # cmark-gfm is a process, which a pure test may not start, and the doc's body is not what is read here.
@@ -155,6 +159,7 @@ def test_a_shell_page_may_not_be_framed(servers, tmp_path, monkeypatch):
         assert answer.headers.get_all("Referrer-Policy") == ["same-origin"]
 
 
+@pytest.mark.pure
 def test_a_served_page_carries_the_registry_limits(servers, tmp_path, monkeypatch):
     doc = tmp_path / "plan.md"
     doc.write_text("# Plan\n")

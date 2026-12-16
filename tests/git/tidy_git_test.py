@@ -1,4 +1,4 @@
-"""git/tidy.py against real git: gather, act and the installed `git tidy` entry point.
+"""lib/tools/tidy.py against real git: gather, act and the installed `git tidy` entry point.
 
 One origin, clone and set of worktrees is built per session with `git fast-import` and copied per
 test with `cp -c` (an APFS clone), so a test starts few processes beyond what tidy itself starts.
@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "git"))
+sys.path.insert(0, str(REPO / "lib/tools"))
 import tidy  # noqa: E402
 
 OLD = 7200  # seconds before the build: outside any freshness window
@@ -284,5 +284,5 @@ def test_without_a_working_gh_no_pr_counts_as_merged(built, tools, bin_dir, monk
 @pytest.mark.skipif(not Path("/usr/bin/python3").exists(), reason="no system python3")
 def test_tidy_loads_on_the_system_python3():
     # macOS's is 3.9; ruff's py39 target checks syntax, not what runs at import.
-    r = subprocess.run(["/usr/bin/python3", "-I", str(REPO / "git/tidy.py"), "-h"], capture_output=True, text=True)
+    r = subprocess.run(["/usr/bin/python3", "-I", str(REPO / "lib/tools/tidy.py"), "-h"], capture_output=True, text=True)
     assert (r.returncode, r.stderr) == (2, "usage: git tidy [-n]\n")

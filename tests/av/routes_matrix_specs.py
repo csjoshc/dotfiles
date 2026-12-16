@@ -189,7 +189,7 @@ SPECS: dict[str, Spec] = {
         writes=True, said=("project", "bead"), free=("pid",),
     ),
     "shell GET /": Spec("doc"),
-    "shell GET /events": Spec("doc"),
+    "shell GET /events": Spec("doc", writes=True),  # connecting queues the doc+thoughts replay publish
     "shell GET /asset/": Spec("report", rest="pic.svg", others={"app": 404}),
     "shell GET /client/": Spec("doc", rest="shell.js"),
     "shell GET /board.json": Spec("hub", others=_NOT_THE_BOARD),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write docs/cli/*.md from each CLI's argparse parser; --check exits 1 and names a stale page."""
+"""Write utils/tools/generated/cli/*.md from each CLI's argparse parser; --check names a stale page."""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +10,7 @@ from pathlib import Path
 from types import ModuleType
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / "docs/cli"
+OUT = ROOT / "utils/tools/generated/cli"
 # push_gate.py is a git hook driven by the environment and has no argparse help, so it is not listed.
 # (page, source file, [(heading, parser builder, *builder args)]); the first builder is the page's main command.
 CLIS = (
@@ -134,7 +134,7 @@ def stale(out: Path, pages: dict[str, str]) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="exit 1 and name each page that differs from --help")
-    parser.add_argument("--out", type=Path, default=OUT, help="directory holding the pages (default: docs/cli)")
+    parser.add_argument("--out", type=Path, default=OUT, help="directory holding the pages (default: utils/tools/generated/cli)")
     args = parser.parse_args(argv)
     pages = render()
     if args.check:

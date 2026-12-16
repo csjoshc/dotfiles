@@ -35,11 +35,12 @@ no lock.
 
 from __future__ import annotations
 
+import queue
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import deliver, kinds, render, threads
+from avlib import core, deliver, kinds, render, threads
 from avlib.riddle import acts, checks, store, thoughts
 from avlib.routes import riddle_refusal, riddle_sent, riddle_subject
 
@@ -104,6 +105,31 @@ def _tell(note: Path, subject: str, shown: dict[str, Any]) -> dict[str, Any]:
             for signed in pages:
                 deliver.publish(signed, "thoughts", sent)
     return sent
+
+
+def replay(row: str, q: queue.Queue) -> None:
+    """Sends a page that has just connected its note's thoughts as they are now, so a page whose
+    stream dropped resyncs in place instead of loading again. Only a riddle note is sent any: a plain
+    doc has no thoughts, and the board opens its stream with the whole board.
+
+    The event is the one a write sends (`_tell`), built outside the note's lock and put on the page's
+    queue under it only while the file is still at the revision it shows. A write that lands meanwhile
+    sends its own event first, so this older one is never sent after it. A note or thoughts file that
+    cannot be read sends nothing: the page's own read says why."""
+    try:
+        note = riddle_subject.note(row)
+        raw = note.read_bytes()
+        if riddle_sent.layout(raw) != "riddle":
+            return
+        before = _revision(note)
+        sent = riddle_sent.sent(acts.show(note, raw=raw))
+    except (core.Refused, OSError):
+        return
+    with store.transaction(note):
+        if before is not None and _revision(note) == before:
+            # Marked, so a page that has not dropped yet keeps to its own read: this is a resync for
+            # one that reconnected, not a second source on the first load (shell.js drops it there).
+            q.put_nowait(("thoughts", {**sent, "replay": True}))
 
 
 def _close(subject: str, request: str) -> None:

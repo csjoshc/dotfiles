@@ -7,6 +7,7 @@ import json
 import os
 
 import pytest
+from avlib.riddle import acts
 from browser_support import api_post, wait_for
 from riddle_browser_support import AGENT_BROWSER, DRAWING
 from unhappy_support import (
@@ -32,6 +33,7 @@ from unhappy_support import (
     each,
     elsewhere,
     filed,
+    gen,
     held,
     line,
     listed,
@@ -73,10 +75,16 @@ def test_a_server_that_stops_keeps_the_drafts_and_once_it_is_back_send_files_eac
     riddle.wait(f'{KEPT_TEXT} === "Still being typed"', "the typed text to be kept")
     assert not riddle.kept.exists() and asked(riddle) == []
 
+    before = gen(riddle)
     riddle.server.restart()
-    reloaded(riddle, "the page to load again once the server is back")
+    riddle.wait(
+        f"window.loadedBefore === true && {STORE}.gen > {before}",
+        "the page to resync in place once the server is back, without loading again",
+    )
     assert listed(riddle) == drafts and held(riddle, IDS) == ids
-    assert typed(riddle) == "Still being typed" and line(riddle, "alert") == ""
+    # Nothing was filed while the server was away, so the drafts still wait and the alert to send
+    # them again still stands: a page that resynced in place did not quietly forget its last send.
+    assert typed(riddle) == "Still being typed" and line(riddle, "alert").startswith("No answer came.")
     riddle.page("click", SEND)
     sent(riddle, 3)
     texts = ["Is the beta's traffic like production's?", "Who decides on Friday?", "Still being typed"]
@@ -240,9 +248,13 @@ def test_a_press_while_the_server_is_down_leaves_the_card_as_it_was_and_works_on
     assert each(riddle, f"{CARD} button", "[part.textContent, part.disabled]") == [[name, False] for name in ("open", "show", "Reply", "Resolve", "Dismiss")]
     assert riddle.kept.read_bytes() == stored
 
+    before = gen(riddle)
     riddle.server.restart()
-    reloaded(riddle, "the page to load again once the server is back")
-    riddle.wait(f"{SHOWN} === 1", "the card to be drawn again")
+    riddle.wait(
+        f"window.loadedBefore === true && {STORE}.gen > {before}",
+        "the page to resync in place once the server is back, without loading again",
+    )
+    riddle.wait(f"{SHOWN} === 1", "the card still drawn")
     press(riddle, "Resolve")
     riddle.wait(f'document.querySelector("{CARD} .rd-states")?.textContent.includes("Resolved")', "the card to say it is resolved")
     assert riddle.stored()["thoughts"][0]["state"] == "resolved" and line(riddle, "alert") == ""
@@ -250,7 +262,11 @@ def test_a_press_while_the_server_is_down_leaves_the_card_as_it_was_and_works_on
 
 
 @pytest.mark.riddle_smoke
-def test_a_stream_that_drops_and_returns_loads_the_page_again_with_the_same_thoughts(riddle):
+def test_stream_drop_resyncs_without_reload(riddle):
+    """The stream drops and comes back: the page is sent its thoughts on connect and resyncs in place,
+    with no load, so the keyboard stays where it was. A thought resolved while the stream was down
+    reaches it too, which only the snapshot on connect can bring.
+    (This case used to assert the opposite: that a returning stream loaded the page again.)"""
     riddle.say({"text": "By how much at p99?", "quote": P50, "sketch": {"kind": "flow", "steps": ["Measure", "Compare"]}})
     riddle.say({"text": "Only on a sorted list.", "quote": BINARY})
     riddle.say({"text": "Which Friday?"})
@@ -262,19 +278,83 @@ def test_a_stream_that_drops_and_returns_loads_the_page_again_with_the_same_thou
     assert elsewhere(riddle, 2, "resolve")["ok"] and elsewhere(riddle, 4, "dismiss")["ok"]
     riddle.wait(f'{SHOWN} === 4 && !!document.querySelector("#rd-margin details")', "the page to hear both presses")
     seen = 'JSON.stringify([...document.querySelectorAll("#rd-margin .rd-card, #rd-margin details")].map((part) => part.innerText))'
-    before, stored = riddle.js(seen), riddle.kept.read_bytes()
+    before = riddle.js(seen)
     assert "Resolved" in before and "1 dismissed" in before and "You: This Friday." in before
     # The flow sketch is read in the thread pane, not in the collapsed cell.
     riddle.js('(document.querySelector(\'#rd-margin .rd-card[data-thought="1"] .rd-cell-open\').click(), true)')
     riddle.wait('document.querySelector("#rd-thread-pane")?.innerText.includes("Measure")', "the sketch in the pane")
     riddle.js('(document.querySelector(\'#rd-thread-pane button[aria-label="Close thread"]\').click(), true)')
+    riddle.page("focus", FIELD)
     mark_document(riddle)
 
+    stopped(riddle.server)
+    # With the stream down a thought is resolved in the file itself: no event can carry it, so the
+    # page hears of it only from the thoughts it is sent when it connects again.
+    assert acts.press(riddle.note, 1, "resolve")["thoughts"]
     riddle.server.restart()
-    reloaded(riddle, "the page to load again once its stream is back")
-    riddle.wait(f"{SHOWN} === 4", "the cards to be drawn again")
-    assert riddle.js(seen) == before
-    assert riddle.kept.read_bytes() == stored
+
+    riddle.wait(
+        f'window.loadedBefore === true && {STORE}.thoughts.find((one) => one.id === 1)?.state === "resolved"',
+        "the page to resync from the snapshot, without loading again",
+    )
+    assert riddle.js("document.activeElement.id") == "rd-field", "the keyboard stayed where it was"
+
+
+
+def test_a_note_edited_while_the_stream_is_down_is_drawn_again_on_reconnect_without_a_reload(riddle):
+    """The note's text changes while the stream is down: on reconnect the page is sent the doc as it
+    is now beside its thoughts, draws the new text in place, and its thought's mark stands on the
+    passage the new text still holds. The watcher alone would not send it: a change first seen after
+    a restart only records the file's time.
+    (This case used to assert the opposite: that a returning stream loaded the page again.)"""
+    riddle.say({"text": "Only on a sorted list.", "quote": BINARY})
+    opened(riddle)
+    riddle.wait(f"{SHOWN} === 1", "the thought's card")
+    riddle.page("focus", FIELD)
+    mark_document(riddle)
+
+    stopped(riddle.server)
+    edited = riddle.note.read_text().replace(
+        "We could cache results per query or per user; I haven't decided.",
+        "We could cache results per query or per user; deciding Friday.",
+    )
+    assert "deciding Friday" in edited
+    riddle.note.write_text(edited)
+    riddle.server.restart()
+
+    riddle.wait(
+        'window.loadedBefore === true && document.querySelector(".av-doc").innerText.includes("deciding Friday")'
+        ' && document.querySelectorAll(\'.rd-mark[data-thought="1"]\').length > 0',
+        "the new text to be drawn in place, with the thought's mark on it",
+    )
+    assert riddle.js("document.activeElement.id") == "rd-field", "the keyboard stayed where it was"
+    assert riddle.js(SHOWN) == 1 and thrown(riddle) == []
+
+
+
+def test_a_note_that_stops_being_a_riddle_while_the_stream_is_down_loads_plain_on_reconnect(riddle):
+    """The note loses its riddle layout while the stream is down: the doc sent on reconnect names the
+    plain layout, so the page loads again into the plain layout, as a live flip already does."""
+    opened(riddle)
+    mark_document(riddle)
+
+    stopped(riddle.server)
+    turned_plain = riddle.note.read_text().split("---\n", 2)[-1]
+    assert not turned_plain.startswith("riddle:")
+    riddle.note.write_text(turned_plain)
+    riddle.server.restart()
+
+    def plain() -> object:
+        try:  # while the page is being replaced there is no document to ask
+            return riddle.js(
+                'window.loadedBefore !== true && !!document.querySelector(".av-doc") && !window.riddlePage'
+                ' && document.querySelector(".av-doc").innerText.includes("Binary search works on any list")'
+            )
+        except AssertionError:
+            return False
+
+    wait_for(plain, "the page to load again plain, with the note's text", seconds=40)
+    assert riddle.js('!!document.querySelector("#rd-root")') is False and thrown(riddle) == []
 
 
 

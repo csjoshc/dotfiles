@@ -6,8 +6,9 @@ Every tracked file is scanned except EXEMPT, so a new file with colours cannot s
 until ROLES says which palette roles it uses. A colour shared by two roles (red is also tab.error)
 passes when either is declared.
 The Rex themes are pinned slot by slot: the app imports the files, so nothing else reads them.
-av's pages are in Tokyo Night, which doc_css.colour_variables alone reads from the palette: no av file
-holds a colour.
+av's pages are in Tokyo Night, which doc_css.colour_variables reads from a generated token block
+embedded in doc_css.py itself (emitted from this palette by utils/tools/palette_tokens.py): no av
+module holds an authored colour, and the block is proved byte-equal to the generator's output below.
 """
 import json
 import re
@@ -19,6 +20,17 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 PALETTE = json.loads((ROOT / "theme/palette.json").read_text(encoding="utf-8"))
+
+def _load_palette_tokens():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("palette_tokens_gen", ROOT / "utils/tools/palette_tokens.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_palette_tokens = _load_palette_tokens()  # the generator is the one home of the block markers
 STATUS = PALETTE["agent_status"]
 # hex -> every role name it fills: Catppuccin names, then tab.<kind> and tint.<kind>.
 HEX_ROLES: dict[str, set[str]] = {}
@@ -85,7 +97,13 @@ ROLES = {
 }
 # Not terminal colours: the palette itself, tools that keep their own theme on purpose (AGENTS.md),
 # diagram render themes, and test fixtures, which may use any colour.
-EXEMPT = ("theme/palette.json", "theme/claude-orange.json", "obsidian/", "skills/diagram/palettes/")
+# The generated wezterm token file holds palette hexes by construction; the regeneration test below
+# is its lockstep, so the literal scan skips it by exact path. The generated block in doc_css.py is
+# stripped in colours() for the same reason (its authored remainder still scans).
+EXEMPT = ("theme/palette.json", "theme/claude-orange.json", "obsidian/", "skills/diagram/palettes/",
+          "wezterm/herdr/palette_tokens.json")
+GEN_BEGIN = _palette_tokens.AV_START
+GEN_END = _palette_tokens.AV_END
 # Code and config that a terminal, tmux or prompt reads; prose and SVG docs show colours on purpose.
 CODE = (".py", ".lua", ".sh", ".zsh", ".conf", ".toml", ".json", ".yaml", ".yml", ".ps1", ".js", ".mjs", ".ts")
 HEX = re.compile(r"(?<![0-9A-Za-z])#([0-9A-Fa-f]{6})(?![0-9A-Za-z])")
@@ -98,8 +116,21 @@ def is_test(path: str) -> bool:
     return "tests/" in path or name.startswith("test_") or "_test." in name
 
 
+def strip_generated(text: str) -> str:
+    """`text` without its generated palette block. A begin marker whose end is missing (a diverged
+    copy, a truncated file) raises: silently dropping the authored tail would blind the audit."""
+    if GEN_BEGIN not in text:
+        return text
+    head, _, rest = text.partition(GEN_BEGIN)
+    if GEN_END not in rest:
+        raise ValueError("generated palette block begin marker without its end marker")
+    _, _, tail = rest.partition(GEN_END)
+    return head + tail
+
+
 def colours(path: str) -> set[str]:
-    text = (ROOT / path).read_text(encoding="utf-8")
+    # The generated palette block is stripped: the regeneration test is its lockstep.
+    text = strip_generated((ROOT / path).read_text(encoding="utf-8"))
     return {"#" + h.lower() for h in HEX.findall(text) + ITERM.findall(text)}
 
 
@@ -204,10 +235,47 @@ class PaletteTests(unittest.TestCase):
         [(cursor, cursor_text)] = re.findall(r'cursor_fg = "(#[0-9a-f]{6})", "#[0-9a-f]{6}", "(#[0-9a-f]{6})"', look)
         self.assertEqual(latte[18:20], [f"cursor-color = {cursor}", f"cursor-text = {cursor_text}"])
 
+    def test_generated_tokens_match_the_palette(self):
+        # Regeneration equality: committed tokens are the palette generator's output, byte for byte.
+        # Hand-editing a token file (or a stale one after a palette change) fails here.
+        gen = _palette_tokens
+        rendered = gen.render(PALETTE)
+        self.assertTrue(rendered, "palette token generator rendered no files")
+        for rel, text in rendered.items():
+            with self.subTest(path=rel):
+                committed = (ROOT / rel).read_text(encoding="utf-8")
+                if rel == gen.AV_FILE:  # the av tokens are a block inside doc_css.py, not a whole file
+                    committed = gen.extract_block(committed)
+                self.assertEqual(committed, text,
+                                 f"{rel} is not the palette generator's output; run python3 utils/tools/palette_tokens.py")
+
+    def test_strip_generated_fails_loudly_without_the_end_marker(self):
+        with self.assertRaises(ValueError):
+            strip_generated(f"authored\n{GEN_BEGIN}\n#123456\n")
+        self.assertEqual(strip_generated("no markers\n#123456\n"), "no markers\n#123456\n")
+
+    def test_extract_and_splice_require_unique_line_anchored_markers(self):
+        gen = _palette_tokens
+        block = gen.av_block(PALETTE)
+        # A marker mentioned inside an authored string above the block is not the block's marker.
+        text = f'head = "{gen.AV_START}"\n' + block + "authored tail\n"
+        self.assertEqual(gen.splice(text, block), text)
+        self.assertEqual(gen.splice(gen.splice(text, block), block), gen.splice(text, block))
+        # Duplicate whole-line markers, a missing end, and end-before-begin all fail loudly.
+        for broken in (block + block, f"{gen.AV_START}\nx = 1\n", f"{gen.AV_END}\nx = 1\n{gen.AV_START}\n"):
+            with self.subTest(broken=broken[:30]):
+                with self.assertRaises(ValueError):
+                    gen.extract_block(broken)
+                with self.assertRaises(ValueError):
+                    gen.splice(broken, block)
+        with self.assertRaises(ValueError):  # a replacement without marker lines is not a block
+            gen.splice(text, "TOKYO_NIGHT = {}\n")
+
     @pytest.mark.slow
     def test_av_reads_tokyo_night_through_variables_alone(self):
         self.assertEqual(set(PALETTE["tokyo_night"]), set(PALETTE["tokyo_night_day"]), "a role has a colour in both themes")
-        # Every av file is scanned, so one holding a colour fails until ROLES declares it, and none may
+        # Every av file is scanned (the generated token block in doc_css.py stripped, as regeneration
+        # proves it), so one holding an authored colour fails until ROLES declares it, and none may
         # be: a literal in a page or in the board client is a second palette where a variable is meant.
         self.assertEqual([path for path in ROLES if path.startswith("av/")], [])
 

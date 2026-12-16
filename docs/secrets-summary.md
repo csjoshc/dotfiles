@@ -31,7 +31,7 @@ Store paths and the blank template are in [secrets reference](./secrets-referenc
 
 Access must work on macOS and on Linux under WSL, without depending on macOS Keychain.
 A store is a dotenv file encrypted in place with sops, unlocked by an age key that lives on the machine, so a read never prompts.
-`secrets encrypt <work|personal>` seals a store and creates the key on first use; `secrets edit` changes values; `secrets lint` checks the setup and `secrets describe` shows how a tool gets a variable ([CLI reference](./cli/secrets.md)).
+`secrets encrypt <work|personal>` seals a store and creates the key on first use; `secrets edit` changes values; `secrets lint` checks the setup and `secrets describe` shows how a tool gets a variable ([CLI reference](../utils/tools/generated/cli/secrets.md)).
 The key file keeps values out of greps, backups, commits and an agent's stray read; it does not stop a process running as you.
 Each machine has its own key and its own stores, so the key never leaves the machine: keep any copy under `~/.config/sops/`, where agents cannot read, and not in a cloud password manager.
 Losing the key or the machine means regenerating the tokens and running `secrets encrypt` again.

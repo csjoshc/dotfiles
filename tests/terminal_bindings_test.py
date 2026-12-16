@@ -1,5 +1,6 @@
 """Contract checks for generated terminal shortcut records."""
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -152,6 +153,18 @@ class ArtifactTests(unittest.TestCase):
             # A page the generator stopped writing is stale output.
             (pages / "gone.md").write_text("x", encoding="utf-8")
             self.assertFalse(matrix.artifacts_current({artifact: "old"}, pages))
+
+
+    def test_every_relative_link_in_generated_pages_resolves(self):
+        # Relative links are computed from the pages' location; a moved output tree strands any
+        # link still spelled for the old depth, so resolve every one against the real filesystem.
+        for name, text in matrix.render_markdown(matrix.checked_reference()).items():
+            for target in re.findall(r"\]\(([^)]+)\)", text):
+                target = target.split("#", 1)[0]
+                if not target or target.startswith(("http://", "https://", "mailto:")):
+                    continue
+                self.assertTrue((matrix.PAGES / target).resolve().is_file(),
+                                f"{name}: broken relative link {target}")
 
 
 if __name__ == "__main__":

@@ -85,7 +85,6 @@
   }
  ],
  "deps": [
-  "lib",
-  "theme"
+  "lib"
  ]
 }
