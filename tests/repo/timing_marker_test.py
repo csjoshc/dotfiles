@@ -19,7 +19,7 @@ LIST = REPO / "tests/timing-tests.toml"
 # What test-impact.toml's pytest units pass to pytest: a unit that failed under load would block a push.  link-ok: this test holds the filter the config passes to pytest
 UNITS_FILTER = "not e2e and not timing"
 # What pytest collects from the testpaths in pyproject.toml.
-TEST_FILE = re.compile(r"^(tests|harness/tests|work_template/tests|lib/tests|llm/tests|git/tests|bin/tests|skills/tests)/(.*/)?(test_[^/]*|[^/]*_test)\.py$")
+TEST_FILE = re.compile(r"^(tests|harness/tests|work_template/tests|lib/tests|llm/tests|git/tests|bin/tests|skills/tests|zsh/tests)/(.*/)?(test_[^/]*|[^/]*_test)\.py$")
 FIXTURE = "import pytest\n\n\ndef test_plain():\n    pass\n\n\n@pytest.mark.timing\ndef test_clock():\n    pass\n"
 
 
@@ -68,7 +68,7 @@ def test_every_timing_test_is_listed_and_every_listed_test_is_one():
     # `:(glob)` so a top-level test file matches too, as TEST_FILE's `(.*/)?` allows.
     named = [rel for rel in repo_scan.candidates(
         "timing", untracked=False, pathspecs=[
-            ":(glob)tests/**/*.py", ":(glob)harness/tests/**/*.py", ":(glob)work_template/tests/**/*.py", ":(glob)lib/tests/**/*.py", ":(glob)llm/tests/**/*.py", ":(glob)git/tests/**/*.py", ":(glob)bin/tests/**/*.py", ":(glob)skills/tests/**/*.py",
+            ":(glob)tests/**/*.py", ":(glob)harness/tests/**/*.py", ":(glob)work_template/tests/**/*.py", ":(glob)lib/tests/**/*.py", ":(glob)llm/tests/**/*.py", ":(glob)git/tests/**/*.py", ":(glob)bin/tests/**/*.py", ":(glob)skills/tests/**/*.py", ":(glob)zsh/tests/**/*.py",
         ])
         if TEST_FILE.match(rel)]
     out = pytest_run("--collect-only", "-q", "-m", "timing", *named).stdout if named else ""
