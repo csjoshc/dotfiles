@@ -55,7 +55,7 @@ _links_lt() {
 # refuses anything else at run time. No JSON parser and no external program: builtins only.
 links_load() {
   LINKS_ROWS=()
-  local part file line cur= src dst rows=() kept=() dup=0 i=0 j=0 k=0 key= lineno=0 in_links=0
+  local part file line cur= src dst rows=() kept=() dup=0 i=0 j=0 k=0 key= lineno=0 in_links=0 seen_links=0 seen_parts=
   for part in "$@"; do
     case $part in
       shared|mac|wsl|native) ;;
@@ -66,16 +66,22 @@ links_load() {
     rows=()
     for file in "$REPO"/*/component.json; do
       [[ -e $file ]] || continue
-      cur= in_links=0 lineno=0
+      cur= in_links=0 lineno=0 seen_links=0 seen_parts=
       while IFS= read -r line || [[ -n $line ]]; do
         lineno=$((lineno + 1))
         if [[ $line =~ ^[[:space:]]*\"links\":[[:space:]]*\{[[:space:]]*$ ]]; then
-          in_links=1
+          # JSON keeps only the last duplicate key; this reader refuses to union two blocks.
+          if (( seen_links )); then
+            echo "links_load: $file:$lineno: duplicate links declaration: $line" >&2; return 1
+          fi
+          seen_links=1 in_links=1
           continue
         fi
         if (( in_links == 0 )); then
-          # A links key spelled any other way would open a block this reader cannot see.
-          if [[ $line =~ ^[[:space:]]*\"links\" ]]; then
+          # A links key spelled any other way would open a block this reader cannot see: the
+          # literal word misspelled, or any quoted key carrying a backslash escape (this reader
+          # keys on literal spellings only, so an escaped key is one it would silently skip).
+          if [[ $line =~ ^[[:space:]]*\"links\" ]] || [[ $line =~ \"[^\"]*\\[^\"]*\"[[:space:]]*: ]]; then
             echo "links_load: $file:$lineno: malformed links declaration: $line" >&2; return 1
           fi
           continue
@@ -85,8 +91,9 @@ links_load() {
           if [[ $line =~ ^[[:space:]]*\][[:space:]]*,?[[:space:]]*$ ]]; then cur=; continue; fi
           if [[ $line =~ ^[[:space:]]*\[\"([^\"]+)\",[[:space:]]*\"([^\"]+)\"\][[:space:]]*,?[[:space:]]*$ ]]; then
             src=${BASH_REMATCH[1]} dst=${BASH_REMATCH[2]}
-            if [[ $src == *\\* || $dst == *\\* ]]; then
-              echo "links_load: $file:$lineno: backslash escape in links row: $line" >&2; return 1
+            # A tab would split the stored row at the separator and shift the fields.
+            if [[ $src == *\\* || $dst == *\\* || $src == *$'\t'* || $dst == *$'\t'* ]]; then
+              echo "links_load: $file:$lineno: backslash escape or tab in links row: $line" >&2; return 1
             fi
             if [[ $cur == "$part" ]]; then
               # shellcheck disable=SC2088,SC2016  # literal ~/ prefixes in declared rows, expanded by hand
@@ -102,6 +109,10 @@ links_load() {
         if [[ $line =~ ^[[:space:]]*$ ]]; then continue; fi
         if [[ $line =~ ^[[:space:]]*\"(shared|mac|wsl|native)\":[[:space:]]*\[[[:space:]]*$ ]]; then
           cur=${BASH_REMATCH[1]}
+          case " $seen_parts " in
+            *" $cur "*) echo "links_load: $file:$lineno: duplicate links partition '$cur': $line" >&2; return 1 ;;
+          esac
+          seen_parts="$seen_parts $cur"
           continue
         fi
         if [[ $line =~ ^[[:space:]]*\}[[:space:]]*,?[[:space:]]*$ ]]; then in_links=0; continue; fi
