@@ -116,6 +116,15 @@ def test_needs_you_offers_allow_and_deny_only_for_a_permission():
 
 
 
+def test_done_offers_reopen_like_cancelled():
+    data = _shape([_issue("p-landed", status="closed"), _issue("p-cancelled", status="closed", close_reason=state.CANCEL_REASON)])
+    landed, cancelled = data["issues"]
+    assert state.task_state(landed, data) == "done"
+    assert state.actions(landed, data) == ("reopen",)
+    assert views.task_view(landed, data, "r")["primary"] == "reopen"
+    assert state.actions(cancelled, data) == ("reopen",)
+
+
 def test_layers_count_the_longest_chain_before_an_issue():
     edges = [("a", "b", "blocks"), ("b", "c", "blocks"), ("a", "c", "blocks"), ("e", "e.1", "parent-child")]
     assert state.layers({"a", "b", "c", "e", "e.1", "z"}, edges) == {"a": 0, "b": 1, "c": 2, "e": 0, "e.1": 1, "z": 0}

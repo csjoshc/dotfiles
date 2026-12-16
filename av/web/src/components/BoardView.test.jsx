@@ -1,10 +1,13 @@
 // The Board view drawn alone, over a store state and a dispatch spy: what a press inside it asks.
-import { render } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { initialState, reducer, snapshot } from "../state/store.js";
+import * as api from "../api.js";
+import { initialState, reducer, snapshot, toggleBulk } from "../state/store.js";
 import { RULES as rules, view } from "../test-views.js";
 import { BoardView } from "./BoardView.jsx";
+
+vi.mock("../api.js", () => ({ post: vi.fn(() => ({ done: true, said: "The agent was stopped." })) }));
 
 const board = { version: 1, repos: [{ key: "r1", name: "dotfiles", error: "", findings: [] }], tasks: [view("r1/a")], epics: [], rules };
 
@@ -28,5 +31,20 @@ describe("BoardView", () => {
       uid: null,
       seed: { repo: "r1", parent: "" },
     });
+  });
+
+  it("guards a bulk Stop behind its inline confirm, like a bulk Cancel", async () => {
+    const loaded = [snapshot(board)].reduce(reducer, initialState());
+    const state = reducer(loaded, toggleBulk(loaded.tasks[0].uid));
+    render(<BoardView state={state} dispatch={vi.fn()} tasks={state.tasks} now={0} />);
+    const user = userEvent.setup();
+
+    await user.click(document.getElementById("bulk-stop"));
+    expect(api.post).not.toHaveBeenCalled();
+    await user.click(document.getElementById("bulk-stop-confirm"));
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(api.post).toHaveBeenCalledWith("/act", { task: loaded.tasks[0], verb: "stop" }, undefined);
+    await waitFor(() => expect(document.getElementById("bulk-answers")?.textContent).toContain("done"));
   });
 });

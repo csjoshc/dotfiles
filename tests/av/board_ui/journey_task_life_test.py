@@ -27,7 +27,7 @@ from board_ui_support import in_page as _in_page
 from board_ui_support import js as _js
 from board_ui_support import read
 from board_ui_support import text_of as _text
-from board_waits import armed, until
+from board_waits import armed, close_dialog, stop_now, until
 from browser_support import make_fixtures, wait_for
 from fake_acp import ASK_TOOL, FakeAgent
 
@@ -774,11 +774,11 @@ def test_stop_then_resume(board_at, seeded, posts):
     assert _card(page, short) == ("working", "working")
     waiting = _counts(page)["needs_you"]
 
-    page("click", f"#{drawer}-action-stop")
+    stop_now(page, drawer)  # Stop is guarded behind its confirm, like Cancel
     _moves(page, short, "needs_you", "stopped")
     wait_for(lambda: _chip(page, drawer) == "Stopped", "the chip to read Stopped")
-    assert _counts(page)["needs_you"] == waiting + 1
-    assert _offers(page, drawer)[0] == "Resume" and _filled(page, drawer) == ["Resume"]
+    assert _counts(page)["needs_you"] == waiting + 1 and _offers(page, drawer)[0] == "Resume" and _filled(page, drawer) == ["Resume"]
+    close_dialog(page, "stop")  # the answered dialog stays until closed, as Cancel's does
     shown = _hover(page, short)
     assert (shown["label"], shown["verb"], shown["words"]) == ("Stopped", "resume", "Resume")
     assert posts.verbs() == ["stop"] and not supervisor.holds(f"sess-{bead}")

@@ -332,11 +332,11 @@ ACTIONS = {
     ),
     "cancel": (
         "Cancel",
-        "After a confirm panel, stops the agent, closes any PR, removes the worktree and keeps the branch on GitHub and "
-        "on this machine. A worktree with uncommitted files is kept, and the files named. A plan's epic closes its live "
+        "After a confirm panel, stops the agent, closes any PR, removes the worktree and keeps the branch on this "
+        "machine, and on GitHub where it was pushed. A worktree with uncommitted files is kept, and the files named. A plan's epic closes its live "
         "tickets first. Reopen brings the task back, and a plan's epic the tickets its Cancel closed.",
     ),
-    "reopen": ("Reopen", "Puts the cancelled task back to Stopped (its branch exists) or Ready (it never started)."),
+    "reopen": ("Reopen", "Puts the task back to Stopped (its branch exists) or Ready (it never started)."),
     "take_back": (
         "Reclaim",
         "Forgets a hand-off to a terminal whose command was never pasted, so the board holds the task again. "
@@ -356,10 +356,10 @@ _OFFERS = {
     "working": ("reply", "diff", "open", "terminal", "stop", "cancel"),
     "failed": ("try_again", "diff", "cancel"),
     "stopped": ("resume", "reply", "diff", "open", "terminal", "cancel"),
-    "done": (),
+    "done": ("reopen",),
     "cancelled": ("reopen",),
 }
-# The filled buttons of each state: what moves the task on. Starting, Waiting and Done have none,
+# The filled buttons of each state: what moves the task on. Starting and Waiting have none,
 # and a Reply is filled only where it is what the agent waits for.
 PRIMARY = {
     "ready": ("start", "trust_start"),
@@ -369,6 +369,7 @@ PRIMARY = {
     "failed": ("try_again",),
     "stopped": ("resume",),
     "in_review": ("allow", "deny", "merge"),
+    "done": ("reopen",),
     "cancelled": ("reopen",),
 }
 

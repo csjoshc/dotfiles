@@ -1,7 +1,7 @@
 """The drawer's look at a desktop's size (1280 by 800) in a real Chrome driven by agent-browser: its
-action bar (no marks beside the buttons, a tip that waits for the focus and goes at Esc, Cancel on a
-line of its own), its fields (plain values, links only where a press opens something, a worktree's path
-on one line), the brief that folds, the reason no agent can start shown whole, and the filter's menus.
+action bar (no marks beside the buttons, a tip that waits for the focus and goes at Esc, Cancel and Stop
+on a line of their own), its fields (plain values, links only where a press opens something, a worktree's
+path on one line), the brief that folds, the reason no agent can start shown whole, and the filter's menus.
 The seeded board and the page come from this directory's conftest.
 """
 
@@ -73,12 +73,14 @@ def test_cancel_has_a_line_of_its_own_and_no_row_holds_one_button_alone(board_at
         bar, cancel_id = f"{drawer}-actions", f"{drawer}-action-cancel"
         wait_for(lambda p=page, c=cancel_id: _in_page(p, c), f"the bar of {state}")
         rows = _js(page, ROWS.replace("BAR", bar))
-        moving = [action for action in view["actions"] if action["verb"] not in ("cancel", "allow", "deny")]
+        verbs = [action["verb"] for action in view["actions"]]
+        moving = [action for action in view["actions"] if action["verb"] not in ("cancel", "stop", "allow", "deny")]
         assert sum(len(row) for row in rows) == len(moving), (state, rows)
         assert len(moving) < 2 or all(len(row) > 1 for row in rows), (state, rows)
         cancel, line = _box(page, f"#{drawer}-action-cancel"), _box(page, f"#{bar} .action-undoes")
         others = _js(page, f"document.querySelectorAll('#{bar} .action-undoes .action-button').length")
-        assert others == 1, state
+        # Cancel and Stop share the undoes line where the state offers Stop (Working), else Cancel alone.
+        assert others == (2 if "stop" in verbs else 1), state
         assert abs(cancel["right"] - line["right"]) < 1, (state, cancel, line)
         assert cancel["top"] >= max(_box(page, f"#{drawer}-action-{moving[0]['verb']}")["bottom"], 0), state
 

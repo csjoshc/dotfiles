@@ -100,6 +100,8 @@ def cancel_plan(project: Path, bead: Any) -> dict:
         "worktree": run.worktree if run and Path(run.worktree).exists() else "",
         "kept": kept,
         "branch": run.branch if run else "",
+        # Whether origin holds the branch: the panel promises GitHub only where this is true.
+        "origin": bool(run and on_origin(project, run.branch)),
     } | ({} if under is None else {"children": [{"id": i["id"], "title": i["title"]} for i in under]})
 
 

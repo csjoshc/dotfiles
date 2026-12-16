@@ -186,7 +186,7 @@ def test_cancel_closes_the_pull_and_the_worktree_and_keeps_the_branch(tracker: T
     plan = cancelling.cancel_plan(tracker.project, bead)
     worktree = str(tracker.project / ".worktrees" / bead)
     assert plan == {"agent": True, "pull": {"number": 7, "url": "https://example.test/pull/7"}, "worktree": worktree, "kept": [],
-                    "branch": f"task/{bead}"}
+                    "branch": f"task/{bead}", "origin": True}
     assert host.ran == [] and len(host.agents) == 1  # the plan reads, and runs nothing
     answer = step(tracker.project, "cancel", bead)
     assert answer.done and "Pull request #7 was closed." in answer.said
@@ -213,6 +213,9 @@ def test_cancel_names_origin_only_when_it_has_the_branch(tracker: Tracker, host:
     for bead in (pushed, local):
         assert step(tracker.project, "start", bead).done
     host.origin.add(f"task/{pushed}")  # its agent pushed the branch; the other never did
+    # The plan the dialog shows carries the same split: origin only where the branch was pushed.
+    assert cancelling.cancel_plan(tracker.project, pushed)["origin"] is True
+    assert cancelling.cancel_plan(tracker.project, local)["origin"] is False
 
     said = {bead: step(tracker.project, "cancel", bead).said for bead in (pushed, local)}
 

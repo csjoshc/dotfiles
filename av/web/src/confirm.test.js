@@ -104,7 +104,7 @@ describe("cancelPlanOf, cancelSays, and cancelBody", () => {
       "Its agent is stopped.",
       "Pull request #42 is closed.",
       "Its worktree at /tmp/wt is kept: it holds files that are not committed: dirty.txt.",
-      "Its branch task/dot-1 stays, here and on GitHub.",
+      "Its branch task/dot-1 stays here.",
       "Its live plan tickets are cancelled: dot-1.1 (Subtask).",
     ]);
     expect(cancelSays(cancelPlanOf("dot-2", { agent: false, pull: null, worktree: "/tmp/clean", kept: [], branch: "" }))).toEqual([
@@ -117,6 +117,14 @@ describe("cancelPlanOf, cancelSays, and cancelBody", () => {
       "It has no open pull request.",
       "It has no worktree.",
     ]);
+    // The branch sentence is true in both outcomes: on GitHub only where origin holds the branch.
+    expect(cancelSays(cancelPlanOf("dot-1", { ...validCancel, origin: true }))[3]).toBe(
+      "Its branch task/dot-1 stays, here and on GitHub.",
+    );
+    expect(cancelSays(cancelPlanOf("dot-1", { ...validCancel, origin: false }))[3]).toBe(
+      "Its branch task/dot-1 stays here.",
+    );
+    expect(cancelPlanOf("dot-1", { ...validCancel, origin: "yes" })).toBeNull();
   });
 
   it("builds cancelBody", () => {
