@@ -25,7 +25,7 @@ CC_RULES_SRC=$REPO/config/cc-safety-net/rules  # link-ok: the root installer nam
 GITCONFIG_SRC=$REPO/git/gitconfig  # link-ok: the caller names the files the base libraries install
 VAULT_IGNORE_SRC=$REPO/obsidian/vault.gitignore  # link-ok: the caller names the files the base libraries install
 MCP_TEMPLATE_SRC=$REPO/skills/sync/references/mcp.example.json  # link-ok: the caller names the files the base libraries install
-SKILLS_LIB=utils/lib/skills.sh  # link-ok: the caller names the files the base libraries install
+SKILLS_LIB=skills/skills.sh  # link-ok: the caller names the files the base libraries install
 PACKS_LIB=$REPO/utils/lib/packs.sh  # link-ok: the caller names the files the base libraries install
 FREEBBUFF_BUILD_SRC=$REPO/freebuff/build-herdr.sh  # link-ok: the caller names the files the base libraries install
 . "$REPO/linux/wsl/packages.sh"
@@ -39,7 +39,8 @@ link_to "$REPO/utils/tools/dt.py" "$HOME/.local/bin/dt" backup
 # Rex is a la carte (BOM.md): its config link is the opt-in, and the Linux server reads it.
 if ((REX)); then
   . "$REPO/utils/lib/status.sh"
-  . "$REPO/utils/lib/rex.sh"
+  . "$REPO/rex/status.sh"  # link-ok: the caller names the files the setup libraries install
+  . "$REPO/rex/setup.sh"  # link-ok: the caller names the files the setup libraries install
   rex_setup
 fi
 # Keep the inference endpoint profile available on every WSL machine; model files remain opt-in.

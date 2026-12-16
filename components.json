@@ -25,8 +25,7 @@
    ],
    "installed": "rex-installed",
    "owns": [
-    "rex/**",
-    "utils/lib/rex.sh"
+    "rex/**"
    ],
    "check": "rex",
    "apply": null,
@@ -51,12 +50,11 @@
     "wsl"
    ],
    "owns": [
-    "skills/**",
-    "utils/lib/skills.sh"
+    "skills/**"
    ],
    "check": "skills",
    "apply": [
-    "utils/lib/skills.sh",
+    "skills/skills.sh",
     "apply"
    ],
    "activate": {

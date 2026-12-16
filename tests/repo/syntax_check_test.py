@@ -1,4 +1,4 @@
-"""utils/tools/syntax_check.py: every JavaScript script this repo ships is an ES module, and node
+"""obsidian/syntax_check.py: every JavaScript script this repo ships is an ES module, and node
 parses it as one whatever its suffix; a PowerShell script is parsed with its path handed over safely."""
 import shutil
 import sys
@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "utils" / "tools"))
+sys.path.insert(0, str(ROOT / "obsidian"))
 import syntax_check  # noqa: E402
 
 needs_node = pytest.mark.skipif(not shutil.which("node"), reason="missing: node")
