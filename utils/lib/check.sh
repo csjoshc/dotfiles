@@ -9,8 +9,6 @@ CC_RULES_SRC=$REPO/config/cc-safety-net/rules  # link-ok: the caller names the f
 VAULT_IGNORE_SRC=$REPO/obsidian/vault.gitignore  # link-ok: the caller names the files the base libraries install
 # shellcheck disable=SC2034  # read by lib/platform/packs.sh and lib/platform/shell.sh
 PACKS_LIB=$REPO/utils/lib/packs.sh  # link-ok: the caller names the files the base libraries install
-# shellcheck disable=SC2034  # read by lib/platform/shell.sh
-GITCONFIG_SRC=$REPO/git/gitconfig  # link-ok: the caller names the files the base libraries install
 # shellcheck disable=SC2034  # read by lib/shell/common.sh  # link-ok: base package owns the shared shell library
 STAMP=none DRY=0
 . "$REPO/lib/shell/common.sh"
