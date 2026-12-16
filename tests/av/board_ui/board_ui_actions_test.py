@@ -571,12 +571,11 @@ def test_open_during_turn_hands_off_one_writer(board_at, seeded, posts, tmp_path
     wait_for(lambda: _in_page(page, f"{drawer}-action-open"), "the Open button")
     assert "Open" in _text(page, f"{drawer}-action-open")
     assert "Copy attach command" in _text(page, f"{drawer}-action-terminal")
-    page("screenshot", str(tmp_path / "open-held.png"))
-    assert (tmp_path / "open-held.png").stat().st_size > 0
+    page("screenshot", str(tmp_path / "open-held.png")); assert (tmp_path / "open-held.png").stat().st_size > 0
+    # First launch blocked (stub answers no window): the hand-off still lands; the press must say so.
     _js(page, "window.avOpened=[]; window.open=(url)=>{window.avOpened.push(url); return null;}")
 
     page("click", f"#{drawer}-action-open")
-
     # The hand-off lands first: marker cut (a turn was running) and this server holds no agent.
     meta = lambda: seed.repos[0].tracker.bd.beads[bead]["metadata"]
     wait_for(lambda: meta().get("av_terminal") == "cut", "the hand-off marker to be recorded")
@@ -588,7 +587,14 @@ def test_open_during_turn_hands_off_one_writer(board_at, seeded, posts, tmp_path
         run["av_worktree"], "codex", run["av_session"], "continue"), asked
     assert not supervisor.holds(run["av_session"])
     assert [body["verb"] for body in posts.made("/act")] == ["open"]
+    # Nothing launched, and the refusal says why with the fallback named: a toast in the page's words.
+    wait_for(lambda: any("blocked" in said and "Copy attach command" in said for said in _toasts(page)), "the blocked-launch toast")
+    # A re-press answers the same link (the hand-off is already on record); this launch goes through.
+    _js(page, "window.open=(url)=>{window.avOpened.push(url); return {};}")
     _refresh(seed.repos[0])
+    page("click", f"#{drawer}-action-open")
+    wait_for(lambda: _js(page, "window.avOpened?.length") == 2, "the second launch")
+    assert _js(page, "window.avOpened[1]") == _js(page, "window.avOpened[0]")
+    assert [body["verb"] for body in posts.made("/act")] == ["open", "open"]
     wait_for(lambda: "Handed to a terminal" in _text(page, f"{drawer}-handoff"), "the hand-off chip to show")
-    page("screenshot", str(tmp_path / "open-handed.png"))
-    assert (tmp_path / "open-handed.png").stat().st_size > 0
+    page("screenshot", str(tmp_path / "open-handed.png")); assert (tmp_path / "open-handed.png").stat().st_size > 0

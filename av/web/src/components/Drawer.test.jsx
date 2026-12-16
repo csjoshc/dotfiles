@@ -7,7 +7,9 @@ import * as api from "../api.js";
 import { severalRepos, shortId } from "../state/names.js";
 import { detail, initialState, openDrawer, reducer, snapshot } from "../state/store.js";
 import { RULES as rules, view as makeView } from "../test-views.js";
+import { bindActions } from "../actions.js";
 import { Drawer } from "./Drawer.jsx";
+import { Toasts } from "./Toasts.jsx";
 import { Merge } from "./MergeDialog.jsx";
 
 vi.mock("../api.js", () => ({ task: vi.fn(() => new Promise(() => {})), board: () => new Promise(() => {}), post: vi.fn() }));
@@ -177,7 +179,7 @@ describe("Drawer", () => {
       ],
     });
     const link = "av-attach://open?v=1&machine=0123456789abcdef0123456789abcdef&host=mac.tail1.ts.net&user=josh&cwd=/tmp/wt&harness=codex&session=abc123";
-    const opened = vi.fn(() => null);
+    const opened = vi.fn(() => ({}));
     window.open = opened;
     api.post.mockResolvedValueOnce({ done: false, said: "its agent is still held" });
     const { container } = drawn([task], task, empty(task));
@@ -192,6 +194,42 @@ describe("Drawer", () => {
     api.post.mockResolvedValueOnce({ done: true, said: link });
     fireEvent.click(container.querySelector("#drawer-1-action-open"));
     await waitFor(() => expect(opened).toHaveBeenCalledWith(link, "_blank", "noopener"));
+  });
+
+  it("names the Copy attach fallback when the browser blocks the Open launch", async () => {
+    const task = view(1, {
+      state: "working",
+      column: "working",
+      label: "Working",
+      actions: [
+        { verb: "reply", label: "Reply", primary: true, disabled: "", tip: "Sends your text." },
+        { verb: "open", label: "Open", primary: false, disabled: "", tip: "Opens a terminal on this conversation." },
+        { verb: "terminal", label: "Copy attach command", primary: false, disabled: "", tip: "Copies the attach command." },
+      ],
+    });
+    const link = "av-attach://open?v=1&machine=0123456789abcdef0123456789abcdef&host=mac.tail1.ts.net&user=josh&cwd=/tmp/wt&harness=codex&session=abc123";
+    // The hand-off lands server-side, then the browser refuses the window: no window came back.
+    const opened = vi.fn(() => null);
+    window.open = opened;
+    const sent = [];
+    bindActions((action) => sent.push(action));
+    api.post.mockResolvedValue({ done: true, said: link });
+    const { container } = drawn([task], task, empty(task));
+
+    fireEvent.click(container.querySelector("#drawer-1-action-open"));
+
+    await waitFor(() => expect(opened).toHaveBeenCalledWith(link, "_blank", "noopener"));
+    const settledOpen = sent.filter((action) => action.type === "settled" && action.verb === "open");
+    expect(settledOpen).toHaveLength(1);
+    expect(settledOpen[0].done).toBe(false);
+    expect(settledOpen[0].said).toContain("blocked");
+    expect(settledOpen[0].said).toContain("Copy attach command");
+    // The refusal renders where every refusal does: a toast naming the same-link fallback.
+    const state = sent.reduce(reducer, initialState());
+    const toasts = render(<Toasts state={state} dispatch={vi.fn()} />);
+    const alert = toasts.container.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain("blocked");
+    expect(alert?.textContent).toContain("Copy attach command");
   });
 
   it("copies by an icon button that names itself in its label", () => {
