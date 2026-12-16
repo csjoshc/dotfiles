@@ -55,26 +55,66 @@ class Process(tuple[str, int]):
     """A process as a listing of a worktree's processes names it, (name, pid), which also says who leads it:
     `leaders` is (its process group, its session), None when the system would not say, the process having
     ended since it was listed. A listing of plain (name, pid) pairs, as a test gives one, says of no process
-    who leads it. It carries its argv and what `classify` reads from it (`argv`, `kind`) too."""
+    who leads it. It carries its argv and what `classify` reads from it (`argv`, `kind`) too, and its
+    identity beyond the pid: `started`, the platform's start-time token where one is given ("" where the
+    platform gives none, as on the Mac), and `exe`, the executable's path where one is read."""
 
     leaders: tuple[int, int] | None
     argv: tuple[str, ...]
     kind: str
+    started: str
+    exe: str
 
-    def __new__(cls, name: str, pid: int, leaders: tuple[int, int] | None, argv: Iterable[str] = ()) -> Process:
+    def __new__(cls, name: str, pid: int, leaders: tuple[int, int] | None, argv: Iterable[str] = (),  # noqa: PLR0913
+                started: str = "", exe: str = "") -> Process:
         made = super().__new__(cls, (name, pid))
         made.leaders = leaders
         made.argv = tuple(argv)
         made.kind = classify(name, made.argv)
+        made.started = started
+        made.exe = exe
         return made
 
 
-def process(name: str, pid: int, argv: Iterable[str] = ()) -> Process:
+def process(name: str, pid: int, argv: Iterable[str] = (), started: str = "", exe: str = "") -> Process:
     """The process `pid` for a listing, with who leads it as the system says now."""
     try:
-        return Process(name, pid, (os.getpgid(pid), os.getsid(pid)), argv)
+        return Process(name, pid, (os.getpgid(pid), os.getsid(pid)), argv, started, exe)
     except OSError:  # it ended since it was listed
-        return Process(name, pid, None, argv)
+        return Process(name, pid, None, argv, started, exe)
+
+
+def _identity_fields(user: tuple[str, int]) -> tuple[str, str, str, str]:
+    """(pid, started, comm, exe) of a listing row: what tells this process from a later process the OS
+    gave the same pid. A plain (name, pid) row has no started or exe to give; argv[0] stands in for the
+    exe path where no exe was read (on the Mac it is the executable path libproc resolved)."""
+    argv = getattr(user, "argv", ()) or ()
+    exe = getattr(user, "exe", "") or (argv[0] if argv else "")
+    return (str(user[1]), str(getattr(user, "started", "") or ""), _binary(user[0]), exe)
+
+
+def identity(user: tuple[str, int]) -> str:
+    """The token that names this process, for a record that must not cover a recycled pid later."""
+    return ":".join(_identity_fields(user))
+
+
+def identity_matches(token: str, user: tuple[str, int]) -> bool:
+    """Whether a recorded `identity` token names `user`: the pid, and every field the token holds, must
+    match -- a field left empty recorded nothing to disagree with. A token with fewer fields is a legacy
+    bare pid, which recorded no identity and matches nothing."""
+    fields = token.split(":", 3)
+    if len(fields) < 4:
+        return False
+    current = _identity_fields(user)
+    return fields[0] == current[0] and all(not held or held == now for held, now in zip(fields[1:], current[1:], strict=True))
+
+
+def matching(tokens: Iterable[str], users: Iterable[tuple[str, int]]) -> tuple[list[str], list[tuple[str, int]]]:
+    """(the recorded tokens some user matches, the users no token matches): the covered and the uncovered."""
+    held = list(tokens)
+    users = list(users)
+    return ([token for token in held if any(identity_matches(token, user) for user in users)],
+            [user for user in users if not any(identity_matches(token, user) for token in held)])
 
 
 def kind(user: tuple[str, int]) -> str:
@@ -123,22 +163,29 @@ def users(worktree: Path) -> list[tuple[str, int]] | str:
     found: list[tuple[str, int]] = []
     for pid, name, cwd, *rest in listed:
         if Path(cwd) == root or root in Path(cwd).parents:
-            found.append(process(name, pid, rest[0] if rest else ()))
+            # A listing row's identity fields are optional in older rows: absent reads as "".
+            found.append(process(name, pid, rest[0] if rest else (), rest[1] if len(rest) > 1 else "",
+                                 rest[2] if len(rest) > 2 else ""))
     return found
 
 
-def _listing() -> list[tuple[int, str, str, tuple[str, ...]]] | str:
-    """(pid, name, working directory, argv) of each process this user may read, this server left out; or why
-    they could not be listed. Linux reads /proc (its cmdline is the argv), a Mac asks libproc what lsof's
-    `-d cwd` reads, which gives the executable path only: no argument words, so a node adapter reads other."""
+def _listing() -> list[tuple[int, str, str, tuple[str, ...], str, str]] | str:
+    """(pid, name, working directory, argv, started, exe) of each process this user may read, this server
+    left out; or why they could not be listed. Linux reads /proc (its cmdline is the argv, its stat the
+    start time, its exe link the executable), a Mac asks libproc what lsof's `-d cwd` reads, which gives
+    the executable path only: no argument words, so a node adapter reads other, and no start time."""
     if sys.platform.startswith("linux"):
-        found: list[tuple[int, str, str, tuple[str, ...]]] = []
+        found: list[tuple[int, str, str, tuple[str, ...], str, str]] = []
         for proc in Path("/proc").iterdir():
             if not proc.name.isdigit() or int(proc.name) == os.getpid():
                 continue
             try:
+                try:
+                    exe = os.readlink(proc / "exe")
+                except OSError:  # gone, or another user's: no exe to give
+                    exe = ""
                 found.append((int(proc.name), (proc / "comm").read_text().strip(), os.readlink(proc / "cwd"),
-                              _cmdline(proc / "cmdline")))
+                              _cmdline(proc / "cmdline"), _starttime(proc / "stat"), exe))
             except OSError:  # gone, or another user's
                 continue
         return found
@@ -149,6 +196,17 @@ def _listing() -> list[tuple[int, str, str, tuple[str, ...]]] | str:
     except OSError as e:  # no libproc to load, or it listed nothing
         return f"av could not list the processes that work in it: {e}"
     return [row for row in listed if row[0] != os.getpid()]
+
+
+def _starttime(stat: Path) -> str:
+    """Field 22 of a /proc stat: the process's start time in clock ticks since boot, which no later
+    process given this pid shares. The comm in parens may hold spaces and parens, so the fields are
+    read after its last ')': state is the first there, starttime the 20th. "" when it cannot be read."""
+    try:
+        rest = stat.read_text().rsplit(")", 1)[1].split()
+    except (OSError, IndexError):  # gone since it was listed, or no comm parens to split past
+        return ""
+    return rest[19] if len(rest) > 19 else ""
 
 
 def _cmdline(path: Path) -> tuple[str, ...]:
@@ -164,9 +222,11 @@ def _cmdline(path: Path) -> tuple[str, ...]:
 _VNODEPATHINFO, _VNODE_INFO, _MAXPATHLEN = 9, 152, 1024
 
 
-def _mac_processes() -> list[tuple[int, str, str, tuple[str, ...]]]:
-    """(pid, name, working directory, argv) of each process libproc lets this user read: the others answer nothing.
-    Raises OSError when libproc lists none at all: this process is always there, so that call failed."""
+def _mac_processes() -> list[tuple[int, str, str, tuple[str, ...], str, str]]:
+    """(pid, name, working directory, argv, started, exe) of each process libproc lets this user read: the
+    others answer nothing. No start time is taken: the libproc calls used here give none, so a Mac row's
+    identity is pid, comm and exe path, and a recycled pid relaunching the same binary is indistinguishable
+    there (Linux's start time closes that window). Raises OSError when libproc lists none at all."""
     lib = ctypes.CDLL("/usr/lib/libproc.dylib")
     lib.proc_listallpids.argtypes = [ctypes.c_void_p, ctypes.c_int]
     lib.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
@@ -182,13 +242,14 @@ def _mac_processes() -> list[tuple[int, str, str, tuple[str, ...]]]:
     info = ctypes.create_string_buffer(2 * (_VNODE_INFO + _MAXPATHLEN))
     name = ctypes.create_string_buffer(256)
     path = ctypes.create_string_buffer(_MAXPATHLEN * 4)
-    found: list[tuple[int, str, str, tuple[str, ...]]] = []
+    found: list[tuple[int, str, str, tuple[str, ...], str, str]] = []
     for pid in pids[:count]:
         if pid <= 0 or lib.proc_pidinfo(pid, _VNODEPATHINFO, 0, info, len(info)) != len(info):
             continue
         cwd = info.raw[_VNODE_INFO:_VNODE_INFO + _MAXPATHLEN].split(b"\0", 1)[0].decode(errors="replace")
         lib.proc_name(pid, name, len(name))
-        # The executable path is all libproc gives for argv's first word: enough to name the binary.
+        # The executable path is all libproc gives for argv's first word: enough to name the binary, and
+        # the exe identity field too. No start time is taken (see _mac_processes).
         argv = (path.value.decode(errors="replace"),) if pidpath is not None and pidpath(pid, path, len(path)) > 0 else ()
-        found.append((pid, name.value.decode(errors="replace") or "?", cwd, argv))
+        found.append((pid, name.value.decode(errors="replace") or "?", cwd, argv, "", argv[0] if argv else ""))
     return found

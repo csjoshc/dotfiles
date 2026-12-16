@@ -5,8 +5,7 @@ share about a running agent, kept under `LOCK`: the tasks cancelled while starti
 (`_uncovered`, `override_blocker`); the text last sent is sent.py's. `_now` is read here by that name, so a test replaces
 it on this module. A step's `press` argument hides the module of that name inside the step: `_fresh_brief`, which takes
 none, is the one that reads `press.call`. It also holds `override_blocker`, the confirm naming a worktree blocker pid,
-which the board posts and `av override-blocker` runs. A status change is told to its listeners
-(press.py tells the list hooks.py wires). A /todo plan's epic is handed to plans.py where it differs from a task: the
+which the board posts and `av override-blocker` runs. A /todo plan's epic is handed to plans.py where it differs from a task: the
 worktree its Start works in and its brief. A task a merge left behind main is told so with what its agent is continued
 with (`continue_session`, `owed`). Of the act modules it imports plans, press, sent and teardown.
 """
@@ -101,22 +100,22 @@ OVERRIDE = "override_blocker"
 
 
 def _uncovered(project: Path, issue: dict, users: list[tuple[str, int]]) -> list[tuple[str, int]]:
-    """The blockers among `users` no recorded override names: every one named spends the record here, a list of pids
-    confirmed for this bead, so the next blocker needs its own confirm (`override_blocker`). Recorded pids no current
-    blocker holds are pruned at every check -- that process has gone and its pid may be recycled unconfirmed -- and a
-    record that cannot be forgotten refuses (`Refused`) rather than be spent, and possibly spent again. The check, the
-    prune and the spend run under `LOCK` on a fresh read of the bead, serialized against `override_blocker`'s record."""
+    """The blockers among `users` no recorded override names, by process identity (`procs.identity`): every blocker
+    the record names spends it here, so the next blocker needs its own confirm (`override_blocker`). Recorded
+    identities no current blocker matches -- that process has gone, or its pid was recycled by a process never
+    confirmed -- are pruned at every check, and a record that cannot be forgotten refuses (`Refused`) rather than be
+    spent again. The check, prune and spend run under `LOCK` in this process on a fresh bead read, serialized against
+    `override_blocker` here; the CLI is another process, so its raced record needs a fresh confirm."""
     blocking = procs.blockers(users)
     bead = issue["id"]
     with LOCK:
-        named = set(runs.blocker_overrides(press.beads(project).get(bead) or issue))
-        current = {pid for _, pid in blocking}
-        remaining = [user for user in blocking if user[1] not in named]
+        tokens = runs.blocker_overrides(press.beads(project).get(bead) or issue)
+        matched, remaining = procs.matching(tokens, blocking)
         if remaining:
-            if named - current and (refused := runs.record_blocker_override(project, bead, sorted(named & current))):
+            if len(matched) != len(tokens) and (refused := runs.record_blocker_override(project, bead, matched) if matched else runs.forget(project, bead, [runs.BLOCKER_OVERRIDE])):
                 print(f"av: {bead}: its stale blocker overrides were not pruned ({refused.said})", flush=True)
             return remaining
-        if named and (refused := runs.forget(project, bead, [runs.BLOCKER_OVERRIDE])):
+        if tokens and (refused := runs.forget(project, bead, [runs.BLOCKER_OVERRIDE])):
             raise Refused(f"Nothing starts: {bead}'s blocker override could not be forgotten ({refused.said}), so it is not spent: press again when bd answers.")
         return []
 
@@ -153,9 +152,9 @@ def override_blocker(project: Path, bead: Any, pid: Any, confirm: Any = None) ->
     match = [user for user in procs.blockers(users) if user[1] == pid]
     if not match:
         return Answer(False, f"Nothing overridden: no process that writes the session works in {run.worktree} at pid {pid} now.")
-    # Record under LOCK on a fresh bead read, so a concurrent override or spend cannot overwrite it away.
+    # Record under LOCK (this process only) on a fresh bead read, so no concurrent override or spend here overwrites it away; the CLI races cross-process and loses fail-safe.
     with LOCK:
-        refused = runs.record_blocker_override(project, bead, sorted(set(runs.blocker_overrides(press.beads(project).get(bead) or issue)) | {pid}))
+        refused = runs.record_blocker_override(project, bead, sorted(set(runs.blocker_overrides(press.beads(project).get(bead) or issue)) | {procs.identity(match[0])}))
     if refused:
         return Answer(False, f"The override could not be recorded ({refused.said}), so it overrides nothing.")
     return Answer(True, f"Overriding {match[0][0]} (pid {pid}) in {run.worktree}: it is recorded, and the next "
