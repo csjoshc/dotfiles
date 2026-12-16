@@ -295,11 +295,19 @@ describe("the owner's presses", () => {
     expect(started.pending).toEqual({ "r1/a": ["diff"], "r1/b": ["stop"] });
     const done = reducer(started, store.settled("r1/a", "diff", "Opened", true));
     expect(done.pending).toEqual({ "r1/b": ["stop"] });
-    expect(done.refusals).toEqual([]);
+    // A success is kept with its sentence (marked done), so the press can confirm inline where it was pressed.
+    expect(done.refusals).toEqual([
+      { uid: "r1/a", verb: "start", said: "Started", done: true },
+      { uid: "r1/a", verb: "diff", said: "Opened", done: true },
+    ]);
 
     const refused = reducer(done, store.settled("r1/b", "stop", "The task is no longer working", false));
     expect(refused.pending).toEqual({});
-    expect(refused.refusals).toEqual([{ uid: "r1/b", verb: "stop", said: "The task is no longer working" }]);
+    expect(refused.refusals).toEqual([
+      { uid: "r1/a", verb: "start", said: "Started", done: true },
+      { uid: "r1/a", verb: "diff", said: "Opened", done: true },
+      { uid: "r1/b", verb: "stop", said: "The task is no longer working" },
+    ]);
 
     // Pressing a refused button again takes its own refusal away: not its task's others, not its verb's.
     const three = [
@@ -309,14 +317,18 @@ describe("the owner's presses", () => {
     const retried = reducer(three, store.pending("r1/b", "stop"));
     expect(retried.pending).toEqual({ "r1/b": ["stop"] });
     expect(retried.refusals).toEqual([
+      { uid: "r1/a", verb: "start", said: "Started", done: true },
+      { uid: "r1/a", verb: "diff", said: "Opened", done: true },
       { uid: "r1/a", verb: "stop", said: "Not working either" },
       { uid: "r1/b", verb: "resume", said: "Nothing to resume" },
     ]);
 
     // Shown and closed, a refusal leaves, and the others stay.
-    const dismissed = reducer(three, store.dismissNotice(three.refusals[1]));
+    const dismissed = reducer(three, store.dismissNotice(three.refusals[2]));
     expect(dismissed.refusals).toEqual([
-      { uid: "r1/b", verb: "stop", said: "The task is no longer working" },
+      { uid: "r1/a", verb: "start", said: "Started", done: true },
+      { uid: "r1/a", verb: "diff", said: "Opened", done: true },
+      { uid: "r1/a", verb: "stop", said: "Not working either" },
       { uid: "r1/b", verb: "resume", said: "Nothing to resume" },
     ]);
   });

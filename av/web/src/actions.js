@@ -11,9 +11,9 @@ export const bindActions = (to) => {
   dispatch = to;
 };
 
-// The verbs that run nothing by themselves: two open the dialog that confirms them, and two open
+// The verbs that run nothing by themselves: three open the dialog that confirms them, and two open
 // the drawer at the part where the owner answers.
-const DIALOGS = ["cancel", "merge"];
+const DIALOGS = ["cancel", "merge", "stop"];
 const PARTS = { reply: "reply", answer: "permission" };
 /** The verbs a Start press may post; the harness chosen in the start plan decides which. */
 export const STARTS = ["start", "trust_start"];
@@ -32,7 +32,7 @@ export const createTask = (body, options) => api.post("/create", body, options);
 /** Send a reply to a task's agent. */
 export const sendReply = (task, text, options) => api.post("/reply", { task, text }, options);
 
-/** Post one act verb for a task without a button's own plan or dialog (a bulk Cancel confirms inline). */
+/** Post one act verb for a task without a button's own plan or dialog (a bulk Cancel or Stop confirms inline). */
 export const actNow = (task, verb, options) => api.post("/act", { task, verb }, options);
 
 /**
@@ -67,8 +67,9 @@ async function openLink(task) {
   const answer = await api.post("/act", { task, verb: "open" });
   if (!answer.done) return answer;
   // The hand-off has landed by now, so a blocked launch leaves the task handed with no terminal:
-  // say so, and name the fallback, which answers the same link.
-  const launched = window.open(answer.said, "_blank", "noopener");
+  // say so, and name the fallback, which answers the same link. No noopener: it severs the launched
+  // window's handle, and a checked launch needs the handle to know it launched.
+  const launched = window.open(answer.said, "_blank");
   if (!launched) {
     return {
       done: false,
@@ -93,7 +94,16 @@ async function copy(task) {
 
 async function changes(task) {
   const answer = await api.post("/diff", { task });
-  if (answer.done && answer.url) window.open(answer.url, "_blank", "noopener");
+  if (!answer.done || !answer.url) return answer;
+  // A blocked launch is no success: the refusal carries the page's own address as the fallback.
+  // No noopener, as at Open above: the check needs the launched window's handle.
+  const launched = window.open(answer.url, "_blank");
+  if (!launched) {
+    return {
+      done: false,
+      said: `The browser blocked the diff window. Open the diff here instead: ${answer.url}`,
+    };
+  }
   return answer;
 }
 
@@ -130,8 +140,9 @@ export async function runAction(task, verb, extra = {}) {
   try {
     const answer = await answerFor(task, verb, extra);
     const done = answer?.done === true;
-    // Success says nothing: the live event moves the card.
-    const said = done ? "" : answer?.said || "The server did not say why";
+    // A success hands its sentence to the store, so the pressed view confirms inline beside its
+    // button. Open's sentence is the link it launched, which needs no saying.
+    const said = done ? (verb === "open" ? "" : answer?.said || "") : answer?.said || "The server did not say why";
     dispatch(settled(slot, verb, said, done, extra.inline === true));
     return answer;
   } finally {

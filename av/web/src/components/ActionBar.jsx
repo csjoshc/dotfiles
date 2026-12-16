@@ -1,7 +1,7 @@
 // The open task's actions, in the order its view gives them: one button for each, the one that
 // moves the task on filled. What a press changes is said in the button's own tooltip and nowhere
-// else: the bar prints nothing but why no agent can start. Cancel, which undoes the work, has a
-// line of its own at the bar's right end. Allow and Deny answer a request, so the permission card
+// else: the bar prints nothing but why no agent can start. Cancel and Stop, which undo the work, have
+// a line of their own at the bar's right end. Allow and Deny answer a request, so the permission card
 // draws them, with the same button.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ENROL_SAID, startBody } from "../confirm.js";
@@ -36,7 +36,7 @@ function PrintedReason({ id, text }) {
 // the part under the bar at each Tab that passes through it.
 const DWELL = 700;
 // The verbs that undo the task's work: drawn on a line of their own, away from the rest.
-const UNDOES = ["cancel"];
+const UNDOES = ["cancel", "stop"];
 
 /**
  * One action's button with its tooltip. A button that is off keeps the focus and says why in the
@@ -157,6 +157,12 @@ function useNoneAlone() {
   return line;
 }
 
+// The last successful press's own sentence for `uid`, kept by the store marked done.
+const confirmedOf = (state, uid) =>
+  [...(state.refusals ?? [])].reverse().find((each) => each.uid === uid && each.done)?.said;
+// What the status line says: Copied first, then a press still running, then that last success.
+const statusOf = (copied, out, confirmed) => (copied ? "Copied" : out.join(" ") || confirmed || "");
+
 // Why Start is off, in the bar's words: no agent can start here, or no passkey is registered yet.
 function startWhy(plan, none) {
   if (none) return none;
@@ -213,7 +219,7 @@ export function ActionBar({ state, task }) {
   };
   // Read out by a screen reader: the words the buttons show, which a change of a button is not.
   const out = actions.filter(({ verb }) => running.includes(verb)).map(({ label }) => `${label}: running…`);
-  const said = copied ? "Copied" : out.join(" ");
+  const said = statusOf(copied, out, confirmedOf(state, task.uid));
 
   // One action with what belongs to it: Start's select.
   const slot = (action) => {

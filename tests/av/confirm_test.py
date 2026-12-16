@@ -68,17 +68,22 @@ def test_the_cancel_section_says_what_a_cancel_stops_closes_removes_and_keeps(co
             "branch": "task/p-1"}
     [cancelling] = confirmed("cancelPlanOf", [["p-1", {**read, "more": "dropped"}]])
     assert cancelling == {"bead": "p-1", **read}
+    # Without origin the panel promises only here; with it, here and on GitHub: true in both outcomes.
     assert confirmed("cancelSays", [[cancelling]]) == [[
         "Its agent is stopped.",
         "Pull request #7 is closed.",
         "Its worktree at /r/.worktrees/p-1 is removed.",
-        "Its branch task/p-1 stays, here and on GitHub.",
+        "Its branch task/p-1 stays here.",
     ]]
+    [pushed] = confirmed("cancelPlanOf", [["p-1", {**read, "origin": True}]])
+    assert pushed == {"bead": "p-1", **read, "origin": True}
+    assert confirmed("cancelSays", [[pushed]])[0][-1] == "Its branch task/p-1 stays, here and on GitHub."
+    assert confirmed("cancelPlanOf", [["p-1", {**read, "origin": "yes"}]]) == [None]
     kept = {**cancelling, "agent": False, "pull": None, "kept": ["a.py", ".agent-local/n.md"]}
     assert confirmed("cancelSays", [[kept], [{**kept, "worktree": "", "branch": "", "kept": []}]]) == [
         ["No agent runs it.", "It has no open pull request.",
          "Its worktree at /r/.worktrees/p-1 is kept: it holds files that are not committed: a.py, .agent-local/n.md.",
-         "Its branch task/p-1 stays, here and on GitHub."],
+         "Its branch task/p-1 stays here."],
         ["No agent runs it.", "It has no open pull request.", "It has no worktree."],
     ]
     # Confirm posts the verb and the bead, and nothing the section showed.

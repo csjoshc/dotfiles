@@ -28,7 +28,7 @@ from board_ui_support import js as _js
 from board_ui_support import store_state as _store
 from board_ui_support import text_of as _text
 from board_ui_support import times_shown as _times_shown
-from board_waits import armed, gone, shown, until
+from board_waits import armed, close_dialog, gone, shown, stop_now, until
 from browser_support import about, box_is_open, make_fixtures, wait_for
 from fake_acp import FakeAgent
 
@@ -384,11 +384,11 @@ def test_bead_text_never_runs_anywhere(board_at, seeded, posts, page, tmp_path, 
             assert "window.avRan=1" in _text(page, f"{drawer}-{part}")
             assert _js(page, f"document.querySelectorAll('#{drawer}-{part} img, #{drawer}-{part} script').length") == 0
     with subtests.test("the toast"):
-        posts.refuse("/act", HOSTILE)
-        page("click", f"#{drawer}-action-stop")
-        wait_for(lambda: _toasts(page), "the refusal's toast")
-        assert _toasts(page) == [HOSTILE]
-        posts.allow("/act")
+        # A refused Stop is told in its confirm dialog, as text, and stays confirmable there.
+        posts.refuse("/act", HOSTILE); stop_now(page, drawer)
+        wait_for(lambda: _text(page, "confirm-stop-said") == HOSTILE, "the refusal in the dialog")
+        assert _attr(page, "confirm-stop-said", "role") == "alert" and _js(page, "document.querySelectorAll('#toasts .toast').length") == 0
+        posts.allow("/act"); close_dialog(page, "stop")
     with subtests.test("the dialogs"):
         page("click", f"#{drawer}-action-cancel")
         wait_for(lambda: _in_page(page, "confirm-cancel"), "the cancel dialog")

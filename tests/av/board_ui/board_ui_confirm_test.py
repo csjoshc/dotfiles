@@ -25,7 +25,7 @@ from board_ui_support import register_owner as _owner
 from board_ui_support import tasks as _tasks
 from board_ui_support import text_of as _text
 from board_ui_support import use_passkey as _use_passkey
-from board_waits import armed, outlast, settled
+from board_waits import armed, close_dialog, outlast, settled
 from browser_support import wait_for
 
 
@@ -295,6 +295,17 @@ def test_merge_needs_confirm_and_passkey(board_at, seeded, posts, gh):
     ]
 
 
+def test_failed_cancel_retryable_stop_guarded(board_at, seeded, posts):
+    """Stop posts nothing behind its confirm, and a failed Cancel stays confirmable in its dialog."""
+    seed = seeded(); bead = seed.task("working"); page, view, _ = _dialog(board_at, bead, "stop"); wait_for(lambda: _in_page(page, "confirm-stop-go"), "Confirm stop"); settled(page)
+    assert posts.made("/act") == [] and _state(page, view["uid"]) == "working"
+    close_dialog(page, "stop"); assert posts.made("/act") == [] and _state(page, view["uid"]) == "working"
+    page, view, _ = _dialog(board_at, bead, "cancel"); armed(page, "confirm-cancel-go"); posts.refuse("/act", "bd is busy: nothing was cancelled"); page("click", "#confirm-cancel-go")
+    wait_for(lambda: _attr(page, "confirm-cancel-said", "role") == "alert", "the refusal in the dialog"); assert "bd is busy" in _text(page, "confirm-cancel-said")
+    wait_for(lambda: _in_page(page, "confirm-cancel-go"), "Confirm cancel to be offered again"); assert _state(page, view["uid"]) == "working"
+    posts.allow("/act"); armed(page, "confirm-cancel-go"); page("click", "#confirm-cancel-go"); wait_for(lambda: _state(page, view["uid"]) == "cancelled", "the retry to cancel the task"); assert [body["verb"] for body in posts.made("/act")] == ["cancel", "cancel"]
+
+
 # The passkey window as Chrome keeps it once the page cut its opener: the page may read and focus it,
 # and a close of it is refused (Chrome logs "Unsafe attempt to initiate navigation" and closes nothing).
 CUT_WINDOWS = (
@@ -373,27 +384,15 @@ def test_merge_names_the_pull_request_first(board_at, seeded, posts, gh):
 
 
 def test_a_refused_merge_says_why_in_place(board_at, seeded, posts, gh):
-    seed = seeded()
-    _owner()
-    page, view, _ = _dialog(board_at, seed.task("in_review"), "merge")
-    armed(page, "confirm-merge-go")
-    # The pull stops being mergeable between the dialog's read and its Confirm.
-    gh["mergeable"] = "CONFLICTING"
-
-    page("click", "#confirm-merge-go")
-    _use_passkey(page)
-    wait_for(lambda: posts.made("/merge"), "the merge to reach the server")
-    wait_for(lambda: not _in_page(page, "confirm-merge-go"), "the Confirm to go")
-    number = view["pr"]["number"]
-    said = f"Nothing merged: GitHub says pull request #{number} is not mergeable (conflicting)."
-    assert _text(page, "confirm-merge-said") == said
-    assert _attr(page, "confirm-merge-said", "role") == "alert"
-    assert _js(page, "[...document.querySelectorAll('#confirm-merge button')].map((b) => b.id)") == [
-        "confirm-merge-keep"
-    ]
-    assert _merges(seed) == [] and _state(page, view["uid"]) == "in_review"
-    # Said once, in the dialog: the same refusal is no toast behind it.
-    assert said not in _text(page, "toasts")
+    seed = seeded(); _owner()
+    page, view, _ = _dialog(board_at, seed.task("in_review"), "merge"); armed(page, "confirm-merge-go")
+    gh["mergeable"] = "CONFLICTING"  # the pull stops being mergeable between the read and its Confirm
+    page("click", "#confirm-merge-go"); _use_passkey(page)
+    wait_for(lambda: posts.made("/merge"), "the merge to reach the server"); wait_for(lambda: not _in_page(page, "confirm-merge-go"), "the Confirm to go")
+    number = view["pr"]["number"]; said = f"Nothing merged: GitHub says pull request #{number} is not mergeable (conflicting)."
+    assert _text(page, "confirm-merge-said") == said and _attr(page, "confirm-merge-said", "role") == "alert"
+    assert _js(page, "[...document.querySelectorAll('#confirm-merge button')].map((b) => b.id)") == ["confirm-merge-keep", "confirm-merge-retry"]  # retryable in-dialog
+    assert _merges(seed) == [] and _state(page, view["uid"]) == "in_review" and said not in _text(page, "toasts")
 
 
 def test_a_closed_passkey_window_merges_nothing(board_at, seeded, posts, gh):

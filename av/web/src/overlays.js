@@ -9,5 +9,6 @@ export const OVERLAYS = {
   cancel: ConfirmDialog,
   help: HelpOverlay,
   merge: ConfirmDialog,
+  stop: ConfirmDialog,
   "new-task": NewTaskDialog,
 };

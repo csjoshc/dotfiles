@@ -87,4 +87,41 @@ describe("ConfirmDialog retry", () => {
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     expect(api.post).toHaveBeenCalledTimes(2);
   });
+
+  it("keeps a failed Cancel confirmable in the dialog until a press lands", async () => {
+    api.post
+      .mockResolvedValueOnce({ agent: false, pull: null, worktree: "", kept: [], branch: "" })
+      .mockResolvedValueOnce({ done: false, said: "bd is busy: nothing was cancelled." })
+      .mockResolvedValueOnce({ done: true, said: "north-1 was cancelled." });
+
+    open("cancel");
+    const user = userEvent.setup();
+    // The Confirm is held for its first moment, as in the browser: wait until it takes a press.
+    await waitFor(() => expect(document.getElementById("confirm-cancel-go")).not.toHaveAttribute("aria-disabled"));
+    await user.click(document.getElementById("confirm-cancel-go"));
+
+    await waitFor(() => expect(document.getElementById("confirm-cancel-said").getAttribute("role")).toBe("alert"));
+    expect(document.getElementById("confirm-cancel-said").textContent).toContain("bd is busy");
+    // Still in the dialog, and Confirm is offered again: the failure posts nothing final.
+    await waitFor(() => expect(document.getElementById("confirm-cancel-go")).not.toHaveAttribute("aria-disabled"));
+    await user.click(document.getElementById("confirm-cancel-go"));
+
+    await waitFor(() => expect(document.getElementById("confirm-cancel-go")).toBeNull());
+    expect(document.getElementById("confirm-cancel-said").textContent).toContain("north-1 was cancelled.");
+    expect(api.post).toHaveBeenCalledTimes(3);
+  });
+
+  it("guards Stop behind its confirm, and posts the stop only from there", async () => {
+    api.post.mockResolvedValue({ done: true, said: "The agent on north-1 was stopped." });
+
+    open("stop");
+    expect(screen.getByRole("button", { name: "Keep working" })).not.toBeNull();
+    await waitFor(() => expect(document.getElementById("confirm-stop-go")).not.toHaveAttribute("aria-disabled"));
+    // Reading the dialog posted nothing: only its Confirm stops the agent.
+    expect(api.post).not.toHaveBeenCalled();
+
+    await userEvent.setup().click(document.getElementById("confirm-stop-go"));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/act", { task: expect.objectContaining({ id: "north-1" }), verb: "stop" }));
+    await waitFor(() => expect(document.getElementById("confirm-stop-said").textContent).toContain("was stopped"));
+  });
 });
