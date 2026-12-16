@@ -180,15 +180,17 @@ def test_bd_is_asked_what_a_prune_would_take_only_when_a_bead_is_old_enough(tmp_
 
 
 def test_collect_callers_unchanged_shape(tmp_path: Path, monkeypatch):
-    """The shaped dict gained a revision and nothing else moved: every caller's keys and values are
-    the ones collect shaped before it, so a read layer consumer needs no rewriting."""
+    """The shaped dict gained a revision, then a delivery entry, and nothing else moved: every
+    caller's keys and values are the ones collect shaped before it, so a read layer consumer needs
+    no rewriting."""
     issues = [_issue("p-1"), _issue("p-2", deps=[("p-1", "blocks")])]
     _, data = _collected(tmp_path, monkeypatch, issues, _NOON)
     assert set(data) == {
         "issues", "by_id", "children", "prerequisites", "dependents", "ready", "runs", "agents",
-        "trust", "blocked", "parents", "edges", "layers", "specs", "landed", "pulls", "reviews",
-        "prunable", "archive", "findings", "prefix", "merge", "revision",
+        "trust", "delivery", "blocked", "parents", "edges", "layers", "specs", "landed", "pulls",
+        "reviews", "prunable", "archive", "findings", "prefix", "merge", "revision",
     }
+    assert data["delivery"] == {}
     assert data["revision"] == 0
     assert [i["id"] for i in data["issues"]] == ["p-1", "p-2"]
     assert data["prerequisites"] == {"p-2": ["p-1"]} and data["blocked"] == {"p-2": ["p-1"]}
