@@ -152,13 +152,8 @@ repos:
         types_or: [lua, powershell, zsh, shell, javascript, json, toml, plist, yaml]
       - id: coupling-against
         name: coupling (the package graph against its ceilings)
-        # Package mode is the enforced ruler: fails a prod or dev cycle, a shipped internal cycle
-        # in any package, prod NCCD or a shipped internal NCCD over its [nccd_packages] ceiling,
-        # and an undeclared or stale prod declaration (lib/tools/coupling.py). The folder-mode
-        # `--against` report stays available by hand; its ceilings are retired. Wrapped by
-        # wip_guard.py: a wip/ handoff ref skips it, as push_gate.py exempts wip refs itself;
-        # merging is still judged in full.
-        entry: python -B lib/tools/wip_guard.py -- python -B lib/tools/coupling.py --packages --budget suite-budget.toml
+        # Check the pushed tree even for handoffs. Managed merges judge the combined tree again.
+        entry: python -B lib/tools/package_gate.py
         language: python
         stages: [pre-push]
         always_run: true

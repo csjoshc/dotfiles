@@ -83,7 +83,9 @@ This repo sets `archive_generations = 3` and `max_bytes = 2147483648` (2GiB whol
 
 ## Coupling gate
 
-- The `coupling-against` pre-push hook runs `coupling.py --packages --budget suite-budget.toml` through `wip_guard.py`, so a `wip/` ref skips it at push and the managed merge still judges the content in full.
+- The `coupling-against` hook checks the pushed tree against origin/main, including handoff refs.
+  The managed merge checks the combined tree against its actual base.
+  Both reject a production NCCD above 1 before rounding and prevent the candidate from raising the base ceilings.
 - Package mode is the enforced ruler: it fails a prod, dev or shipped-internal cycle, prod or shipped-internal NCCD over its `[nccd_packages]` ceiling, and an undeclared or stale prod declaration.
 - Undeclared dev edges and stale dev declarations are reported, not enforced.
 - The retired folder ceilings (`max_nccd`, `[nccd_folders]`) measured textual path resemblance, not runtime loads.
@@ -93,7 +95,8 @@ This repo sets `archive_generations = 3` and `max_bytes = 2147483648` (2GiB whol
 
 - Records live in the machine-local store and do not travel: `archive`/`restore` refuse a different host or interpreter by fingerprint, so a receiving machine recomputes them with a scoped run; a cold store on arrival is expected, not a failure.
 - Work therefore publishes before it is green: push a handoff ref with `git push origin HEAD:refs/heads/wip/<slug>` whenever a session or machine stops.
-- A `wip/` ref is exempt from the push checks (push gate, coupling-against and suite-budget; the syntax check still runs), and every hook prints a warning naming the ref it skipped.
+- A `wip/` ref skips the test evidence and suite budget checks.
+  Syntax and package checks still run.
 - The exemption is push-only: `check()` is unchanged, so the managed merge still requires full passing records for the content whatever the branch is called, and a wip branch merged through the web UI bypasses the local gates exactly as any branch does.
 - Push one branch at a time, as the gate already requires: under pre-commit only the first pushed ref is handed to the hooks, so a mixed push is judged on its first ref.
 - On the receiving machine: fetch the wip ref, cut a worktree from it, warm the records with the scoped run for that tree, then continue; rename or push the real branch only once its evidence passes.

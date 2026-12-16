@@ -243,13 +243,13 @@ def report_packages(repo: Checkout, budget: Path | None = None) -> int:
     _print_pkg_findings(found)
     failed = bool(found["prod"]["cycles"])
     if budget is not None and prod_ceiling is not None:
-        problems = _pkg_budget_problems(found, prod_ceiling, pkg_caps, budget)
+        problems = package_budget_problems(found, prod_ceiling, pkg_caps, budget)
         print("".join(f"{problem}\n" for problem in problems), end="")
         failed = failed or bool(problems)
     return 1 if failed else 0
 
 
-def _pkg_budget_problems(found: Mapping[str, Any], prod_ceiling: float, pkg_caps: Mapping[str, float],
+def package_budget_problems(found: Mapping[str, Any], prod_ceiling: float, pkg_caps: Mapping[str, float],
                          budget: Path) -> list[str]:
     """Why a --packages --budget run fails beyond a prod cycle, one printed line each: prod NCCD
     over its ceiling, a dev or shipped internal cycle, an undeclared or stale prod declaration,

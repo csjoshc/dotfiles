@@ -264,6 +264,8 @@ def smoke_log(project: Path, base: str, tree: str, logs: list[Path] | None = Non
 
 def check(project: Path, pr: str, base_sha: str, head_sha: str) -> Check:
     """Everything the candidate for these two tips needs, without writing to a checkout."""
+    import package_gate
+
     found = Check(base=base_sha, head=head_sha, tree=candidate_tree(project, base_sha, head_sha))
     # One capture under the merge lock (merge() holds it here) for the stale judgment, both
     # hub counts and their base deltas, so a concurrent publication cannot tear the candidate
@@ -280,6 +282,7 @@ def check(project: Path, pr: str, base_sha: str, head_sha: str) -> Check:
     if found.stale:
         found.problems.append(stale_message(found.stale))
     try:
+        found.problems.extend(package_gate.problems(project, base_sha, found.tree))
         budget = push_gate.hub_budget_at(project, found.tree)
         hub_messages = push_gate.hub_problems(
             gate.counts_of(found.tree, found.tree),

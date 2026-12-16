@@ -42,6 +42,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     (root / "src").mkdir()
     (root / "tests" / "app_test.py").write_text("def test_ok():\n    assert True\n")
     (root / "src" / "app.py").write_text("VALUE = 1\n")
+    (root / "suite-budget.toml").write_text("[nccd_packages]\nprod = 1.00\n")
     (root / "tests/test-impact.toml").write_text(CONFIG)
     git_in(root, "add", "-A")
     git_in(root, "commit", "-q", "-m", "base")
@@ -508,3 +509,71 @@ def test_a_corrupt_record_at_capture_refuses_the_hub_leg_by_name(repo, monkeypat
     wired(repo, monkeypatch, [repo["base"], repo["head"]], [])
     with pytest.raises(managed.Refused, match="record for unit tests/app_test.py is unreadable; rerun it"):
         managed.check(repo["root"], "7", repo["base"], repo["head"])
+
+
+@pytest.mark.slow
+def test_two_individually_safe_edges_exceed_the_production_limit_together(repo):
+    root = repo["root"]
+    for name in ("src", "mid", "leaf"):
+        (root / name).mkdir(exist_ok=True)
+        (root / name / "component.json").write_text('{"components":[]}')
+        (root / name / "run.py").write_text("")
+    git_in(root, "add", "-A")
+    git_in(root, "commit", "-qm", "three independent packages")
+    fork = git_in(root, "rev-parse", "HEAD")
+
+    def add_edge(source, target):
+        (root / source / "component.json").write_text(json.dumps({"components": [], "deps": [target]}))
+        (root / source / "run.py").write_text(f'SCRIPT = REPO / "{target}" / "run.py"\n')
+        git_in(root, "commit", "-qam", source)
+        return git_in(root, "rev-parse", "HEAD")
+
+    head = add_edge("src", "mid")
+    git_in(root, "checkout", "-q", "-b", "other", fork)
+    base = add_edge("mid", "leaf")
+    pass_record(root, "src/app.py")
+    for tip in (head, base):
+        assert not managed.check(root, "7", fork, tip).problems
+    combined = managed.check(root, "7", base, head)
+    assert any("prod NCCD 1.20" in problem for problem in combined.problems), combined.problems
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(("old", "new"), [(1.20, 1.01), (0.96, 1.00), (1.00, None)])
+def test_wip_push_checks_the_pushed_budget_even_with_a_clean_checkout(repo, monkeypatch, capsys, old, new):
+    import package_gate
+
+    root = repo["root"]
+    budget = root / "suite-budget.toml"
+    budget.write_text(f"[nccd_packages]\nprod = {old}\n")
+    git_in(root, "commit", "-qam", "base budget")
+    git_in(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+    if new is None:
+        budget.unlink()
+    else:
+        budget.write_text(f"[nccd_packages]\nprod = {new}\n")
+    git_in(root, "commit", "-qam", "weaken budget")
+    monkeypatch.setenv("PRE_COMMIT_REMOTE_BRANCH", "refs/heads/wip/handoff")
+    monkeypatch.setenv("PRE_COMMIT_TO_REF", git_in(root, "rev-parse", "HEAD"))
+    git_in(root, "checkout", "-q", "main")
+    monkeypatch.setattr(package_gate.push_gate, "fetch_main", lambda root: True)
+    assert package_gate.main(root) == 1
+    assert "prod ceiling" in capsys.readouterr().err
+
+
+@pytest.mark.slow
+def test_a_production_ratio_above_one_cannot_round_down_to_pass(repo):
+    import package_gate
+
+    # A chain of ten plus eight independent packages gives CCD 63 against a tree at 62.71.
+    root = repo["root"]
+    names = ["src", *(f"pkg{i}" for i in range(17))]
+    for i, name in enumerate(names):
+        folder = root / name
+        folder.mkdir(exist_ok=True)
+        deps = names[i + 1:i + 2] if i < 9 else []
+        (folder / "component.json").write_text(json.dumps({"components": [], "deps": deps}))
+        (folder / "run.py").write_text(f'SCRIPT = REPO / "{deps[0]}" / "run.py"\n' if deps else "")
+    git_in(root, "add", "-A")
+    tree = git_in(root, "write-tree")
+    assert any("exceeds 1 before rounding" in error for error in package_gate.problems(root, repo["base"], tree))
