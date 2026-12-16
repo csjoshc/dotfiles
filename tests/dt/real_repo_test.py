@@ -295,7 +295,7 @@ class RealRepoTests(unittest.TestCase):
 
 
     def test_skills_component_checks_and_applies_through_skillshare(self):
-        """The real manifest's skills row: utils/lib/check.sh skills and skills/skills.sh apply, both through skillshare.
+        """The real manifest's skills row: dt runs skills/skills.sh status to check and skills/skills.sh apply to repair, both through skillshare.
 
         The pinned install is removed first, as a fresh clone lacks it, so the apply installs it before the sync.
         """

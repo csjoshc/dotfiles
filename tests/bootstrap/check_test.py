@@ -248,6 +248,30 @@ def test_a_check_is_silent_when_healthy_and_names_its_class(world: World, arrang
 
 
 
+def test_wrong_exported_repo_does_not_redirect_owner_probes(world: World) -> None:
+    # An exported REPO naming another checkout must not redirect a probe dt runs by manifest
+    # argv: each owner script forces REPO from its own location when executed, as check.sh once
+    # did. Before the fix the gh-guard probe passed silent (rc0) under REPO=/nonexistent.
+    gh_guard_linked(world, broken=False)
+    stub(world.bin / "gh", "exit 0")
+    ahead = {"PATH": f"{world.bin}:{SYSTEM_PATH}"}
+    for name in ("gh-guard",):
+        clean = world.run(name, env=ahead)
+        wrong = world.run(name, env={**ahead, "REPO": "/nonexistent"})
+        assert (wrong.returncode, wrong.stdout) == (clean.returncode, clean.stdout) == (1, clean.stdout) and "SHADOW" in wrong.stdout, wrong.stdout + wrong.stderr
+    link = world.home / ".local/bin/qwen-38"
+    link.symlink_to(REPO / "llm/local_llm.py")
+    (world.home / ".local/bin/qwen-40").symlink_to(REPO / "llm/qwen40.py")
+    stub_has_model(world)
+    clean = world.run("local-llm")
+    wrong = world.run("local-llm", env={"REPO": "/nonexistent"})
+    assert (wrong.returncode, wrong.stdout) == (clean.returncode, clean.stdout) == (0, ""), wrong.stdout + wrong.stderr
+    rex("none")(world, broken=False)
+    clean = world.run("rex")
+    wrong = world.run("rex", env={"REPO": "/nonexistent"})
+    assert (wrong.returncode, wrong.stdout) == (clean.returncode, clean.stdout) == (0, ""), wrong.stdout + wrong.stderr
+
+
 def test_rex_is_checked_only_once_its_config_is_linked(world: World) -> None:
     # Every setting off and no link: the link is the opt-in, so there is nothing to report.
     stub(world.bin / "defaults", "echo 0")

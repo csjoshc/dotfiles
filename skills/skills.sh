@@ -26,7 +26,8 @@
 # with one in place; sync removes it.
 # A missing skills/.metadata.json means no pins.
 
-# Run directly, REPO is this checkout; sourced, the caller's (utils/lib/check.sh sets it).
+# Run directly, REPO is forced from this file's folder so an inherited wrong REPO cannot
+# redirect the audit; sourced, the caller's REPO stands.
 [[ ${BASH_SOURCE[0]} != "$0" ]] || REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 skills_tools() {
