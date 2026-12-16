@@ -3,5 +3,15 @@
  "unowned": [
   "config/**"
  ],
- "deps": []
+ "deps": [],
+ "links": {
+  "shared": [
+   ["~/AGENTS.md", "~/.AGENTS.md"],
+   ["~/AGENTS.md", "~/.codex/AGENTS.md"],
+   ["~/AGENTS.md", "~/.config/opencode/AGENTS.md"],
+   ["config/cc-safety-net/policy.json", "~/.cc-safety-net/policy.json"],
+   ["config/global-agent-rules.md", "~/AGENTS.md"],
+   ["config/skillshare.yaml", "~/.config/skillshare/config.yaml"]
+  ]
+ }
 }

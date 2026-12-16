@@ -3,7 +3,7 @@
 
 `dt` and `dt --json` are read-only. `dt up` applies what changed and is the only writer of the ledger.
 `dt up` and `dt setup` also recreate `~/.local/bin/dt` when it is missing or points at this checkout's
-other copies, so dt ensures its own installed name instead of utils/lib/links.sh owning it.
+other copies, so dt ensures its own installed name instead of the link rows owning it.
 `dt setup` reruns this platform's bootstrap script, which ends by recording through `dt up --record`.
 `dt guard`, `dt pack`, `dt repo`, `dt vault` and `dt hooks` run one utils/lib/admin.sh action (dt_admin.py).
 `dt merge-queue` plans and validates a batch of open pull requests (lib/tools/merge_queue.py) and prints

@@ -11,11 +11,10 @@
     "bootstrap-linux.sh",
     "git/**",
     "lib/platform/**",
+    "lib/shell/links.sh",
     "linux/check.sh",
     "linux/native/**",
     "linux/zshrc",
-    "utils/lib/links.sh",
-    "utils/lib/links_tables.sh",
     "zsh/appearance.zsh",
     "zsh/paste-rejoin.zsh"
    ],
@@ -165,5 +164,13 @@
   "lib",
   "utils",
   "zsh"
- ]
+ ],
+ "links": {
+  "wsl": [
+   ["linux/zshrc", "~/.zshrc"]
+  ],
+  "native": [
+   ["linux/zshrc", "~/.zshrc"]
+  ]
+ }
 }

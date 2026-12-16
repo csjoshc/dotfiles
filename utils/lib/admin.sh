@@ -31,7 +31,7 @@ case $(uname -s) in
     . "$REPO/lib/shell/git_setup.sh"  # link-ok: base package owns the shared shell library
     . "$REPO/utils/lib/packs.sh"
     . "$REPO/lib/shell/vaults.sh"  # link-ok: base package owns the shared shell library
-    . "$REPO/utils/lib/links.sh"
+    . "$REPO/lib/shell/links.sh"  # link-ok: base package owns the shared shell library
     have() { command -v "$1" >/dev/null; }
     ;;
   Linux)
@@ -94,7 +94,8 @@ case $action in
     need_args 0 $#
     [[ $(uname -s) == Darwin ]] || { echo "fix-links: macOS only; WSL relinks through dt up wsl-base" >&2; exit 2; }
     rc=0
-    fix_links || rc=$?
+    links_load shared mac
+    fix_links "${LINKS_ROWS[@]}" || rc=$?
     git_global_setup
     # dt's apply for a config/ change lands here; the rules are copies, so fix_links skips them.
     guard_rules_sync || rc=1

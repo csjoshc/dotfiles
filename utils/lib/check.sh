@@ -40,7 +40,7 @@ mcp_user_configs() {
 mcp_scoped_configs() {
   mcp_user_configs | grep -v -e '/Application Support/Claude/' -e '/Application Support/Code/'
 }
-. "$REPO/utils/lib/links.sh"
+. "$REPO/lib/shell/links.sh"  # link-ok: base package owns the shared shell library
 . "$REPO/utils/lib/status.sh"
 
 names="base-links wezterm-shadow wezterm-build omp local-llm local-llm-installed rex rex-installed guard mwg gh-guard defaults packs vaults secrets skills app <bundle> login-home"
@@ -49,7 +49,10 @@ usage() { echo "usage: utils/lib/check.sh <$names>" >&2; exit 2; }
 
 
 case $1 in
-  base-links) base_links_status ;;
+  base-links)
+    # The Mac rows are installed there alone; elsewhere this check judged the shared rows only.
+    if [[ $(uname -s) == Darwin ]]; then links_load shared mac; else links_load shared; fi
+    base_links_status "${LINKS_ROWS[@]}" ;;
   wezterm-shadow) wezterm_shadow_status ;;
   wezterm-build) wezterm_build_status ;;
   omp) omp_status ;;

@@ -5,5 +5,22 @@
  ],
  "deps": [
   "lib"
- ]
+ ],
+ "links": {
+  "shared": [
+   ["bin/guard/protect-branches.sh", "~/.config/git/protect-branches"],
+   ["bin/guard/protect-refs.sh", "~/.config/git/protect-refs"],
+   ["bin/guard/reject-agent-trailer.sh", "~/.config/git/reject-agent-trailer"],
+   ["bin/guard/warn-leave-main.sh", "~/.config/git/warn-leave-main"],
+   ["bin/memory-context.sh", "~/.local/bin/agent-memory-context"],
+   ["bin/notes-store-check.sh", "~/.local/bin/notes-store-check"]
+  ],
+  "mac": [
+   ["bin/agent-notify.sh", "~/.local/bin/wezterm-notify"],
+   ["bin/secrets.py", "~/.local/bin/secrets"]
+  ],
+  "wsl": [
+   ["bin/agent-notify.sh", "~/.local/bin/bootstrap-notify"]
+  ]
+ }
 }

@@ -19,5 +19,14 @@
    "risk": "safe"
   }
  ],
- "deps": []
+ "deps": [],
+ "links": {
+  "shared": [
+   ["zsh/starship.toml", "~/.config/starship.toml"]
+  ],
+  "mac": [
+   ["zsh/zprofile", "~/.zprofile"],
+   ["zsh/zshrc", "~/.zshrc"]
+  ]
+ }
 }

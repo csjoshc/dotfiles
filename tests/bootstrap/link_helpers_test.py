@@ -234,7 +234,7 @@ def test_link_to_under_a_dangling_parent_fails_and_creates_nothing(tmp_path: Pat
 
 
 class LinkedHome:
-    """Every BASE_LINKS link made absolute, as check_test.py's World does, and a python3 that logs and fails."""
+    """Every declared shared+mac link made absolute, as check_test.py's World does, and a python3 that logs and fails."""
 
     def __init__(self, root: Path) -> None:
         self.home, self.log = root / "home", root / "python3.log"
@@ -245,8 +245,8 @@ class LinkedHome:
         self.home.mkdir()
         self.env = {"HOME": str(self.home), "PATH": f"{root}/bin:{SYSTEM_PATH}"}
         pairs = subprocess.run(
-            ["/bin/bash", "-c", '. utils/lib/links.sh; for ((i=0; i<${#BASE_LINKS[@]}; i+=2)); do\n'
-                                '  abs_src "${BASE_LINKS[i]}"; printf "%s\\0%s\\0" "$REPLY" "${BASE_LINKS[i+1]}"; done'],
+            ["/bin/bash", "-c", '. lib/shell/links.sh; links_load shared mac; for ((i=0; i<${#LINKS_ROWS[@]}; i+=2)); do\n'
+                                '  abs_src "${LINKS_ROWS[i]}"; printf "%s\\0%s\\0" "$REPLY" "${LINKS_ROWS[i+1]}"; done'],
             cwd=REPO, env={**self.env, "REPO": str(REPO)}, capture_output=True, text=True, check=True).stdout
         fields = pairs.split("\0")[:-1]
         for src, dst in zip(fields[::2], fields[1::2], strict=True):

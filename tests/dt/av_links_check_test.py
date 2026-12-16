@@ -1,5 +1,5 @@
 """The av component lists mac, linux and wsl, so its `check` is `base-links`: on a Mac that
-checks the Mac rows too, and on WSL and native Linux only the shared rows, since MAC_LINKS are
+checks the Mac rows too, and on WSL and native Linux only the shared rows, since the mac rows are
 installed on the Mac alone.
 
 dt runs in-process (DtCase) with check.sh's platform probes stubbed on PATH and a throwaway HOME
@@ -36,13 +36,13 @@ def link_list(home: Path, source: str) -> None:
 
 
 def mac(home: Path, bin_: Path, work: Path) -> dict[str, str]:
-    link_list(home, '. utils/lib/links.sh; pairs=("${BASE_LINKS[@]}")')
+    link_list(home, '. lib/shell/links.sh; links_load shared mac; pairs=("${LINKS_ROWS[@]}")')
     stub(bin_ / "uname", 'case $1 in -s) echo Darwin;; -r) echo 25.1.0;; -m) echo arm64;; esac')
     return {}
 
 
 def linux(home: Path, bin_: Path, work: Path, wsl: bool) -> dict[str, str]:
-    link_list(home, '. utils/lib/links.sh; pairs=("${SHARED_LINKS[@]}")')
+    link_list(home, '. lib/shell/links.sh; links_load shared; pairs=("${LINKS_ROWS[@]}")')
     release = '6.6.87.2-microsoft-standard-WSL2' if wsl else '6.18.0-raspi'
     stub(bin_ / "uname", f'case $1 in -s) echo Linux;; -r) echo {release};; -m) echo aarch64;; esac')
     return {}
@@ -108,7 +108,7 @@ class AvLinksCheckTests(DtCase):
         bin_.mkdir()
         native(home, bin_, work)
         (home / ".local/bin/gh").unlink()
-        script = '. linux/native/config.sh; BASE_LINKS=("${NATIVE_BASE_LINKS[@]}"); base_links_status'
+        script = '. linux/native/config.sh; base_links_status "${NATIVE_BASE_LINKS[@]}"'
         result = subprocess.run(["bash", "-c", script], cwd=ROOT,
                                 env={"REPO": str(ROOT), "HOME": str(home), "PATH": f"{bin_}:{SYSTEM_PATH}"},
                                 capture_output=True, text=True)
