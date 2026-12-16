@@ -229,11 +229,12 @@ function RestartNotices({ restart, serving = [] }) {
 
 // What the page itself knows of its own staleness, beside the server's notices above: the event
 // stream is down and has not reopened, so what is shown may be out of date; or the server now
-// serves a newer build than this page is of, offered with a reload and never taken for it.
+// serves a newer build than this page is of, offered with a reload and never taken for it. One
+// polite live region for both, as App's old status wrapper held them, so a drop is announced.
 function StalenessNotices({ down, stale }) {
   if (!down && !stale) return null;
   return (
-    <div className="header-notices">
+    <div className="header-notices" role="status" aria-live="polite">
       {down && (
         <span
           id="conn-status"
