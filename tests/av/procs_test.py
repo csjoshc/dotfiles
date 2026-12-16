@@ -88,6 +88,16 @@ def test_a_platform_with_no_process_scan_names_itself(monkeypatch: pytest.Monkey
     ("sleep", ("sleep", "60"), "other"),
     ("git", ("git", "status"), "other"),
     ("node", ("node", "server.js"), "other"),  # a script that names no agent is no agent
+    # A shell or an editor is trusted only when the comm name and argv[0] agree on that class: a TUI
+    # launched under a shell's argv[0], and a shell-named path whose comm is the agent, both block.
+    ("codex", ("zsh", "-c", "codex resume s-1"), "other"),
+    ("codex", ("/home/u/bin/zsh", "resume", "s-1"), "other"),  # a renamed copy/symlink path, comm still codex
+    ("zsh", ("/home/u/bin/codex", "resume", "s-1"), "other"),
+    ("zsh", ("vim", "src/main.py"), "other"),
+    ("vim", ("zsh", "-c", "codex resume s-1"), "other"),
+    ("zsh", ("/home/u/bin/zsh",), "shell"),  # agreeing path and comm
+    ("bash", ("/bin/zsh",), "shell"),  # both shell-like, though not the same binary
+    ("vim", ("nvim", "src/main.py"), "editor"),  # both editor-like
 ])
 def test_a_process_is_told_from_its_argv(name, argv, kind):
     """An agent TUI, a shell and an editor in a worktree are told apart by argv: argv[0]'s name, never a
@@ -106,6 +116,18 @@ def test_only_an_agent_or_an_unknown_blocks_and_a_shell_or_editor_does_not():
         procs.Process("node", 14, None, ("node", "server.js")),
     ]
     assert procs.blockers(users) == users[2:]
+
+
+def test_a_conflicting_comm_and_argv0_blocks_whatever_argv0_claims():
+    """A process whose comm name and argv[0] disagree on shell/editor blocks: argv[0] alone is
+    spoofable (exec -a, a renamed copy, a title rewrite), so a safe class needs both signals."""
+    users = [
+        procs.Process("codex", 21, None, ("zsh", "-c", "codex resume s-1")),
+        procs.Process("zsh", 22, None, ("/home/u/bin/codex", "resume", "s-1")),
+        procs.Process("zsh", 23, None, ("zsh", "-c", "codex resume s-1")),
+        procs.Process("vim", 24, None, ("vim", "src/main.py")),
+    ]
+    assert procs.blockers(users) == users[:2]
 
 
 def test_users_carries_each_process_argv_when_the_listing_read_one(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
