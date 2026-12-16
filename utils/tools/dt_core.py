@@ -6,10 +6,12 @@ rules stay testable without a machine and the adapters in dt.py cannot leak into
 from __future__ import annotations
 
 import json
+import math
 import re
 from typing import Any
 
 SCHEMA = 1
+TIMEOUT_LIMIT = 600  # the largest apply_timeout declared in the repo (av); above it a timeout cannot fire usefully
 ACTIVATE_KINDS = ("none", "reload", "rerun", "restart", "newshell")
 RISKS = ("safe", "ask")
 OUTPUT_LIMIT = 2048  # bytes of non-problem check output kept in the plan
@@ -35,6 +37,17 @@ def _shared_script(shared_scripts: tuple[str, ...]) -> str:
     return shared_scripts[0]
 
 
+def _check_timeout(raw: dict[str, Any], field: str, name: str) -> None:
+    timeout = raw.get(field)
+    if timeout is None:
+        return
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) \
+            or not math.isfinite(timeout) or timeout <= 0:
+        raise ManifestError(f"{name}: {field} must be a positive number of seconds")
+    if timeout > TIMEOUT_LIMIT:
+        raise ManifestError(f"{name}: {field} must be at most {TIMEOUT_LIMIT} seconds")
+
+
 def _validate_entry(raw: Any, where: str, shared_scripts: tuple[str, ...]) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ManifestError(f"{where}: entry must be an object")
@@ -51,7 +64,7 @@ def _validate_entry(raw: Any, where: str, shared_scripts: tuple[str, ...]) -> di
     # A string installed or check runs the shared dispatcher the adapter supplied: "check": "base-links" is
     # ["utils/lib/check.sh", "base-links"] spelled by the adapter, so a folder's fragment spells no path for it.
     probes = {}
-    for key in ("installed", "check", "apply"):
+    for key in ("installed", "check", "apply", "emit"):
         value = raw.get(key)
         if isinstance(value, str) and key in ("installed", "check"):
             if not value.split():
@@ -61,7 +74,7 @@ def _validate_entry(raw: Any, where: str, shared_scripts: tuple[str, ...]) -> di
             what = "an argv list or a check.sh dispatch string" if key in ("installed", "check") else "an argv list, not a string"
             raise ManifestError(f"{name}: {key} must be {what}")
         probes[key] = value
-    installed, check, apply = probes["installed"], probes["check"], probes["apply"]
+    installed, check, apply, emit = probes["installed"], probes["check"], probes["apply"], probes["emit"]
     if not owns and check is None:
         raise ManifestError(f"{name}: a check-only component (owns empty) needs a check")
     activate = raw.get("activate") or {"kind": "none", "safe": True}
@@ -72,14 +85,12 @@ def _validate_entry(raw: Any, where: str, shared_scripts: tuple[str, ...]) -> di
     if activate.get("command") is not None and not _argv(activate["command"]):
         raise ManifestError(f"{name}: activate.command must be an argv list, not a string")
     for field in ("apply_timeout", "check_timeout"):
-        timeout = raw.get(field)
-        if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0):
-            raise ManifestError(f"{name}: {field} must be a positive number of seconds")
+        _check_timeout(raw, field, name)
     risk = raw.get("risk", "safe")
     if risk not in RISKS:
         raise ManifestError(f"{name}: risk must be one of {', '.join(RISKS)}")
     return {"id": cid, "title": raw.get("title", cid), "platforms": platforms, "installed": installed,
-            "owns": owns, "check": check, "apply": apply,
+            "owns": owns, "check": check, "apply": apply, "emit": emit,
             "activate": {"safe": True, **activate}, "risk": risk, "apply_timeout": raw.get("apply_timeout"),
             "check_timeout": raw.get("check_timeout")}
 
@@ -125,16 +136,16 @@ def lint(manifest: list[dict[str, Any]], unowned: list[str], files: list[str],
     for entry in manifest:
         if not entry["owns"]:
             continue
-        for key in ("check", "apply"):
-            for arg in entry[key] or []:
+        for key in ("check", "apply", "emit"):
+            for arg in entry.get(key) or []:
                 script = arg.removeprefix("./")
                 if script in tracked and script not in shared_scripts and not owned_files([script], entry["owns"]):
                     problems.append(f"component '{entry['id']}' {key} runs {script}, outside its owns")
     accounted = [g for e in manifest for g in e["owns"]] + unowned
     sourced = sourced or {}
     for entry in manifest:
-        for key in ("check", "apply"):
-            for script in sorted({a.removeprefix("./") for a in entry[key] or []} & set(sourced)):
+        for key in ("check", "apply", "emit"):
+            for script in sorted({a.removeprefix("./") for a in entry.get(key) or []} & set(sourced)):
                 problems += [f"component '{entry['id']}' {key} runs {script}, which sources {dep}: "
                              "owned by no component and not in unowned"
                              for dep in sourced[script] if dep in tracked and not owned_files([dep], accounted)]
@@ -252,7 +263,7 @@ def plan(manifest: list[dict[str, Any]], ledger: dict[str, Any], observations: d
         applied = stamp.get("applied") if isinstance(stamp, dict) else None
         components.append({
             "id": entry["id"], "title": entry["title"], "state": state, "reason": reason,
-            "apply": entry["apply"], "activate": entry["activate"], "risk": entry["risk"],
+            "apply": entry["apply"], "emit": entry.get("emit"), "activate": entry["activate"], "risk": entry["risk"],
             "stored_hash": applied.get("hash") if isinstance(applied, dict) else None,
             "current_hash": obs.get("hash"),
             "check_output": _digest_output((obs.get("check") or {}).get("output", "")),

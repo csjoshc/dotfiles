@@ -1,0 +1,573 @@
+{
+  "producer": "iterm2",
+  "schema": 1,
+  "source_fingerprint": {
+    "iterm_profile.py": "261d0e89fe095627000c556123dd751ac192cba513d9c2c277547e65965d7251"
+  },
+  "targets": {
+    "iterm2-mac": [
+      {
+        "id": "tab.previous",
+        "group": "Tabs",
+        "chord": "⌘←",
+        "description": "Previous tab",
+        "status": "configured",
+        "action": {
+          "Action": 2,
+          "Text": ""
+        },
+        "requires": []
+      },
+      {
+        "id": "tab.next",
+        "group": "Tabs",
+        "chord": "⌘→",
+        "description": "Next tab",
+        "status": "configured",
+        "action": {
+          "Action": 0,
+          "Text": ""
+        },
+        "requires": []
+      },
+      {
+        "id": "tab.move_left",
+        "group": "Tabs",
+        "chord": "⇧⌘←",
+        "description": "Move tab left",
+        "status": "configured",
+        "action": {
+          "Action": 33,
+          "Text": ""
+        },
+        "requires": []
+      },
+      {
+        "id": "tab.move_right",
+        "group": "Tabs",
+        "chord": "⇧⌘→",
+        "description": "Move tab right",
+        "status": "configured",
+        "action": {
+          "Action": 34,
+          "Text": ""
+        },
+        "requires": []
+      },
+      {
+        "id": "tab.rename",
+        "group": "Tabs",
+        "chord": "⇧⌘L",
+        "description": "Rename tab (empty to reset)",
+        "status": "configured",
+        "action": {
+          "Action": 25,
+          "Text": "Edit Tab Title\nEdit Tab Title"
+        },
+        "requires": []
+      },
+      {
+        "id": "tab.close",
+        "group": "Tabs",
+        "chord": "⇧⌘W",
+        "description": "Close tab (asks first)",
+        "status": "configured",
+        "action": {
+          "Action": 25,
+          "Text": "Close All Panes in Tab\nClose All Panes in Tab"
+        },
+        "requires": []
+      },
+      {
+        "id": "pane.split_right",
+        "group": "Panes",
+        "chord": "⌘D",
+        "description": "Split side by side",
+        "status": "configured",
+        "action": {
+          "Action": 29,
+          "Text": "c0deba5e-b007-4000-8000-000000000001"
+        },
+        "requires": []
+      },
+      {
+        "id": "pane.split_down",
+        "group": "Panes",
+        "chord": "⇧⌘D",
+        "description": "Split stacked",
+        "status": "configured",
+        "action": {
+          "Action": 28,
+          "Text": "c0deba5e-b007-4000-8000-000000000001"
+        },
+        "requires": []
+      },
+      {
+        "id": "pane.clone_right",
+        "group": "Panes",
+        "chord": "⌘E",
+        "description": "Split side by side, same program in a new git worktree",
+        "status": "configured",
+        "action": {
+          "Action": 60,
+          "Text": "bootstrap_clone_right()"
+        },
+        "requires": [
+          "iTerm2 Python runtime and bootstrap daemon"
+        ]
+      },
+      {
+        "id": "pane.clone_down",
+        "group": "Panes",
+        "chord": "⇧⌘E",
+        "description": "Split stacked, same program in a new git worktree",
+        "status": "configured",
+        "action": {
+          "Action": 60,
+          "Text": "bootstrap_clone_down()"
+        },
+        "requires": [
+          "iTerm2 Python runtime and bootstrap daemon"
+        ]
+      },
+      {
+        "id": "pane.fan_out",
+        "group": "Panes",
+        "chord": "⇧⌘G",
+        "description": "Fan out into an even grid",
+        "status": "configured",
+        "action": {
+          "Action": 60,
+          "Text": "bootstrap_fan_out()"
+        },
+        "requires": [
+          "iTerm2 Python runtime and bootstrap daemon"
+        ]
+      },
+      {
+        "id": "pane.previous",
+        "group": "Panes",
+        "chord": "⌘[",
+        "description": "Previous pane",
+        "status": "configured",
+        "action": {
+          "Action": 31,
+          "Text": ""
+        },
+        "requires": []
+      },
+      {
+        "id": "pane.next",
+        "group": "Panes",
+        "chord": "⌘]",
+        "description": "Next pane",
+        "status": "configured",
+        "action": {
+          "Action": 30,
+          "Text": ""
+        },
+        "requires": []
+      },
+      {
+        "id": "pane.focus_left",
+        "group": "Panes",
+        "chord": "⌥⌘←",
+        "description": "Focus pane to the left",
+        "status": "configured",
+        "action": {
+          "Action": 18,
+          "Text": ""
+        },
+        "requires": []
+      },
+      {
+        "id": "pane.focus_right",
+        "group": "Panes",
+        "chord": "⌥⌘→",
+        "description": "Focus pane to the right",
+        "status": "configured",
+        "action": {
+          "Action": 19,
+          "Text": ""
+        },
+        "requires": []
+      },
+      {
+        "id": "pane.focus_up",
+        "group": "Panes",
+        "chord": "⌥⌘↑",
+        "description": "Focus pane above",
+        "status": "configured",
+        "action": {
+          "Action": 20,
+          "Text": ""
+        },
+        "requires": []
+      },
+      {
+        "id": "pane.focus_down",
+        "group": "Panes",
+        "chord": "⌥⌘↓",
+        "description": "Focus pane below",
+        "status": "configured",
+        "action": {
+          "Action": 21,
+          "Text": ""
+        },
+        "requires": []
+      },
+      {
+        "id": "pane.resize_left",
+        "group": "Panes",
+        "chord": "⌃⌘←",
+        "description": "Move pane divider left",
+        "status": "configured",
+        "action": {
+          "Action": 25,
+          "Text": "Move Divider Left\nResize Split Pane.Move Divider Left"
+        },
+        "requires": []
+      },
+      {
+        "id": "pane.resize_right",
+        "group": "Panes",
+        "chord": "⌃⌘→",
+        "description": "Move pane divider right",
+        "status": "configured",
+        "action": {
+          "Action": 25,
+          "Text": "Move Divider Right\nResize Split Pane.Move Divider Right"
+        },
+        "requires": []
+      },
+      {
+        "id": "pane.resize_up",
+        "group": "Panes",
+        "chord": "⌃⌘↑",
+        "description": "Move pane divider up",
+        "status": "configured",
+        "action": {
+          "Action": 25,
+          "Text": "Move Divider Up\nResize Split Pane.Move Divider Up"
+        },
+        "requires": []
+      },
+      {
+        "id": "pane.resize_down",
+        "group": "Panes",
+        "chord": "⌃⌘↓",
+        "description": "Move pane divider down",
+        "status": "configured",
+        "action": {
+          "Action": 25,
+          "Text": "Move Divider Down\nResize Split Pane.Move Divider Down"
+        },
+        "requires": []
+      },
+      {
+        "id": "pane.to_tab",
+        "group": "Panes",
+        "chord": "⇧⌘B",
+        "description": "Break pane out into its own tab",
+        "status": "configured",
+        "action": {
+          "Action": 25,
+          "Text": "Move Session to Tab\nMove Session to Tab"
+        },
+        "requires": []
+      },
+      {
+        "id": "pane.to_window",
+        "group": "Panes",
+        "chord": "⇧⌘N",
+        "description": "Move pane to new window",
+        "status": "configured",
+        "action": {
+          "Action": 25,
+          "Text": "Move Session to Window\nMove Session to Window"
+        },
+        "requires": []
+      },
+      {
+        "id": "scrollback.save_handoff",
+        "group": "Panes",
+        "chord": "⇧⌘S",
+        "description": "Save scrollback to .agent-local/handoff/ and copy absolute path; a full-screen app saves only the visible page",
+        "status": "configured",
+        "action": {
+          "Action": 60,
+          "Text": "bootstrap_save_scrollback()"
+        },
+        "requires": [
+          "iTerm2 Python runtime and bootstrap daemon"
+        ]
+      },
+      {
+        "id": "pane.zoom",
+        "group": "Panes",
+        "chord": "⇧⌘⏎",
+        "description": "Zoom pane (toggle)",
+        "status": "configured",
+        "action": {
+          "Action": 25,
+          "Text": "Maximize Active Pane\nMaximize Active Pane"
+        },
+        "requires": []
+      },
+      {
+        "id": "window.fullscreen",
+        "group": "Window",
+        "chord": "⌘⏎",
+        "description": "Toggle fullscreen",
+        "status": "configured",
+        "action": {
+          "Action": 23,
+          "Text": ""
+        },
+        "requires": []
+      },
+      {
+        "id": "scrollback.clear",
+        "group": "Window",
+        "chord": "⌘K",
+        "description": "Clear scrollback",
+        "status": "configured",
+        "action": {
+          "Action": 25,
+          "Text": "Clear Buffer\nClear Buffer"
+        },
+        "requires": []
+      },
+      {
+        "id": "window.appearance",
+        "group": "Window",
+        "chord": "⇧⌘T",
+        "description": "Toggle light and dark mode",
+        "status": "configured",
+        "action": {
+          "Action": 60,
+          "Text": "bootstrap_toggle_appearance()"
+        },
+        "requires": [
+          "iTerm2 Python runtime and bootstrap daemon"
+        ]
+      },
+      {
+        "id": "editing.delete_line_start",
+        "group": "Editing",
+        "chord": "⌘⌫",
+        "description": "Delete to line start",
+        "status": "configured",
+        "action": {
+          "Action": 11,
+          "Text": "0x15"
+        },
+        "requires": []
+      },
+      {
+        "id": "editing.word_back",
+        "group": "Editing",
+        "chord": "⌥←",
+        "description": "Word back",
+        "status": "configured",
+        "action": {
+          "Action": 10,
+          "Text": "b",
+          "Version": 2,
+          "Apply Mode": 0,
+          "Escaping": 2
+        },
+        "requires": []
+      },
+      {
+        "id": "editing.word_forward",
+        "group": "Editing",
+        "chord": "⌥→",
+        "description": "Word forward",
+        "status": "configured",
+        "action": {
+          "Action": 10,
+          "Text": "f",
+          "Version": 2,
+          "Apply Mode": 0,
+          "Escaping": 2
+        },
+        "requires": []
+      },
+      {
+        "id": "editing.delete_word",
+        "group": "Editing",
+        "chord": "⌥⌫",
+        "description": "Delete previous word",
+        "status": "configured",
+        "action": {
+          "Action": 11,
+          "Text": "0x1b 0x7f"
+        },
+        "requires": []
+      },
+      {
+        "id": "editing.newline",
+        "group": "Editing",
+        "chord": "⇧⏎",
+        "description": "Insert newline in OMP",
+        "status": "configured",
+        "action": {
+          "Action": 10,
+          "Text": "[13;2u",
+          "Version": 2,
+          "Apply Mode": 0,
+          "Escaping": 2
+        },
+        "requires": []
+      },
+      {
+        "id": "agent.jump",
+        "group": "Agents",
+        "chord": "⌘↓",
+        "description": "Jump to the next agent that needs you (waiting, failed, then done)",
+        "status": "configured",
+        "action": {
+          "Action": 60,
+          "Text": "bootstrap_jump_agent()"
+        },
+        "requires": [
+          "iTerm2 Python runtime and bootstrap daemon"
+        ]
+      },
+      {
+        "id": "pane.broadcast",
+        "group": "Agents",
+        "chord": "⌘B",
+        "description": "Broadcast typing to every pane in the tab (toggle)",
+        "status": "configured",
+        "action": {
+          "Action": 25,
+          "Text": "Broadcast Input to All Panes in Current Tab\nBroadcast Input.Broadcast Input to All Panes in Current Tab"
+        },
+        "requires": []
+      },
+      {
+        "id": "help.shortcuts",
+        "group": "Help",
+        "chord": "⌘/",
+        "description": "Show this shortcut list",
+        "status": "configured",
+        "action": {
+          "Action": 60,
+          "Text": "bootstrap_shortcut_help()"
+        },
+        "requires": [
+          "iTerm2 Python runtime and bootstrap daemon"
+        ]
+      },
+      {
+        "id": "pane.close",
+        "group": "Panes",
+        "chord": "⌘W",
+        "description": "Close pane (asks first)",
+        "status": "default-unverified",
+        "requires": []
+      },
+      {
+        "id": "tab.new",
+        "group": "iTerm2",
+        "chord": "⌘T",
+        "description": "New tab, in the same directory",
+        "status": "default-unverified",
+        "requires": []
+      },
+      {
+        "id": "window.new",
+        "group": "iTerm2",
+        "chord": "⌘N",
+        "description": "New window",
+        "status": "default-unverified",
+        "requires": []
+      },
+      {
+        "id": "tab.select",
+        "group": "iTerm2",
+        "chord": "⌘1-9",
+        "description": "Jump to tab 1 to 9",
+        "status": "default-unverified",
+        "requires": []
+      },
+      {
+        "id": "scrollback.search",
+        "group": "iTerm2",
+        "chord": "⌘F",
+        "description": "Search the scrollback",
+        "status": "default-unverified",
+        "requires": []
+      },
+      {
+        "id": "clipboard.copy_paste",
+        "group": "iTerm2",
+        "chord": "⌘C ⌘V",
+        "description": "Copy and paste",
+        "status": "default-unverified",
+        "requires": []
+      },
+      {
+        "id": "font.size",
+        "group": "iTerm2",
+        "chord": "⌘= ⌘- ⌘0",
+        "description": "Font size bigger, smaller, reset",
+        "status": "default-unverified",
+        "requires": []
+      },
+      {
+        "id": "selection.copy_mode",
+        "group": "iTerm2",
+        "chord": "⇧⌘C",
+        "description": "Copy mode (select text with the keyboard)",
+        "status": "default-unverified",
+        "requires": []
+      },
+      {
+        "id": "help.command_palette",
+        "group": "iTerm2",
+        "chord": "⇧⌘O",
+        "description": "Open Quickly (every session and action)",
+        "status": "default-unverified",
+        "requires": []
+      },
+      {
+        "id": "pane.pick",
+        "chord": "",
+        "status": "unsupported",
+        "description": "iTerm2 has no pick-a-pane-by-letter action",
+        "requires": []
+      },
+      {
+        "id": "pane.swap",
+        "chord": "",
+        "status": "unsupported",
+        "description": "iTerm2 has no swap-with-pane-by-letter action",
+        "requires": []
+      },
+      {
+        "id": "agent.previous",
+        "chord": "",
+        "status": "unsupported",
+        "description": "the daemon jumps by attention, not position, so there is no previous agent; Cmd+Up stays scroll one line up",
+        "requires": []
+      },
+      {
+        "id": "space.previous",
+        "chord": "",
+        "status": "unsupported",
+        "description": "iTerm2 has no spaces (workspaces); Cmd+Shift+Up keeps its stock behavior",
+        "requires": []
+      },
+      {
+        "id": "space.next",
+        "chord": "",
+        "status": "unsupported",
+        "description": "iTerm2 has no spaces (workspaces); Cmd+Shift+Down keeps its stock behavior",
+        "requires": []
+      }
+    ]
+  }
+}

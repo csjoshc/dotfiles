@@ -33,6 +33,7 @@
   "rex",
   "secrets",
   "skills",
+  "terminal-bindings",
   "vaults",
   "vscode",
   "wezterm-build",

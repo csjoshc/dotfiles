@@ -35,6 +35,11 @@
    ],
    "check": "base-links",
    "apply": null,
+   "emit": [
+    "python3",
+    "-B",
+    "wezterm/herdr/emit_bindings.py"
+   ],
    "activate": {
     "kind": "restart",
     "safe": false,

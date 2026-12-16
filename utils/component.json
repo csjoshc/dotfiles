@@ -209,6 +209,39 @@
     "kind": "none",
     "safe": true
    }
+  },
+  {
+   "id": "terminal-bindings",
+   "title": "generated terminal binding reference",
+   "platforms": [
+    "mac",
+    "linux",
+    "wsl",
+    "windows"
+   ],
+   "owns": [
+    "lib/data/binding-records/**",
+    "utils/tools/generated/terminal-bindings.json",
+    "utils/tools/generated/terminal-bindings/**",
+    "utils/tools/terminal_bindings.py"
+   ],
+   "check": [
+    "python3",
+    "-B",
+    "utils/tools/terminal_bindings.py",
+    "--check"
+   ],
+   "apply": [
+    "python3",
+    "-B",
+    "utils/tools/terminal_bindings.py"
+   ],
+   "apply_timeout": 180,
+   "activate": {
+    "kind": "none",
+    "safe": true
+   },
+   "risk": "safe"
   }
  ],
  "unowned": [
@@ -222,8 +255,6 @@
   "config",
   "git",
   "harness",
-  "herdr",
-  "iterm2",
   "lib",
   "obsidian",
   "wezterm",

@@ -29,6 +29,51 @@ def test_real_manifest_validates():
     assert len(entries()) >= 20
 
 
+def _entry(**extra):
+    return {"id": "x", "owns": ["x/**"], "check": ["true"], **extra}
+
+
+def test_emit_absent_validates_as_none():
+    [entry] = dt_core.validate_manifest({"components": [_entry()]}, shared_scripts=("utils/lib/check.sh",))
+    assert entry["emit"] is None
+    assert entry["apply"] is None
+
+
+@pytest.mark.parametrize("emit", ["x/emit.py", [123], [], 42])
+def test_malformed_emit_is_rejected(emit):
+    with pytest.raises(dt_core.ManifestError, match=r"component 'x': emit must be an argv list, not a string"):
+        dt_core.validate_manifest({"components": [_entry(emit=emit)]}, shared_scripts=("utils/lib/check.sh",))
+
+
+def test_valid_emit_is_preserved_without_string_dispatch():
+    [entry] = dt_core.validate_manifest({"components": [_entry(emit=["python3", "-B", "x/emit.py"])]},
+                                        shared_scripts=("utils/lib/check.sh",))
+    assert entry["emit"] == ["python3", "-B", "x/emit.py"]
+
+
+@pytest.mark.parametrize("timeout", [float("inf"), float("nan"), 601, 10**9])
+def test_unbounded_timeouts_are_rejected(timeout):
+    with pytest.raises(dt_core.ManifestError, match="apply_timeout"):
+        dt_core.validate_manifest({"components": [_entry(apply_timeout=timeout)]},
+                                  shared_scripts=("utils/lib/check.sh",))
+
+
+def test_the_largest_declared_timeout_still_validates():
+    [entry] = dt_core.validate_manifest({"components": [_entry(apply_timeout=600)]},
+                                        shared_scripts=("utils/lib/check.sh",))
+    assert entry["apply_timeout"] == 600
+
+
+def test_generator_discovery_matches_validated_emit_entries():
+    """The generator discovers producers with its own minimal glob; pin it to the validated manifest."""
+    import terminal_bindings
+
+    discovered = terminal_bindings.discover_producers(ROOT)
+    validated = sorted((e["id"], e["emit"]) for e in entries() if e["emit"] is not None)
+    assert [(p["id"], p["emit"]) for p in discovered] == validated
+    assert discovered, "the real repo declares producers"
+
+
 def test_root_index_is_ids_only():
     """components.json carries no component of its own: the ids index the fragments define."""
     import json as _json
@@ -63,7 +108,7 @@ def test_real_manifest_argv_scripts_inside_owns():
     for entry in entries():
         if not entry["owns"]:
             continue
-        for key in ("check", "apply"):
+        for key in ("check", "apply", "emit"):
             for arg in entry.get(key) or []:
                 rel = os.path.normpath(arg)
                 # utils/lib/check.sh is the shared dispatcher, owned by no single component (dt lint exempts it).

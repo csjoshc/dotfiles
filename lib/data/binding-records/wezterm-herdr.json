@@ -1,0 +1,1708 @@
+{
+  "producer": "wezterm-herdr",
+  "schema": 1,
+  "source_fingerprint": {
+    "shortcuts.lua": "6d167189160500b2fa209580e5b03e048e9c9ac191375b74c0b5336f9c96fe44",
+    "platform.lua": "496300f15145ad7b158bcc951ed8e5fab5e5b8e81720495fd55d1448b92f0935",
+    "herdr_frontend.lua": "7041b80dd9ce72e8c021bfb6d92b549aa16962c7a3f442cc96bc23b796c10b90",
+    "export_bindings.lua": "2e980e0de47e9956beb757bd6d60eb8e483570082206030bc8e2c526bdd6e536",
+    "bindings.json": "02ba92b4dbb4bc6ae0a8d2b0b3cd700b141222ed88ba9151855505afec6ee731",
+    "broadcast.lua": "094804a35282e921fb0bfec5cebd8cbe8fe4cd2f7948ef151850997698b4dc20",
+    "links.lua": "d47be8457cec119bdac1f0dad7ea13a2ef80f6d48ed3f219a784d3692a150ae9",
+    "look.lua": "a95be327df07af9378e88e2e0ebc976842d39c65673436f95d3b303eba155134",
+    "mouse.lua": "1f1707705f54dc0e1166aef4c298cd6e76520281335d529158426fd31e79a104",
+    "status_files.lua": "a796371eeb942855bedab67caa3567251173b72b3a342cf80d32d84eab0a20a1",
+    "tmux_frontend.lua": "7b93425ce4a2b560f9f3dd97902ee0001a36277149a8846e567f6f2330bd0b6f",
+    "util.lua": "fa4e7a0edd34ac9eed4e3ba4d11844ade0d3c2f98141644b7b0a6ef4ede87bcd",
+    "wsl.lua": "d52358df3fe4a2c0e6367bc8ce9d0ac5fd8d4ac0eb07f408d444ad40d1402091"
+  },
+  "targets": {
+    "wezterm-mac": [
+      {
+        "bindings": [
+          {
+            "key": "LeftArrow",
+            "mods": "CMD"
+          }
+        ],
+        "chord": "⌘←",
+        "description": "Previous tab",
+        "group": "Tabs",
+        "id": "tab.previous",
+        "key": "LeftArrow",
+        "mods": "CMD",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "RightArrow",
+            "mods": "CMD"
+          }
+        ],
+        "chord": "⌘→",
+        "description": "Next tab",
+        "group": "Tabs",
+        "id": "tab.next",
+        "key": "RightArrow",
+        "mods": "CMD",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "LeftArrow",
+            "mods": "CMD|SHIFT"
+          }
+        ],
+        "chord": "⇧⌘←",
+        "description": "Move tab left",
+        "group": "Tabs",
+        "id": "tab.move_left",
+        "key": "LeftArrow",
+        "mods": "CMD|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "RightArrow",
+            "mods": "CMD|SHIFT"
+          }
+        ],
+        "chord": "⇧⌘→",
+        "description": "Move tab right",
+        "group": "Tabs",
+        "id": "tab.move_right",
+        "key": "RightArrow",
+        "mods": "CMD|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "l",
+            "mods": "CMD|SHIFT"
+          }
+        ],
+        "chord": "⇧⌘L",
+        "description": "Rename tab",
+        "group": "Tabs",
+        "id": "tab.rename",
+        "key": "l",
+        "mods": "CMD|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "w",
+            "mods": "CMD|SHIFT"
+          }
+        ],
+        "chord": "⇧⌘W",
+        "description": "Close tab immediately",
+        "group": "Tabs",
+        "id": "tab.close",
+        "key": "w",
+        "mods": "CMD|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "d",
+            "mods": "CMD"
+          }
+        ],
+        "chord": "⌘D",
+        "description": "Split side by side",
+        "group": "Panes",
+        "id": "pane.split_right",
+        "key": "d",
+        "mods": "CMD",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "d",
+            "mods": "CMD|SHIFT"
+          }
+        ],
+        "chord": "⇧⌘D",
+        "description": "Split stacked",
+        "group": "Panes",
+        "id": "pane.split_down",
+        "key": "d",
+        "mods": "CMD|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "e",
+            "mods": "CMD"
+          }
+        ],
+        "chord": "⌘E",
+        "description": "Split side by side, same program in a new git worktree",
+        "group": "Panes",
+        "id": "pane.clone_right",
+        "key": "e",
+        "mods": "CMD",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "e",
+            "mods": "CMD|SHIFT"
+          }
+        ],
+        "chord": "⇧⌘E",
+        "description": "Split stacked, same program in a new git worktree",
+        "group": "Panes",
+        "id": "pane.clone_down",
+        "key": "e",
+        "mods": "CMD|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "g",
+            "mods": "CMD|SHIFT"
+          }
+        ],
+        "chord": "⇧⌘G",
+        "description": "Fan out into an even grid",
+        "group": "Panes",
+        "id": "pane.fan_out",
+        "key": "g",
+        "mods": "CMD|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "[",
+            "mods": "CMD"
+          }
+        ],
+        "chord": "⌘[",
+        "description": "Previous pane",
+        "group": "Panes",
+        "id": "pane.previous",
+        "key": "[",
+        "mods": "CMD",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "]",
+            "mods": "CMD"
+          }
+        ],
+        "chord": "⌘]",
+        "description": "Next pane",
+        "group": "Panes",
+        "id": "pane.next",
+        "key": "]",
+        "mods": "CMD",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "LeftArrow",
+            "mods": "CMD|OPT"
+          }
+        ],
+        "chord": "⌥⌘←",
+        "description": "Focus pane to the left",
+        "group": "Panes",
+        "id": "pane.focus_left",
+        "key": "LeftArrow",
+        "mods": "CMD|OPT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "RightArrow",
+            "mods": "CMD|OPT"
+          }
+        ],
+        "chord": "⌥⌘→",
+        "description": "Focus pane to the right",
+        "group": "Panes",
+        "id": "pane.focus_right",
+        "key": "RightArrow",
+        "mods": "CMD|OPT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "UpArrow",
+            "mods": "CMD|OPT"
+          }
+        ],
+        "chord": "⌥⌘↑",
+        "description": "Focus pane above",
+        "group": "Panes",
+        "id": "pane.focus_up",
+        "key": "UpArrow",
+        "mods": "CMD|OPT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "DownArrow",
+            "mods": "CMD|OPT"
+          }
+        ],
+        "chord": "⌥⌘↓",
+        "description": "Focus pane below",
+        "group": "Panes",
+        "id": "pane.focus_down",
+        "key": "DownArrow",
+        "mods": "CMD|OPT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "j",
+            "mods": "CMD"
+          }
+        ],
+        "chord": "⌘J",
+        "description": "Jump to a pane by letter",
+        "group": "Panes",
+        "id": "pane.pick",
+        "key": "j",
+        "mods": "CMD",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "j",
+            "mods": "CMD|SHIFT"
+          }
+        ],
+        "chord": "⇧⌘J",
+        "description": "Swap with a pane by letter",
+        "group": "Panes",
+        "id": "pane.swap",
+        "key": "j",
+        "mods": "CMD|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "LeftArrow",
+            "mods": "CMD|CTRL"
+          }
+        ],
+        "chord": "⌃⌘←",
+        "description": "Resize pane leftwards",
+        "group": "Panes",
+        "id": "pane.resize_left",
+        "key": "LeftArrow",
+        "mods": "CMD|CTRL",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "RightArrow",
+            "mods": "CMD|CTRL"
+          }
+        ],
+        "chord": "⌃⌘→",
+        "description": "Resize pane rightwards",
+        "group": "Panes",
+        "id": "pane.resize_right",
+        "key": "RightArrow",
+        "mods": "CMD|CTRL",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "UpArrow",
+            "mods": "CMD|CTRL"
+          }
+        ],
+        "chord": "⌃⌘↑",
+        "description": "Resize pane upwards",
+        "group": "Panes",
+        "id": "pane.resize_up",
+        "key": "UpArrow",
+        "mods": "CMD|CTRL",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "DownArrow",
+            "mods": "CMD|CTRL"
+          }
+        ],
+        "chord": "⌃⌘↓",
+        "description": "Resize pane downwards",
+        "group": "Panes",
+        "id": "pane.resize_down",
+        "key": "DownArrow",
+        "mods": "CMD|CTRL",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "b",
+            "mods": "CMD|SHIFT"
+          }
+        ],
+        "chord": "⇧⌘B",
+        "description": "Break pane out into its own tab",
+        "group": "Panes",
+        "id": "pane.to_tab",
+        "key": "b",
+        "mods": "CMD|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "n",
+            "mods": "CMD|SHIFT"
+          }
+        ],
+        "chord": "⇧⌘N",
+        "description": "Move pane to a new Herdr space",
+        "group": "Panes",
+        "id": "pane.to_window",
+        "key": "n",
+        "mods": "CMD|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "s",
+            "mods": "CMD|SHIFT"
+          }
+        ],
+        "chord": "⇧⌘S",
+        "description": "Save scrollback to .agent-local/handoff/ and copy absolute path; a full-screen app saves only the visible page",
+        "group": "Panes",
+        "id": "scrollback.save_handoff",
+        "key": "s",
+        "mods": "CMD|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "Enter",
+            "mods": "CMD|SHIFT"
+          }
+        ],
+        "chord": "⇧⌘⏎",
+        "description": "Zoom pane (toggle)",
+        "group": "Panes",
+        "id": "pane.zoom",
+        "key": "Enter",
+        "mods": "CMD|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "w",
+            "mods": "CMD"
+          }
+        ],
+        "chord": "⌘W",
+        "description": "Close pane; an agent exits first",
+        "group": "Panes",
+        "id": "pane.close",
+        "key": "w",
+        "mods": "CMD",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "UpArrow",
+            "mods": "CMD|SHIFT"
+          }
+        ],
+        "chord": "⇧⌘↑",
+        "description": "Previous space (workspace)",
+        "group": "Window",
+        "id": "space.previous",
+        "key": "UpArrow",
+        "mods": "CMD|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "DownArrow",
+            "mods": "CMD|SHIFT"
+          }
+        ],
+        "chord": "⇧⌘↓",
+        "description": "Next space (workspace)",
+        "group": "Window",
+        "id": "space.next",
+        "key": "DownArrow",
+        "mods": "CMD|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "Enter",
+            "mods": "CMD"
+          }
+        ],
+        "chord": "⌘⏎",
+        "description": "Toggle fullscreen",
+        "group": "Window",
+        "id": "window.fullscreen",
+        "key": "Enter",
+        "mods": "CMD",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "k",
+            "mods": "CMD"
+          }
+        ],
+        "chord": "⌘K",
+        "description": "Clear scrollback",
+        "group": "Window",
+        "id": "scrollback.clear",
+        "key": "k",
+        "mods": "CMD",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "t",
+            "mods": "CMD|SHIFT"
+          }
+        ],
+        "chord": "⇧⌘T",
+        "description": "Toggle light and dark mode",
+        "group": "Window",
+        "id": "window.appearance",
+        "key": "t",
+        "mods": "CMD|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "Backspace",
+            "mods": "CMD"
+          }
+        ],
+        "chord": "⌘⌫",
+        "description": "Delete to line start",
+        "group": "Editing",
+        "id": "editing.delete_line_start",
+        "key": "Backspace",
+        "mods": "CMD",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "LeftArrow",
+            "mods": "OPT"
+          }
+        ],
+        "chord": "⌥←",
+        "description": "Word back",
+        "group": "Editing",
+        "id": "editing.word_back",
+        "key": "LeftArrow",
+        "mods": "OPT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "RightArrow",
+            "mods": "OPT"
+          }
+        ],
+        "chord": "⌥→",
+        "description": "Word forward",
+        "group": "Editing",
+        "id": "editing.word_forward",
+        "key": "RightArrow",
+        "mods": "OPT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "Backspace",
+            "mods": "OPT"
+          }
+        ],
+        "chord": "⌥⌫",
+        "description": "Delete previous word",
+        "group": "Editing",
+        "id": "editing.delete_word",
+        "key": "Backspace",
+        "mods": "OPT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "Enter",
+            "mods": "SHIFT"
+          }
+        ],
+        "chord": "⇧⏎",
+        "description": "Insert newline in OMP",
+        "group": "Editing",
+        "id": "editing.newline",
+        "key": "Enter",
+        "mods": "SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "UpArrow",
+            "mods": "CMD"
+          }
+        ],
+        "chord": "⌘↑",
+        "description": "Previous agent in the Herdr sidebar, across spaces",
+        "group": "Agents",
+        "id": "agent.previous",
+        "key": "UpArrow",
+        "mods": "CMD",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "DownArrow",
+            "mods": "CMD"
+          }
+        ],
+        "chord": "⌘↓",
+        "description": "Next agent in the Herdr sidebar, across spaces (sidebar priority order)",
+        "group": "Agents",
+        "id": "agent.jump",
+        "key": "DownArrow",
+        "mods": "CMD",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "b",
+            "mods": "CMD"
+          }
+        ],
+        "chord": "⌘B",
+        "description": "Broadcast typing to the tab's panes through a Herdr popup; the chord or Ctrl-] ends it",
+        "group": "Agents",
+        "id": "pane.broadcast",
+        "key": "b",
+        "mods": "CMD",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "t",
+            "mods": "CMD"
+          }
+        ],
+        "chord": "⌘T",
+        "description": "New tab, in the same directory",
+        "group": "WezTerm",
+        "id": "tab.new",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [],
+        "chord": "⌘N",
+        "description": "New window",
+        "group": "WezTerm",
+        "id": "window.new",
+        "requires": [],
+        "status": "default-unverified"
+      },
+      {
+        "bindings": [
+          {
+            "key": "1",
+            "mods": "CMD"
+          },
+          {
+            "key": "2",
+            "mods": "CMD"
+          },
+          {
+            "key": "3",
+            "mods": "CMD"
+          },
+          {
+            "key": "4",
+            "mods": "CMD"
+          },
+          {
+            "key": "5",
+            "mods": "CMD"
+          },
+          {
+            "key": "6",
+            "mods": "CMD"
+          },
+          {
+            "key": "7",
+            "mods": "CMD"
+          },
+          {
+            "key": "8",
+            "mods": "CMD"
+          },
+          {
+            "key": "9",
+            "mods": "CMD"
+          }
+        ],
+        "chord": "⌘1 / ⌘2 / ⌘3 / ⌘4 / ⌘5 / ⌘6 / ⌘7 / ⌘8 / ⌘9",
+        "description": "Jump to tab 1 to 9",
+        "group": "WezTerm",
+        "id": "tab.select",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "f",
+            "mods": "CMD"
+          }
+        ],
+        "chord": "⌘F",
+        "description": "Search the scrollback",
+        "group": "WezTerm",
+        "id": "scrollback.search",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [],
+        "chord": "⌘C ⌘V",
+        "description": "Copy and paste",
+        "group": "WezTerm",
+        "id": "clipboard.copy_paste",
+        "requires": [],
+        "status": "default-unverified"
+      },
+      {
+        "bindings": [],
+        "chord": "⌘= ⌘- ⌘0",
+        "description": "Font size bigger, smaller, reset",
+        "group": "WezTerm",
+        "id": "font.size",
+        "requires": [],
+        "status": "default-unverified"
+      },
+      {
+        "bindings": [],
+        "chord": "⌃⇧X",
+        "description": "Copy mode (select text with the keyboard)",
+        "group": "WezTerm",
+        "id": "selection.copy_mode",
+        "requires": [],
+        "status": "default-unverified"
+      },
+      {
+        "bindings": [],
+        "chord": "⌃⇧Space",
+        "description": "Quick select (copy a path, hash or URL)",
+        "group": "WezTerm",
+        "id": "selection.quick_select",
+        "requires": [],
+        "status": "default-unverified"
+      },
+      {
+        "bindings": [],
+        "chord": "⌃⇧P",
+        "description": "Command palette (every action)",
+        "group": "WezTerm",
+        "id": "help.command_palette",
+        "requires": [],
+        "status": "default-unverified"
+      },
+      {
+        "bindings": [
+          {
+            "key": "/",
+            "mods": "CMD"
+          }
+        ],
+        "chord": "⌘/",
+        "description": "Show this shortcut list",
+        "group": "Help",
+        "id": "help.shortcuts",
+        "key": "/",
+        "mods": "CMD",
+        "requires": [],
+        "status": "configured"
+      }
+    ],
+    "wezterm-windows": [
+      {
+        "bindings": [
+          {
+            "key": "LeftArrow",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+←",
+        "description": "Previous tab",
+        "group": "Tabs",
+        "id": "tab.previous",
+        "key": "LeftArrow",
+        "mods": "ALT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "RightArrow",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+→",
+        "description": "Next tab",
+        "group": "Tabs",
+        "id": "tab.next",
+        "key": "RightArrow",
+        "mods": "ALT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "LeftArrow",
+            "mods": "ALT|SHIFT"
+          }
+        ],
+        "chord": "Alt+Shift+←",
+        "description": "Move tab left",
+        "group": "Tabs",
+        "id": "tab.move_left",
+        "key": "LeftArrow",
+        "mods": "ALT|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "RightArrow",
+            "mods": "ALT|SHIFT"
+          }
+        ],
+        "chord": "Alt+Shift+→",
+        "description": "Move tab right",
+        "group": "Tabs",
+        "id": "tab.move_right",
+        "key": "RightArrow",
+        "mods": "ALT|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "l",
+            "mods": "ALT|SHIFT"
+          }
+        ],
+        "chord": "Alt+Shift+L",
+        "description": "Rename tab",
+        "group": "Tabs",
+        "id": "tab.rename",
+        "key": "l",
+        "mods": "ALT|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "w",
+            "mods": "ALT|SHIFT"
+          }
+        ],
+        "chord": "Alt+Shift+W",
+        "description": "Close tab immediately",
+        "group": "Tabs",
+        "id": "tab.close",
+        "key": "w",
+        "mods": "ALT|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "d",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+D",
+        "description": "Split side by side",
+        "group": "Panes",
+        "id": "pane.split_right",
+        "key": "d",
+        "mods": "ALT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "d",
+            "mods": "ALT|SHIFT"
+          }
+        ],
+        "chord": "Alt+Shift+D",
+        "description": "Split stacked",
+        "group": "Panes",
+        "id": "pane.split_down",
+        "key": "d",
+        "mods": "ALT|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "e",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+E",
+        "description": "Split side by side, same program in a new git worktree",
+        "group": "Panes",
+        "id": "pane.clone_right",
+        "key": "e",
+        "mods": "ALT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "e",
+            "mods": "ALT|SHIFT"
+          }
+        ],
+        "chord": "Alt+Shift+E",
+        "description": "Split stacked, same program in a new git worktree",
+        "group": "Panes",
+        "id": "pane.clone_down",
+        "key": "e",
+        "mods": "ALT|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "g",
+            "mods": "ALT|SHIFT"
+          }
+        ],
+        "chord": "Alt+Shift+G",
+        "description": "Fan out into an even grid",
+        "group": "Panes",
+        "id": "pane.fan_out",
+        "key": "g",
+        "mods": "ALT|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "phys:LeftBracket",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+[",
+        "description": "Previous pane",
+        "group": "Panes",
+        "id": "pane.previous",
+        "key": "phys:LeftBracket",
+        "mods": "ALT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "phys:RightBracket",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+]",
+        "description": "Next pane",
+        "group": "Panes",
+        "id": "pane.next",
+        "key": "phys:RightBracket",
+        "mods": "ALT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "LeftArrow",
+            "mods": "ALT|CTRL|SHIFT"
+          }
+        ],
+        "chord": "Ctrl+Alt+Shift+←",
+        "description": "Focus pane to the left",
+        "group": "Panes",
+        "id": "pane.focus_left",
+        "key": "LeftArrow",
+        "mods": "ALT|CTRL|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "RightArrow",
+            "mods": "ALT|CTRL|SHIFT"
+          }
+        ],
+        "chord": "Ctrl+Alt+Shift+→",
+        "description": "Focus pane to the right",
+        "group": "Panes",
+        "id": "pane.focus_right",
+        "key": "RightArrow",
+        "mods": "ALT|CTRL|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "UpArrow",
+            "mods": "ALT|CTRL|SHIFT"
+          }
+        ],
+        "chord": "Ctrl+Alt+Shift+↑",
+        "description": "Focus pane above",
+        "group": "Panes",
+        "id": "pane.focus_up",
+        "key": "UpArrow",
+        "mods": "ALT|CTRL|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "DownArrow",
+            "mods": "ALT|CTRL|SHIFT"
+          }
+        ],
+        "chord": "Ctrl+Alt+Shift+↓",
+        "description": "Focus pane below",
+        "group": "Panes",
+        "id": "pane.focus_down",
+        "key": "DownArrow",
+        "mods": "ALT|CTRL|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "j",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+J",
+        "description": "Jump to a pane by letter",
+        "group": "Panes",
+        "id": "pane.pick",
+        "key": "j",
+        "mods": "ALT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "j",
+            "mods": "ALT|SHIFT"
+          }
+        ],
+        "chord": "Alt+Shift+J",
+        "description": "Swap with a pane by letter",
+        "group": "Panes",
+        "id": "pane.swap",
+        "key": "j",
+        "mods": "ALT|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "LeftArrow",
+            "mods": "ALT|CTRL"
+          }
+        ],
+        "chord": "Ctrl+Alt+←",
+        "description": "Resize pane leftwards",
+        "group": "Panes",
+        "id": "pane.resize_left",
+        "key": "LeftArrow",
+        "mods": "ALT|CTRL",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "RightArrow",
+            "mods": "ALT|CTRL"
+          }
+        ],
+        "chord": "Ctrl+Alt+→",
+        "description": "Resize pane rightwards",
+        "group": "Panes",
+        "id": "pane.resize_right",
+        "key": "RightArrow",
+        "mods": "ALT|CTRL",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "UpArrow",
+            "mods": "ALT|CTRL"
+          }
+        ],
+        "chord": "Ctrl+Alt+↑",
+        "description": "Resize pane upwards",
+        "group": "Panes",
+        "id": "pane.resize_up",
+        "key": "UpArrow",
+        "mods": "ALT|CTRL",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "DownArrow",
+            "mods": "ALT|CTRL"
+          }
+        ],
+        "chord": "Ctrl+Alt+↓",
+        "description": "Resize pane downwards",
+        "group": "Panes",
+        "id": "pane.resize_down",
+        "key": "DownArrow",
+        "mods": "ALT|CTRL",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "b",
+            "mods": "ALT|SHIFT"
+          }
+        ],
+        "chord": "Alt+Shift+B",
+        "description": "Break pane out into its own tab",
+        "group": "Panes",
+        "id": "pane.to_tab",
+        "key": "b",
+        "mods": "ALT|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "n",
+            "mods": "ALT|SHIFT"
+          }
+        ],
+        "chord": "Alt+Shift+N",
+        "description": "Move pane to a new Herdr space",
+        "group": "Panes",
+        "id": "pane.to_window",
+        "key": "n",
+        "mods": "ALT|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "s",
+            "mods": "ALT|SHIFT"
+          }
+        ],
+        "chord": "Alt+Shift+S",
+        "description": "Save scrollback to .agent-local/handoff/ and copy absolute path; a full-screen app saves only the visible page",
+        "group": "Panes",
+        "id": "scrollback.save_handoff",
+        "key": "s",
+        "mods": "ALT|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "Enter",
+            "mods": "ALT|SHIFT"
+          }
+        ],
+        "chord": "Alt+Shift+⏎",
+        "description": "Zoom pane (toggle)",
+        "group": "Panes",
+        "id": "pane.zoom",
+        "key": "Enter",
+        "mods": "ALT|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "w",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+W",
+        "description": "Close pane; an agent exits first",
+        "group": "Panes",
+        "id": "pane.close",
+        "key": "w",
+        "mods": "ALT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "UpArrow",
+            "mods": "ALT|SHIFT"
+          }
+        ],
+        "chord": "Alt+Shift+↑",
+        "description": "Previous space (workspace)",
+        "group": "Window",
+        "id": "space.previous",
+        "key": "UpArrow",
+        "mods": "ALT|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "DownArrow",
+            "mods": "ALT|SHIFT"
+          }
+        ],
+        "chord": "Alt+Shift+↓",
+        "description": "Next space (workspace)",
+        "group": "Window",
+        "id": "space.next",
+        "key": "DownArrow",
+        "mods": "ALT|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "Enter",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+⏎",
+        "description": "Toggle fullscreen",
+        "group": "Window",
+        "id": "window.fullscreen",
+        "key": "Enter",
+        "mods": "ALT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "k",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+K",
+        "description": "Clear scrollback",
+        "group": "Window",
+        "id": "scrollback.clear",
+        "key": "k",
+        "mods": "ALT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "t",
+            "mods": "ALT|SHIFT"
+          }
+        ],
+        "chord": "Alt+Shift+T",
+        "description": "Toggle light and dark mode",
+        "group": "Window",
+        "id": "window.appearance",
+        "key": "t",
+        "mods": "ALT|SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "Backspace",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+⌫",
+        "description": "Delete to line start",
+        "group": "Editing",
+        "id": "editing.delete_line_start",
+        "key": "Backspace",
+        "mods": "ALT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "Backspace",
+            "mods": "CTRL"
+          }
+        ],
+        "chord": "Ctrl+⌫",
+        "description": "Delete previous word",
+        "group": "Editing",
+        "id": "editing.delete_word",
+        "key": "Backspace",
+        "mods": "CTRL",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "chord": "Ctrl+←",
+        "description": "Word back",
+        "group": "Editing",
+        "id": "editing.word_back",
+        "key": "LeftArrow",
+        "mods": "CTRL",
+        "requires": [
+          "WSL zsh hook"
+        ],
+        "status": "shell-configured"
+      },
+      {
+        "chord": "Ctrl+→",
+        "description": "Word forward",
+        "group": "Editing",
+        "id": "editing.word_forward",
+        "key": "RightArrow",
+        "mods": "CTRL",
+        "requires": [
+          "WSL zsh hook"
+        ],
+        "status": "shell-configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "Enter",
+            "mods": "SHIFT"
+          }
+        ],
+        "chord": "Shift+⏎",
+        "description": "Insert newline in OMP",
+        "group": "Editing",
+        "id": "editing.newline",
+        "key": "Enter",
+        "mods": "SHIFT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "UpArrow",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+↑",
+        "description": "Previous agent in the Herdr sidebar, across spaces",
+        "group": "Agents",
+        "id": "agent.previous",
+        "key": "UpArrow",
+        "mods": "ALT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "DownArrow",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+↓",
+        "description": "Next agent in the Herdr sidebar, across spaces (sidebar priority order)",
+        "group": "Agents",
+        "id": "agent.jump",
+        "key": "DownArrow",
+        "mods": "ALT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "b",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+B",
+        "description": "Broadcast typing to the tab's panes through a Herdr popup; the chord or Ctrl-] ends it",
+        "group": "Agents",
+        "id": "pane.broadcast",
+        "key": "b",
+        "mods": "ALT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "t",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+T",
+        "description": "New tab, in the same directory",
+        "group": "WezTerm",
+        "id": "tab.new",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "n",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+N",
+        "description": "New window",
+        "group": "WezTerm",
+        "id": "window.new",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "1",
+            "mods": "ALT"
+          },
+          {
+            "key": "2",
+            "mods": "ALT"
+          },
+          {
+            "key": "3",
+            "mods": "ALT"
+          },
+          {
+            "key": "4",
+            "mods": "ALT"
+          },
+          {
+            "key": "5",
+            "mods": "ALT"
+          },
+          {
+            "key": "6",
+            "mods": "ALT"
+          },
+          {
+            "key": "7",
+            "mods": "ALT"
+          },
+          {
+            "key": "8",
+            "mods": "ALT"
+          },
+          {
+            "key": "9",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+1 / Alt+2 / Alt+3 / Alt+4 / Alt+5 / Alt+6 / Alt+7 / Alt+8 / Alt+9",
+        "description": "Jump to tab 1 to 9",
+        "group": "WezTerm",
+        "id": "tab.select",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "f",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+F",
+        "description": "Search the scrollback",
+        "group": "WezTerm",
+        "id": "scrollback.search",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "c",
+            "mods": "ALT"
+          },
+          {
+            "key": "v",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+C / Alt+V",
+        "description": "Copy and paste",
+        "group": "WezTerm",
+        "id": "clipboard.copy_paste",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "=",
+            "mods": "ALT"
+          },
+          {
+            "key": "-",
+            "mods": "ALT"
+          },
+          {
+            "key": "0",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+= / Alt+- / Alt+0",
+        "description": "Font size bigger, smaller, reset",
+        "group": "WezTerm",
+        "id": "font.size",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [],
+        "chord": "Ctrl+Shift+X",
+        "description": "Copy mode (select text with the keyboard)",
+        "group": "WezTerm",
+        "id": "selection.copy_mode",
+        "requires": [],
+        "status": "default-unverified"
+      },
+      {
+        "bindings": [],
+        "chord": "Ctrl+Shift+Space",
+        "description": "Quick select (copy a path, hash or URL)",
+        "group": "WezTerm",
+        "id": "selection.quick_select",
+        "requires": [],
+        "status": "default-unverified"
+      },
+      {
+        "bindings": [],
+        "chord": "Ctrl+Shift+P",
+        "description": "Command palette (every action)",
+        "group": "WezTerm",
+        "id": "help.command_palette",
+        "requires": [],
+        "status": "default-unverified"
+      },
+      {
+        "bindings": [
+          {
+            "key": "phys:Slash",
+            "mods": "ALT"
+          }
+        ],
+        "chord": "Alt+/",
+        "description": "Show this shortcut list",
+        "group": "Help",
+        "id": "help.shortcuts",
+        "key": "phys:Slash",
+        "mods": "ALT",
+        "requires": [],
+        "status": "configured"
+      },
+      {
+        "bindings": [
+          {
+            "key": "=",
+            "mods": "CTRL"
+          }
+        ],
+        "chord": "Ctrl+=",
+        "description": "Disable native font alias; leave Ctrl input for zsh",
+        "group": "Editing",
+        "id": "font.disable_ctrl_equals",
+        "key": "=",
+        "mods": "CTRL",
+        "requires": [],
+        "status": "disabled"
+      },
+      {
+        "bindings": [
+          {
+            "key": "-",
+            "mods": "CTRL"
+          }
+        ],
+        "chord": "Ctrl+-",
+        "description": "Disable native font alias; leave Ctrl input for zsh",
+        "group": "Editing",
+        "id": "font.disable_ctrl_minus",
+        "key": "-",
+        "mods": "CTRL",
+        "requires": [],
+        "status": "disabled"
+      },
+      {
+        "bindings": [
+          {
+            "key": "0",
+            "mods": "CTRL"
+          }
+        ],
+        "chord": "Ctrl+0",
+        "description": "Disable native font alias; leave Ctrl input for zsh",
+        "group": "Editing",
+        "id": "font.disable_ctrl_zero",
+        "key": "0",
+        "mods": "CTRL",
+        "requires": [],
+        "status": "disabled"
+      },
+      {
+        "bindings": [
+          {
+            "key": "+",
+            "mods": "CTRL"
+          }
+        ],
+        "chord": "Ctrl++",
+        "description": "Disable native font alias; leave Ctrl input for zsh",
+        "group": "Editing",
+        "id": "font.disable_ctrl_plus",
+        "key": "+",
+        "mods": "CTRL",
+        "requires": [],
+        "status": "disabled"
+      }
+    ]
+  }
+}
