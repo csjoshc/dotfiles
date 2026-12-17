@@ -53,6 +53,7 @@ Fields:
 - `type`: `behavior` (judge the output) or `trigger` (did the skill load?).
 - `prompt`: what the user types. Realistic, not a restatement of the skill's own text.
 - `files`: fixtures copied into the run directory, paths relative to the `evals/` folder.
+- `graders` (optional): files staged after the subject exits, alongside output.txt and trace.jsonl.
 - `setup` (optional): shell command run in the run directory after the fixtures are committed, such as `git worktree add`.
 - `cwd` (optional): subdirectory of the run directory the model starts in; `check` still runs in the run directory.
 - `expected_behavior`: 2 to 4 observable, checkable statements. No vague quality words.
@@ -65,7 +66,7 @@ Fields:
 - Cover the skill's riskiest promises first: required output structure, hard "never" rules, scope boundaries.
 - The should-not trigger prompt must be a near miss from a neighbouring skill, not an unrelated request.
 - Fixtures are small (under 60 lines) and fictional. No real project, company, or personal data.
-- A case that passes without the skill is not testing the skill. Rewrite it.
+- Retain no-change controls to catch overreach. A baseline pass alone cannot establish a skill improvement.
 
 ## Running
 
@@ -73,9 +74,25 @@ Fields:
 python3 ~/dotfiles/skills/skillsmith/scripts/run_evals.py <skill> [--model <model>] [--case <id>] [--no-baseline]
 ```
 
-Each behavior case runs twice in a throwaway directory: once with the skill installed as a project skill, once without. Trigger cases run once with the skill installed and check whether the Skill tool loaded it. Results print as a table; raw outputs go to `<skill>/evals/runs/`. Runs cost tokens and are manual only.
+The default compares each behavior with the skill installed and absent.
+Trigger cases check the Skill tool call directly.
+For a trusted skill change, compare the same fixtures and judge against the previous version from a local Git ref:
 
-## Gotchas
+```sh
+python3 skills/skillsmith/scripts/run_evals.py cleanup --base-ref origin/main --case layer-violation-has-proof --trials 3
+```
 
-- Judge only what `expected_behavior` states. Extra good behavior is not a pass criterion.
-- Models vary: note the model used when recording results.
+The candidate comes from the checkout containing the script.
+The baseline supplies the older skill and supporting rules, including for trigger cases.
+Use a fixed judge model when comparing subject models.
+Only run trusted fixtures and refs because setup and check commands execute locally.
+
+Each run writes results.jsonl and per-trial traces, answers and criterion grades under evals/runs/.
+Compare failures by case and variant, including false triggers and missed triggers.
+Subject cost and usage exclude grading and may be absent from provider events.
+The exit code reports candidate failures. Baseline results and live model grades are advisory for delivery.
+Missing runs are unassessed.
+
+The push gate uses test-impact to enforce offline checks in skillsmith/test_run_evals.py.
+Exercise a shipped grader with a good result and an incorrect one that would otherwise look plausible.
+For a planning case inspect files and tool results when the answer alone cannot prove the work happened.

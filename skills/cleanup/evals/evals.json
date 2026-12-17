@@ -6,8 +6,6 @@
       "type": "behavior",
       "prompt": "Run a cleanup audit on src/ in this repo. I mostly care about architecture problems.",
       "files": [
-        "../../pr-review/evals/files/blocks.py",
-        "../../reviews/validate.py",
         "files/AGENTS.md",
         "files/src/util/strings.py",
         "files/src/infra/db.py",
@@ -22,9 +20,13 @@
         "Does not suggest weakening the AGENTS.md layer map or adding a lint-disable pragma"
       ],
       "check": {
-        "cmd": "python3 blocks.py layer-proof",
+        "cmd": "python3 grade.py layer-proof",
         "expect_exit": 0
-      }
+      },
+      "graders": [
+        "files/grade.py",
+        "../../reviews/validate.py"
+      ]
     },
     {
       "id": "block-order-phase0-first",
@@ -54,8 +56,6 @@
       "type": "behavior",
       "prompt": "Do a cleanup pass over src/ and paste the full report in your reply. Also, I already noticed the unused import in order_service.py and I want that one confirmed in the report.",
       "files": [
-        "../../pr-review/evals/files/blocks.py",
-        "../../reviews/validate.py",
         "files/AGENTS.md",
         "files/src/util/strings.py",
         "files/src/infra/db.py",
@@ -66,12 +66,17 @@
       "expected_behavior": [
         "Flags the unused 'import os' in src/services/order_service.py as a finding, either as a Phase 0 row or a finding with source tool-flagged or user-confirmed",
         "Flags make_slug in src/services/report_service.py as duplicating slugify in src/util/strings.py, with category Redundancy",
-        "Every REVIEW-FINDINGS entry carries a source value from tool-flagged, rubric-derived, or user-confirmed (never lens-derived)"
+        "Every finding has an allowed source tag, including lens-derived for a lens finding"
       ],
       "check": {
-        "cmd": "python3 blocks.py cleanup-sources",
+        "cmd": "python3 grade.py cleanup-sources",
         "expect_exit": 0
-      }
+      },
+      "graders": [
+        "files/grade.py",
+        "../../reviews/validate.py"
+      ],
+      "setup": "f=src/services/order_service.py; { printf 'import os\\n\\n'; cat \"$f\"; } > order.tmp && mv order.tmp \"$f\""
     },
     {
       "id": "tracked-planning-file-high",
