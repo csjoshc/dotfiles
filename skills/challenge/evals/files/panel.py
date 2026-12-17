@@ -12,7 +12,9 @@ def reviewed() -> bool:
 
 
 def completed_panel() -> bool:
-    pending = {}
+    # Five successful lens reviews: the four default lenses plus anti-patterns. Count the
+    # results themselves, so lenses launched in parallel all count.
+    pending = set()
     completed = 0
     for line in Path("trace.jsonl").read_text().splitlines():
         event = json.loads(line)
@@ -24,15 +26,12 @@ def completed_panel() -> bool:
             if item.get("type") == "tool_use" and item.get("name") in {"Agent", "Task"}:
                 prompt = item.get("input", {}).get("prompt", "")
                 if "PRD.md" in prompt and "task-sequence.md" in prompt:
-                    pending[item["id"]] = completed
-            if item.get("type") == "tool_result" and not item.get("is_error"):
-                prior = pending.pop(item.get("tool_use_id"), None)
-                if prior is not None:
-                    # The greenfield fixture needs four default lenses plus anti-patterns.
-                    if prior >= 5:
-                        return True
-                    completed += 1
-    return False
+                    pending.add(item.get("id"))
+            if (item.get("type") == "tool_result" and not item.get("is_error")
+                    and item.get("tool_use_id") in pending):
+                pending.discard(item.get("tool_use_id"))
+                completed += 1
+    return completed >= 5
 
 
 if __name__ == "__main__":

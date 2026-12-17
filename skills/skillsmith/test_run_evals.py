@@ -180,7 +180,7 @@ def test_panel_needs_drafts_and_a_successful_followup(tmp_path):
     for name in ("PRD.md", "task-sequence.md", "ledger.md"):
         (plan / name).write_text("draft")
     events: list[dict] = []
-    for i in range(6):
+    for i in range(5):
         events.extend([{"type": "tool_use", "name": "Agent", "id": str(i),
                         "input": {"prompt": "Read PRD.md and task-sequence.md"}},
                        {"type": "tool_result", "tool_use_id": str(i)}])
@@ -192,6 +192,7 @@ def test_panel_needs_drafts_and_a_successful_followup(tmp_path):
         return passes(tmp_path, cmd, "Hand off to spec in a fresh session?")
 
     assert check()
+    # Five successes are the panel: with one of them errored only four count.
     events[-1]["is_error"] = True
     assert not check()
     events[-1]["is_error"] = False
