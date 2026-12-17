@@ -12,10 +12,10 @@ The author owns the actual diff, not merely the prompt or original plan.
 | Obligation | Author establishes | Reviewer challenges |
 |---|---|---|
 | **Intent** | Actual outcome and preserved invariants | Does the diff deliver that outcome without unrelated changes? |
-| **Structure** | Ownership, affected contracts/consumers, and why significant new pieces are needed | Does the structure earn its cost, and were boundary decisions approved? |
+| **Structure** | Ownership, affected contracts/consumers, and why significant new pieces are needed | What must change together? Were boundary decisions approved? |
 | **Evidence** | Independent expected results and checks for plausible failures in affected consumers | Would a credible wrong implementation fail, and what remains unverified? |
 | **Delivery** | Safe, complete state at this merge point | Does correctness depend on an unfinished follow-up? |
-| **Review cost** | Focused diff, concise explanation, and useful reading order | Can this be assessed without reconstructing excessive context? |
+| **Review cost** | Focused diff, concise explanation, and useful reading order | What must maintainers read, change and verify? |
 
 **Decision boundary:** obtain approval before introducing a dependency, persistence mechanism, shared mutable state, public contract, or responsibility transfer between modules.
 Reuse prior approval in the task or plan; do not ask again.
@@ -28,13 +28,13 @@ An abstraction's name or size does not determine its significance.
   Small changes need neither tickets nor a cleanup audit.
   Record pre-existing edits so they are not mistaken for this task's work.
   Check existing package functions and same-role code before adding custom code; change the narrowest correct owner.
-  Apply [one owner per behavior](../standards/MODULARITY.md#core-principles) when multiple entry points perform the same action.
+  Apply [one owner per behavior](../standards/MODULARITY.md#core-principles) when deciding what to share.
 - **At the first working slice:** compare actual scope with that intent.
   Preserve behavior and local conventions, including decorators, auth, logging, tracing, validation, and error handling, unless the task changes them.
   Pause for an unapproved boundary decision or material scope expansion; an extra declared support file is not itself expansion.
 - **Before completion:** inspect every changed hunk for a connection to the requested behavior, its tests, or a required migration.
   Keep supporting tests and required consumer updates together; leave no permanent fallback or incomplete migration to shrink the diff.
-  Remove only this task's incidental renames, formatting, duplication, pass-through wrappers, or speculative scaffolding.
+  Remove incidental renames, formatting, duplicated rules and speculative or pass-through code introduced here.
   Preserve pre-existing user edits and comments that explain reasons or invariants.
   Report unrelated defects instead of fixing them.
   Update the original brief to explain the actual delta and evidence, not a file inventory or repetition of the prompt.

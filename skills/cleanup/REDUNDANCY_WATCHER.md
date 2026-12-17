@@ -74,32 +74,18 @@ done
 
 ## Phase 3 — Decision Table
 
-| Finding                                          | Action                                     |
-| ------------------------------------------------ | ------------------------------------------ |
-| Exact symbol match in same layer                 | **BLOCK** — extend existing                |
-| Fuzzy match (edit dist ≤ 2) in same layer        | **BLOCK** unless purpose clearly different |
-| Same purpose in different file (docstring match) | **BLOCK** — consolidate                    |
-| Similar symbol in lower layer                    | **ASK** — consider moving to lower layer   |
-| Similar symbol in higher layer                   | **PROCEED** — lower layer is correct home  |
-| No match                                         | **PROCEED**                                |
+Use matches to find candidates, then apply [one owner per behavior](../standards/MODULARITY.md#core-principles).
+Compare contracts even when the implementations look different.
 
-On **BLOCK**, emit:
+| Evidence | Action |
+| --- | --- |
+| Existing operation satisfies the required contract | Reuse it |
+| Proposal independently encodes an existing invariant | **BLOCK** the second owner. Use the existing policy or derive from its schema. |
+| Similar names or code with independent contracts | **PROCEED** locally |
+| Sharing requires caller-specific flags | Check whether the common operation actually hides complexity |
+| No match | **PROCEED** |
 
-```markdown
-## REDUNDANCY BLOCK
-
-Proposed: `<new symbol / file>`
-Existing: `<path>:<line> — <existing symbol>`
-Similarity: <exact | fuzzy | purpose>
-
-Recommended action:
-
-1. Extend `<existing symbol>` instead of creating new
-2. If truly different: rename to disambiguate and justify in 1 sentence
-3. Override: user types "override" with justification
-
-Do not proceed until resolved.
-```
+For a block, cite the existing owner at `path:line`, name the rule both sites must obey and describe how they could drift.
 
 ---
 

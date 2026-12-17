@@ -117,7 +117,7 @@ Rules:
 
 After all tests pass, consider only refactors required by this task or problems introduced by its implementation:
 
-- [ ] Remove duplication introduced by the change
+- [ ] Resolve new duplicate rules and needless indirection
 - [ ] Simplify new scaffolding without changing established contracts
 - [ ] Keep required consumer migrations complete
 - [ ] Report unrelated cleanup candidates separately

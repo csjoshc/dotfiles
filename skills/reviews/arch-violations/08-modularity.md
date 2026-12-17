@@ -24,8 +24,11 @@ seam exists with exactly one implementation, justified as "for future
 flexibility." The seam creates two places to change for every change
 without providing substitutability that callers actually use.
 
-**Decidable at:** `diff` — visible only once the one-implementation
-reality is in the tree.
+Multiple callers can also share too much.
+Trace an independent change through a caller-specific flag and show which unrelated caller now needs inspection or retesting.
+Dismiss the finding if the interface hides meaningful complexity or enforces a common rule.
+
+**Decidable at:** `diff`
 
 **Why it compounds:** Each call site now depends on the abstract type.
 Adding a second implementation later is no cheaper than refactoring a
@@ -38,10 +41,9 @@ read of the code until then.
 
 ### Duplicate implementations of a cross-cutting concern
 
-**Shape (language-agnostic):** Two or more independent implementations
-of the same concern coexist — two logger configurations, two retry
-policies, two date formatters, two HTTP clients with different
-timeouts. No single source of truth; drift is inevitable.
+**Shape (language-agnostic):** Independent implementations decide the same rule.
+Name the contract that requires agreement and show a change or input that could make the decisions diverge.
+Names and clone matches alone cannot establish that obligation.
 
 **Decidable at:** `diff`
 
@@ -94,8 +96,8 @@ triggered a bug. Removing any one flag requires archaeology.
 
 | Smell | Proof recipe |
 | --- | --- |
-| Premature abstraction | `rg -n "class .*Interface\|abstract class\|Protocol\|interface " <dir>/` cross-referenced with `rg -nl "implements <Iface>\|extends <Base>"` — count of implementations. One = smell. |
-| Duplicate cross-cutting concern | `jscpd --min-lines 20 <dir>/` or two independent `rg` matches for the concern (e.g., `rg "logging\.getLogger\|log = .*Logger"` returning multiple config sites). |
+| Premature abstraction | Show the extra edits a speculative interface forces, or trace an independent change through unrelated callers. |
+| Duplicate cross-cutting concern | Cite the common requirement and both decision sites. Show the drift or a concrete way it could occur. |
 | God module / god type | `wc -l <file>` > project threshold AND `rg -c "^(def \|function \|class )" <file>` > ~15 distinct top-level declarations; `git log --oneline <file>` showing unrelated feature areas in commit messages. |
 | Flag sprawl | `rg -n "feature_flag\|is_enabled\|FLAG_" <dir>/` counting unique flag names; `git log -G"FLAG_" --since=1.year` showing additions without removals. |
 
@@ -112,17 +114,17 @@ Prose alone never satisfies proof.
     "id": "F-001",
     "category": "Redundancy",
     "lens": "redundancy-watcher",
-    "file": "src/clients/retry.py",
-    "line": 1,
+    "file": "src/integrations/vendor_client.py",
+    "line": 44,
     "rule_code": "ARCH-MOD-DUP",
     "severity": "MEDIUM",
     "source": "tool-flagged",
     "decidable_at": "diff",
     "checklist_score": "4/5",
     "status": "VALIDATED",
-    "evidence": "Two independent retry implementations: src/clients/retry.py\n(exponential, max 3) and src/integrations/vendor_client.py:40-88\n(linear, max 5). Both wrap outbound HTTP calls; neither references\nthe other.",
-    "proof": "$ jscpd --min-lines 15 --format python src/\n→ duplicate block src/clients/retry.py:12-48 ≡\n  src/integrations/vendor_client.py:40-76\n$ rg -nl \"def .*retry|Retry\\(\" src/ | wc -l\n→ 2 retry call sites with divergent backoff strategies.",
-    "suggested_fix": "Consolidate into src/clients/retry.py. Have vendor_client import it.\nDocument the default policy in AGENTS.md so the next integration\nreuses the same module."
+    "evidence": "The outbound HTTP contract limits all calls to three attempts. The vendor client independently allows five.",
+    "proof": "docs/http.md:12 requires at most three attempts. On persistent 503s src/clients/retry.py:14 stops at three while src/integrations/vendor_client.py:44 schedules a fourth.",
+    "suggested_fix": "Use the existing retry policy for vendor calls. Keep vendor response parsing local."
   }
 ]
 ```
