@@ -306,11 +306,11 @@ def test_a_new_file_reaching_a_server_implicitly_would_be_solo(tmp_path: Path):
         "tests/av/autouse_test.py", "tests/av/marked_test.py"}
 
 
-def test_line_ending_scan_keeps_its_whole_tree_reads_out_of_neighboring_units():
+def test_repo_scans_keep_their_reads_out_of_neighboring_units():
     config = tomllib.loads((ROOT / "tests/test-impact.toml").read_text())
-    scan = "tests/repo/line_endings_test.py"
+    scans = ["tests/repo/line_endings_test.py", "tests/repo/import_closure_test.py"]
     peers = tuple(f"tests/repo/impact_{part}_test.py" for part in ("bare_slot", "batch", "coverage", "packet"))
-    names = [*peers, scan]
+    names = [*peers, *scans]
     units = impact.units(config, names)
     jobs = impact.scheduled({name: units[name] for name in names}, impact.batch_templates(config, names), config)
-    assert {job.names for job in jobs} == {(scan,), peers}
+    assert {job.names for job in jobs} == {(scans[0],), (scans[1],), peers}
