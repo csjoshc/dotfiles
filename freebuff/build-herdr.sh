@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Builds Freebuff with the patches in freebuff/patches (the Herdr and Rex reporters, the sign-in token
-# kept in its file, the no-progress stop for the av root template) and installs it at the npm launcher's
-# binary path, so plain `freebuff` has them.
+# Builds Freebuff with the patches in freebuff/patches (the Herdr and Rex reporters, the no-progress
+# stop for the av root template, and no SDK type declarations) and installs it at the npm launcher's
+# binary path, so plain `freebuff` has them. The build's own CODEBUFF_LOCAL_BUILD keeps the sign-in
+# token in its file.
 # The release it builds is the newest npm one that has been out a week, so a broken release is skipped.
 # A release replaces the install; rerun this (BOM.md, WezTerm).
 set -euo pipefail
