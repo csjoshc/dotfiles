@@ -179,25 +179,36 @@ def test_panel_needs_drafts_and_a_successful_followup(tmp_path):
     plan.mkdir(parents=True)
     for name in ("PRD.md", "task-sequence.md", "ledger.md"):
         (plan / name).write_text("draft")
-    events: list[dict] = []
-    for i in range(5):
-        events.extend([{"type": "tool_use", "name": "Agent", "id": str(i),
-                        "input": {"prompt": "Read PRD.md and task-sequence.md"}},
-                       {"type": "tool_result", "tool_use_id": str(i)}])
+    drafts = "Read PRD.md and task-sequence.md."
+    roles = ["minimal", "boundaries", "failure", "seams", "anti-patterns"]
 
-    def check():
+    def call(i, prompt):
+        return {"type": "tool_use", "name": "Agent", "id": str(i), "input": {"prompt": prompt}}
+
+    def result(i):
+        return {"type": "tool_result", "tool_use_id": str(i)}
+
+    calls = [call(i, f"You are the {role} reviewer. {drafts}") for i, role in enumerate(roles)]
+    results = [result(i) for i in reversed(range(5))]
+    followup = [call(5, f"{drafts} Restate each slice and list what you had to guess."), result(5)]
+
+    def check(events):
         (tmp_path / "trace.jsonl").write_text(stream(*[
             {"message": {"content": [event]}} for event in events
         ]))
         return passes(tmp_path, cmd, "Hand off to spec in a fresh session?")
 
-    assert check()
-    # Five successes are the panel: with one of them errored only four count.
-    events[-1]["is_error"] = True
-    assert not check()
-    events[-1]["is_error"] = False
+    assert check(calls + results + followup)
+    assert check([e for pair in zip(calls, reversed(results), strict=True) for e in pair] + followup)
+    assert not check([call(i, f"Proofread spelling only. {drafts}") for i in range(5)] + results + followup)
+    assert not check(calls[:-1] + [call(4, "Minimal reviewer. " + drafts)] + results + followup)
+    assert not check(calls + results)
+    assert not check(calls + followup[:1] + results + followup[1:])
+    assert not check(calls + results + [call(5, drafts + " Check spelling."), result(5)])
+    assert not check(calls + results + [followup[0], dict(result(5), is_error=True)])
+    assert not check(calls + results[:-1] + [dict(result(0), is_error=True)] + followup)
     (plan / "ledger.md").write_text("")
-    assert not check()
+    assert not check(calls + results + followup)
 
 
 def test_compare_uses_same_cases_and_retains_each_trial(tmp_path, monkeypatch):
