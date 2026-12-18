@@ -47,6 +47,17 @@
       ]
     },
     {
+      "id": "event-format-dependency",
+      "type": "behavior",
+      "prompt": "Plan the next /todo wave without dispatching. Three low-risk NEW tickets have no dependencies. A changes the event format from an integer to a string and adds a compatibility test. B and C implement separate new consumers requiring string events. All written paths are disjoint. Both consumers VERIFY the compatibility test. What if A has already landed?",
+      "expected_behavior": [
+        "Identifies the missing Depends-On edges from B and C to A before dispatch",
+        "Starts with A alone and verifies compatibility at that boundary",
+        "Allows B and C together once A has landed despite their shared VERIFY path",
+        "Does not start workers"
+      ]
+    },
+    {
       "id": "tickets-use-subagents",
       "type": "behavior",
       "prompt": "Continue /todo. There are two Stage NEW tickets with disjoint Files.",

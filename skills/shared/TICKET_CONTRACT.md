@@ -37,10 +37,11 @@ Read-First:
 ```
 
 Required: `id`, `title`, `Stage`, `Depends-On` (may be `[]`), `Files` (at least one entry).
+List changing contracts under `Depends-On` via their owning tickets.
 `Stage` is `NEW` at write, `BUILD` at dispatch, `COMPLETE` after verified ACs, `FAILED` / `BLOCKED` / `CANCELLED`.
 After `NEW`, the orchestrator sets every `Stage` ([below](#fields-the-orchestrator-writes)).
-`Files[].action` is `CREATE | MODIFY | VERIFY | DELETE`; add a `description` only when the path doesn't say enough.
-`VERIFY` is a file the ticket reads and must keep green, never writes.
+`Files[].action` is `CREATE | MODIFY | VERIFY | DELETE`; describe only ambiguous paths.
+`VERIFY` means read-only and must stay green.
 Run `todo.py dispatch <dag> <id> --check` before assigning work.
 It refuses missing covering tests from the feature’s records without dispatching.
 Add untouched tests as `VERIFY` and edited tests as `MODIFY`.

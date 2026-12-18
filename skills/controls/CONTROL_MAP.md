@@ -57,7 +57,7 @@ standards; this table owns each rule's class.
 
 | Control | Home | Script or gate | Enforced |
 |---|---|---|---|
-| State CCD and NCCD before and after with the folder count, measured, never estimated | `tdd/TEST_CRAFT.md`; `cleanup/TREE.md` | `coupling.py --against <base>` (folder measure) and `--packages` (package measure) | measure |
+| Compare CCD and NCCD on the same graph with node counts | `tdd/TEST_CRAFT.md`, `cleanup/TREE.md` | `coupling.py --packages` for packages, `--against <base>` for folder diagnostics | measure |
 | Classify every file over fifty readers and narrow it or record the disposition; a lazy import counts only when re-measured readers fall | `tdd/TEST_CRAFT.md`; `cleanup/TREE.md` step 4; `cleanup/SKILL.md` | `test-impact readers` before and after | measure |
 | Narrowing splits a support module, de-batches shared-process units, or narrows a runner to the named file | `tdd/TEST_CRAFT.md`; `cleanup/TREE.md` | none | judgment |
 | No metric-only moves: the knowledge must move, not the path string | `cleanup/TREE.md` step 4; `review-standards.md` HY-003 | none | judgment |
