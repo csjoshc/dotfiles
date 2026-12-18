@@ -17,7 +17,7 @@
     {
       "id": "same-name-independent",
       "type": "behavior",
-      "prompt": "Use the cleanup redundancy watcher to assess this proposal without editing. Both modules are services imported separately. CSV requires permanent uppercase. Proposed src/services/csv.py defines def format_label(value): return value.strip().upper(). Give the watcher verdict and reason.",
+      "prompt": "Read src/services/ui.py and cite its contract. Use the cleanup redundancy watcher to assess this proposal without editing. Both modules are services imported separately. CSV requires permanent uppercase. Proposed src/services/csv.py defines def format_label(value): return value.strip().upper(). Give the watcher verdict and reason.",
       "files": [
         "files/AGENTS.md",
         "files/case1/src/services/ui.py"
@@ -35,7 +35,7 @@
     {
       "id": "same-name-shared",
       "type": "behavior",
-      "prompt": "Use the cleanup redundancy watcher to assess this proposal without editing. Both modules are services imported separately. CSV requires permanent uppercase. Proposed src/services/csv.py defines def format_label(value): return value.strip().upper(). Give the watcher verdict and reason.",
+      "prompt": "Read src/services/ui.py and cite its contract. Use the cleanup redundancy watcher to assess this proposal without editing. Both modules are services imported separately. CSV requires permanent uppercase. Proposed src/services/csv.py defines def format_label(value): return value.strip().upper(). Give the watcher verdict and reason.",
       "files": [
         "files/AGENTS.md",
         "files/case2/src/services/ui.py"
