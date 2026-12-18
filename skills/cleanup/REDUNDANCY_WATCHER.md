@@ -75,15 +75,17 @@ done
 ## Phase 3 — Decision Table
 
 Use matches to find candidates, then apply [one owner per behavior](../standards/MODULARITY.md#core-principles).
-Compare contracts even when the implementations look different.
+Compare requirements before code. Could one caller legitimately change while the other must stay fixed?
+If yes, **PROCEED** locally even with identical names, layers and bodies.
+A possible difference is a defect only when a requirement forbids it.
 
 | Evidence | Action |
 | --- | --- |
-| Existing operation satisfies the required contract | Reuse it |
+| Existing operation owns the same governing contract | Reuse it |
 | Proposal independently encodes an existing invariant | **BLOCK** the second owner. Use the existing policy or derive from its schema. |
 | Similar names or code with independent contracts | **PROCEED** locally |
 | Sharing requires caller-specific flags | Check whether the common operation actually hides complexity |
-| No match | **PROCEED** |
+| No shared obligation found after checking contracts | **PROCEED** |
 
 For a block, cite the existing owner at `path:line`, name the rule both sites must obey and describe how they could drift.
 

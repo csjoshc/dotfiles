@@ -26,7 +26,9 @@ without providing substitutability that callers actually use.
 
 Multiple callers can also share too much.
 Trace an independent change through a caller-specific flag and show which unrelated caller now needs inspection or retesting.
-Dismiss the finding if the interface hides meaningful complexity or enforces a common rule.
+Judge each decision separately. Preserve the common rule or useful abstraction.
+Flag caller-specific behavior that forces unrelated edits or retesting.
+For example, share the retry budget, but flag a worker that must construct a dummy checkout dialog to use it.
 
 **Decidable at:** `diff`
 

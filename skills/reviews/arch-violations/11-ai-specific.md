@@ -112,7 +112,7 @@ both the real and the legacy path.
 
 | Smell | Proof recipe |
 | --- | --- |
-| Parallel implementation | `rg -n "<new-helper-name>" src/` paired with `rg -n "<canonical-helper-name>" src/` showing both exist and do the same job; `jscpd --min-lines 15` flagging overlap. |
+| Parallel implementation | Apply [one owner per behavior](../../standards/MODULARITY.md#core-principles). Cite the shared requirement, both decisions and an input or change that exposes drift. Names and clone matches only locate candidates. |
 | Unjustified shim | `rg -n "def <wrapper>\|function <wrapper>" <file>` showing the wrapper body is a single passthrough line; `rg -l "<wrapper>"` showing one caller, which could import the library directly. |
 | Dead defensive code | Type-checker output (e.g. `mypy --strict`, `tsc --noImplicitAny`) flagging unreachable branches; `ruff` rule for redundant-None; compiler exhaustiveness warnings. |
 | Rejected pattern | `rg -n "<banned-pattern>" <new-file>` plus AGENTS.md / tsconfig / ruff config excerpt showing the ban; `git log -S"<banned-pattern>"` showing prior removals. |
@@ -139,9 +139,9 @@ Prose alone never satisfies proof.
     "decidable_at": "diff",
     "checklist_score": "4/5",
     "status": "VALIDATED",
-    "evidence": "New helper `format_iso_timestamp` in src/lib/time_utils.py duplicates\n`to_iso8601` in src/common/dates.py, which has been the canonical\ntimestamp formatter in this repo for 14 months (26 call sites).",
-    "proof": "$ rg -n \"to_iso8601|format_iso_timestamp\" src/\nsrc/common/dates.py:41:def to_iso8601(dt):\nsrc/lib/time_utils.py:3:def format_iso_timestamp(dt):\n[26 call sites of to_iso8601, 0 of format_iso_timestamp]\n$ jscpd --min-lines 5 src/common/dates.py src/lib/time_utils.py\n→ 100% overlap on the formatter body.",
-    "suggested_fix": "Delete src/lib/time_utils.py. If the name is preferable, rename\n`to_iso8601` in common/dates.py and update the 26 call sites in one\npass."
+    "evidence": "Both event writers must use the wire timestamp format. The new writer independently selects fractional precision.",
+    "proof": "docs/events.md:12 requires milliseconds for all events. For 12:00:00.123456 UTC, src/common/dates.py:41 to_iso8601 emits .123Z while src/lib/time_utils.py:3 format_iso_timestamp emits .123456Z.",
+    "suggested_fix": "Use to_iso8601 in the new event writer and remove its private formatter."
   }
 ]
 ```
