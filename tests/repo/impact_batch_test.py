@@ -308,9 +308,10 @@ def test_a_new_file_reaching_a_server_implicitly_would_be_solo(tmp_path: Path):
 
 def test_repo_scans_keep_their_reads_out_of_neighboring_units():
     config = tomllib.loads((ROOT / "tests/test-impact.toml").read_text())
-    scans = ["tests/repo/line_endings_test.py", "tests/repo/import_closure_test.py"]
-    peers = tuple(f"tests/repo/impact_{part}_test.py" for part in ("bare_slot", "batch", "coverage", "packet"))
+    scans = [f"tests/repo/{name}_test.py" for name in ("line_endings", "import_closure", "impact_batch")]
+    peers = tuple(f"tests/repo/{name}_test.py" for name in (
+        "git_isolation", "hub_budget", "impact_bare_slot", "impact_coverage", "impact_packet"))
     names = [*peers, *scans]
     units = impact.units(config, names)
     jobs = impact.scheduled({name: units[name] for name in names}, impact.batch_templates(config, names), config)
-    assert {job.names for job in jobs} == {(scans[0],), (scans[1],), peers}
+    assert {job.names for job in jobs} == {(scan,) for scan in scans} | {peers}
