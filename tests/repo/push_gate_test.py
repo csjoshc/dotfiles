@@ -1,6 +1,5 @@
 """A branch push needs every test-impact unit its change reaches to have passed (lib/tools/push_gate.py)."""  # link-ok: base package owns the repository tooling
 
-import os
 import re
 import shutil
 import subprocess
@@ -171,16 +170,18 @@ def stop_holder(proc: subprocess.Popen) -> None:
 
 
 @pytest.mark.slow
-def test_branch_lock_second_push_refuses_naming_the_holder(repo, writer_lock_state, tmp_path):
+def test_branch_lock_second_push_refuses_naming_the_holder(repo, tmp_path, monkeypatch):
+    monkeypatch.delenv("PRE_COMMIT_REMOTE_BRANCH", raising=False)  # Prefer the fixture’s stdin refs.
     sha = git_in(repo, "rev-parse", "HEAD")
     proc = start_holder(repo, tmp_path / "holder.ready")
     try:
-        done = subprocess.run([sys.executable, "-B", str(ROOT / "lib/tools/push_gate.py")], cwd=repo, input=f"refs/heads/feature {sha} refs/heads/feature {ZERO}\n", capture_output=True, text=True, timeout=30, env={**os.environ, "XDG_STATE_HOME": str(writer_lock_state)})
+        done = subprocess.run([sys.executable, "-B", str(ROOT / "lib/tools/push_gate.py")], cwd=repo,
+                              input=f"refs/heads/feature {sha} refs/heads/feature {ZERO}\n",
+                              capture_output=True, text=True, timeout=30)
     finally:
         stop_holder(proc)
-    assert done.returncode == 1
-    assert f"pid {proc.pid}" in done.stderr and str(repo) in done.stderr and "refs/heads/feature" in done.stderr
-    assert "retry" in done.stderr
+    assert done.returncode == 1 and "retry" in done.stderr
+    assert all(part in done.stderr for part in (f"pid {proc.pid}", str(repo), "refs/heads/feature"))
 
 
 @pytest.mark.slow
