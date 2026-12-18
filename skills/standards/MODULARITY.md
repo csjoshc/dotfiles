@@ -70,6 +70,13 @@ agents working in them.
 ## Core principles
 
 - **One owner per behavior.** Entry points for the same action call its shared operation; keep intentional differences explicit.
+  Look for the rule in existing operations, schemas and contracts before implementing it again.
+  Judge each decision separately, even inside a shared helper.
+  If a requirement changes, which consumers would be wrong unless they followed it?
+  Give that decision one owner. Identical code or output alone establishes no shared requirement.
+  If callers can legitimately diverge, keep similar steps local unless a shared interface hides meaningful complexity.
+  Compare what a maintainer must read, change and verify for the next likely edit.
+  A helper that needs a flag per caller often makes independent changes harder.
 - **Depth is a property of the interface, not the implementation.** A deep
   module can be built from small swappable parts, as long as they stay out of
   the interface.

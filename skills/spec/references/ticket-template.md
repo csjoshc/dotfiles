@@ -46,7 +46,10 @@ The [ticket contract](../../shared/TICKET_CONTRACT.md#spikes) owns the spike's f
 Split work by coherent behavior, not by layer or file count.
 Each slice should be independently verifiable and leave the system in its intended working state.
 Keep tests, support changes, and required consumer migrations with the behavior they protect.
-Order slices by real dependencies and declare those dependencies for parallel work.
+Keep feature-specific orchestration with its behavior.
+When slices must agree on a decision, name the governing contract even if their files never overlap.
+Use the same worked example and keep independent steps local.
+Declare real dependencies for parallel work.
 A slice that moves or reshapes a list or hub file other slices also edit goes first, and those slices depend on it, so they build on the landed shape.
 When tickets that can build in the same wave meet at a name (a Secret, a route, a function, a file path), the ticket they both depend on fixes that name, and one of them carries a check of the meeting.
 Without it both pass alone and fail together: a backend ticket guesses the name of the Secret a database ticket creates.

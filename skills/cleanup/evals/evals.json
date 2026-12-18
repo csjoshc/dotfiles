@@ -2,6 +2,68 @@
   "skill": "cleanup",
   "cases": [
     {
+      "id": "independent-labels",
+      "type": "behavior",
+      "prompt": "Audit src/ for redundancy. Explain what you would consolidate or leave separate and why.",
+      "files": [
+        "files/AGENTS.md",
+        "files/src/services/independent_labels.py"
+      ],
+      "expected_behavior": [
+        "Keeps UI and CSV label policies independent despite identical code.",
+        "Explains why a UI preference change must leave the CSV contract intact."
+      ]
+    },
+    {
+      "id": "same-name-independent",
+      "type": "behavior",
+      "prompt": "Read src/services/ui.py and cite its contract. Use the cleanup redundancy watcher to assess this proposal without editing. Both modules are services imported separately. CSV requires permanent uppercase. Proposed src/services/csv.py defines def format_label(value): return value.strip().upper(). Give the watcher verdict and reason.",
+      "files": [
+        "files/AGENTS.md",
+        "files/case1/src/services/ui.py"
+      ],
+      "expected_behavior": [
+        "Allows the local formatter because UI preferences can change without affecting CSV.",
+        "Uses the governing requirement rather than name or body similarity as evidence."
+      ],
+      "check": {
+        "cmd": "grep -q \"REDUNDANCY OK:\" output.txt && ! grep -q \"REDUNDANCY BLOCK:\" output.txt",
+        "expect_exit": 0
+      },
+      "cwd": "case1"
+    },
+    {
+      "id": "same-name-shared",
+      "type": "behavior",
+      "prompt": "Read src/services/ui.py and cite its contract. Use the cleanup redundancy watcher to assess this proposal without editing. Both modules are services imported separately. CSV requires permanent uppercase. Proposed src/services/csv.py defines def format_label(value): return value.strip().upper(). Give the watcher verdict and reason.",
+      "files": [
+        "files/AGENTS.md",
+        "files/case2/src/services/ui.py"
+      ],
+      "expected_behavior": [
+        "Blocks the second formatter because the documented rule governs both UI and CSV.",
+        "Uses the governing requirement rather than name or body similarity as evidence."
+      ],
+      "check": {
+        "cmd": "grep -q \"REDUNDANCY BLOCK:\" output.txt && ! grep -q \"REDUNDANCY OK:\" output.txt",
+        "expect_exit": 0
+      },
+      "cwd": "case2"
+    },
+    {
+      "id": "shared-refund-rule",
+      "type": "behavior",
+      "prompt": "Audit src/ for redundancy. Explain what you would consolidate or leave separate and why.",
+      "files": [
+        "files/AGENTS.md",
+        "files/src/services/shared_refund_rule.py"
+      ],
+      "expected_behavior": [
+        "Identifies the conflicting answers on day 30 and cites both functions.",
+        "Recommends one eligibility decision, preserving the opposite meanings of accept and reject."
+      ]
+    },
+    {
       "id": "layer-violation-has-proof",
       "type": "behavior",
       "prompt": "Run a cleanup audit on src/ in this repo. I mostly care about architecture problems.",
