@@ -363,7 +363,7 @@ def _unconfirmed(ticket: str, bound: tuple, shown: tuple) -> str:
     return ""
 
 
-def submit_merge(project: Path, pr: str, *, base: str, head: str, repo: str):
+def submit_merge(project: Path, pr: str, *, base: str, head: str, repo: str) -> Any:
     # Loading board actions should not load the evidence engine until a merge is requested.
     import managed_merge  # link-ok: the shared managed merge is the only merge path
 
