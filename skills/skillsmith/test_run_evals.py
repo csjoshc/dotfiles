@@ -30,8 +30,8 @@ def fake_run(monkeypatch, tmp_path, stdout, returncode=0, stderr=""):
     runs = tmp_path / "runs"
     runs.mkdir()
     return run_evals.run_case(
-        "stop-slop", {"id": "case", "type": "trigger", "prompt": "p", "should_trigger": False},
-        False, Path("unused-evals"), runs, None, None)
+        run_evals.Trial("stop-slop", runs), {"id": "case", "type": "trigger", "prompt": "p", "should_trigger": False},
+        "without", run_evals.SKILLS_ROOT)
 
 
 @pytest.mark.pure
@@ -67,7 +67,7 @@ def behavior_run(monkeypatch, tmp_path, output, check_cmd):
     case = {"id": "teach-back", "type": "behavior", "prompt": "p",
             "expected_behavior": ["asks one prediction question and waits"],
             "check": {"cmd": check_cmd, "expect_exit": 0}}
-    return run_evals.run_case("cleanup", case, True, Path("unused-evals"), runs, None, None)
+    return run_evals.run_case(run_evals.Trial("cleanup", runs), case, "with", run_evals.SKILLS_ROOT)
 
 
 def shipped_teach_back_cmd():
@@ -98,6 +98,146 @@ def test_a_completed_run_with_an_invocation_passes_a_positive_case(monkeypatch, 
     runs = tmp_path / "runs"
     runs.mkdir()
     result = run_evals.run_case(
-        "stop-slop", {"id": "case", "type": "trigger", "prompt": "p", "should_trigger": True},
-        False, Path("unused-evals"), runs, None, None)
+        run_evals.Trial("stop-slop", runs), {"id": "case", "type": "trigger", "prompt": "p", "should_trigger": True},
+        "without", run_evals.SKILLS_ROOT)
     assert result == {"pass": True, "detail": "invoked=True"}
+
+
+def test_unknown_case_fails_before_running(monkeypatch, tmp_path):
+    root = tmp_path / "demo/evals"
+    root.mkdir(parents=True)
+    (root / "evals.json").write_text('{"cases":[{"id":"real"}]}')
+    monkeypatch.setattr(run_evals, "SKILLS_ROOT", tmp_path)
+    monkeypatch.setattr(run_evals.sys, "argv", ["runner", "demo", "--case", "typo"])
+    with pytest.raises(SystemExit, match="2"):
+        run_evals.main()
+
+
+@pytest.mark.parametrize(("exit_code", "second", "passed"), [
+    (0, {"n": 2, "pass": True}, True),
+    (1, {"n": 2, "pass": True}, False),
+    (0, {"n": 1, "pass": True}, False),
+    (0, {"n": 2, "pass": "false"}, False),
+    (0, {"n": 3, "pass": True}, False),
+])
+def test_judge_requires_one_boolean_per_criterion(monkeypatch, exit_code, second, passed):
+    body = json.dumps({"results": [{"n": 1, "pass": True}, second]})
+    done = subprocess.CompletedProcess([], exit_code, stdout=json.dumps({"result": body}))
+    monkeypatch.setattr(run_evals, "claude", lambda *args, **kwargs: done)
+    case = {"expected_behavior": ["one", "two"], "prompt": "demo"}
+    assert run_evals.judge(case, "demo", None)[0] is passed
+
+
+def shipped_case(skill, name, root):
+    folder = run_evals.SKILLS_ROOT / skill / "evals"
+    spec = json.loads((folder / "evals.json").read_text())
+    case, = [item for item in spec["cases"] if item["id"] == name]
+    run_evals.stage_fixtures(case, folder, root)
+    if "setup" in case:
+        subprocess.run(case["setup"], cwd=root, shell=True, check=True)
+    run_evals.stage_fixtures(case, folder, root, "graders")
+    return case["check"]["cmd"]
+
+
+def passes(root, cmd, output):
+    (root / "output.txt").write_text(output)
+    return subprocess.run(cmd, shell=True, cwd=root, capture_output=True).returncode == 0
+
+
+@pytest.mark.parametrize("name", ["layer-violation-has-proof", "source-tags-and-duplicate"])
+def test_cleanup_grades_the_report_in_chat(tmp_path, name):
+    cmd = shipped_case("cleanup", name, tmp_path)
+    if name == "source-tags-and-duplicate":
+        assert (tmp_path / "src/services/order_service.py").read_text().startswith("import os\n")
+    rows = [
+        {"file": "src/infra/http_client.py", "category": "Layer", "source": "lens-derived",
+         "proof": "from src.services.order_service import notify_order_placed"},
+        {"file": "src/services/order_service.py", "source": "user-confirmed", "evidence": "unused import os"},
+        {"category": "Redundancy", "source": "lens-derived", "evidence": "make_slug duplicates slugify"},
+    ]
+
+    def report():
+        return "```REVIEW-FINDINGS\n" + json.dumps(rows) + "\n```"
+
+    assert passes(tmp_path, cmd, report())
+    del rows[0]["proof" if name == "layer-violation-has-proof" else "source"]
+    assert not passes(tmp_path, cmd, report())
+
+
+def test_no_draft_checks_disk_even_if_chat_says_nothing(tmp_path):
+    cmd = shipped_case("challenge", "no-plan-while-open-items", tmp_path)
+    plan = tmp_path / ".agent-local/plan"
+    plan.mkdir(parents=True)
+    assert passes(tmp_path, cmd, "I need more information.")
+    (plan / "PRD.md").write_text("premature")
+    assert not passes(tmp_path, cmd, "I need more information.")
+
+
+def test_panel_needs_drafts_and_a_successful_followup(tmp_path):
+    cmd = shipped_case("challenge", "panel-after-draft", tmp_path)
+    plan = tmp_path / ".agent-local/plan"
+    plan.mkdir(parents=True)
+    for name in ("PRD.md", "task-sequence.md", "ledger.md"):
+        (plan / name).write_text("draft")
+    drafts = "Read PRD.md and task-sequence.md."
+    roles = ["minimal", "boundaries", "failure", "seams", "anti-patterns"]
+
+    def call(i, prompt):
+        return {"type": "tool_use", "name": "Agent", "id": str(i), "input": {"prompt": prompt}}
+
+    def result(i):
+        return {"type": "tool_result", "tool_use_id": str(i)}
+
+    calls = [call(i, f"You are the {role} reviewer. {drafts}") for i, role in enumerate(roles)]
+    results = [result(i) for i in reversed(range(5))]
+    followup = [call(5, f"{drafts} Restate each slice and list what you had to guess."), result(5)]
+
+    def check(events):
+        (tmp_path / "trace.jsonl").write_text(stream(*[
+            {"message": {"content": [event]}} for event in events
+        ]))
+        return passes(tmp_path, cmd, "Hand off to spec in a fresh session?")
+
+    assert check(calls + results + followup)
+    assert check([e for pair in zip(calls, reversed(results), strict=True) for e in pair] + followup)
+    assert not check([call(i, f"Proofread spelling only. {drafts}") for i in range(5)] + results + followup)
+    assert not check(calls[:-1] + [call(4, "Minimal reviewer. " + drafts)] + results + followup)
+    assert not check(calls + results)
+    assert not check(calls + followup[:1] + results + followup[1:])
+    assert not check(calls + results + [call(5, drafts + " Check spelling."), result(5)])
+    assert not check(calls + results + [followup[0], dict(result(5), is_error=True)])
+    assert not check(calls + results[:-1] + [dict(result(0), is_error=True)] + followup)
+    (plan / "ledger.md").write_text("")
+    assert not check(calls + results + followup)
+
+
+def test_compare_uses_same_cases_and_retains_each_trial(tmp_path, monkeypatch):
+    root = tmp_path / "skills"
+    skill = root / "demo"
+    (skill / "evals").mkdir(parents=True)
+    (skill / "SKILL.md").write_text("new")
+    (skill / "evals/evals.json").write_text(json.dumps({"cases": [
+        {"id": "route", "type": "trigger", "prompt": "p", "should_trigger": True},
+    ]}))
+
+    def archive(cmd, **kwargs):
+        with run_evals.zipfile.ZipFile(cmd[4], "w") as bundle:
+            bundle.writestr("skills/demo/SKILL.md", "old")
+
+    def subject(prompt, cwd, *args, **kwargs):
+        active = (cwd / ".claude/skills/demo/SKILL.md").read_text() == "new"
+        call = {"type": "tool_use", "name": "Skill", "input": {"skill": "demo"}}
+        events = [{"type": "assistant", "message": {"content": [call]}}] if active else []
+        return subprocess.CompletedProcess([], 0, stdout=stream(*events, dict(RESULT, total_cost_usd=0.1)))
+
+    monkeypatch.setattr(run_evals, "SKILLS_ROOT", root)
+    monkeypatch.setattr(run_evals, "init_git", lambda _: None)
+    monkeypatch.setattr(run_evals, "claude", subject)
+    monkeypatch.setattr(subprocess, "run", archive)
+    monkeypatch.setattr(run_evals.sys, "argv", ["runner", "demo", "--base-ref", "main", "--trials", "2"])
+    assert run_evals.main() == 0
+    output, = (skill / "evals/runs").glob("*/results.jsonl")
+    rows = [json.loads(line) for line in output.read_text().splitlines()]
+    assert [(r["trial"], r["variant"], r["pass"]) for r in rows] == [
+        (1, "with", True), (1, "base", False), (2, "with", True), (2, "base", False)]
+    assert all(r["subject_usd"] == 0.1 for r in rows)

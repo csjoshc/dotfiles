@@ -1,3 +1,4 @@
+"""Order and report titles must produce the same stored slug for the same input."""
 import sqlite3
 
 _conn = sqlite3.connect("orders.db")
