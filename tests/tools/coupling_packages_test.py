@@ -70,7 +70,7 @@ def test_tmp_and_fixture_anchored_literals_are_not_reads():
         "other/tool.py": "X = 1\n",
     }
     repo = coupling.listed(Path("."), files.keys())
-    assert coupling.package_reads(text, "lib/tool.py", repo) == set()
+    assert coupling.package_reads(text, "lib/tool.py", repo).paths == set()
     found = coupling.package_report(repo, files)
     assert found["prod"]["edges"] == []
     assert found["dev"]["edges"] == []
@@ -122,7 +122,7 @@ def test_a_pack_dir_path_is_not_a_read_of_the_folder_it_names():
         "git/example.sh": "echo git\n",
     }
     repo = coupling.listed(Path("."), files.keys())
-    assert coupling.package_reads(text, "utils/packs.sh", repo) == set()
+    assert coupling.package_reads(text, "utils/packs.sh", repo).paths == set()
     assert coupling.package_report(repo, files)["prod"]["edges"] == []
 
 
@@ -240,7 +240,7 @@ def test_a_lowercase_param_rooted_by_its_default_and_callsite_resolves():
         "lib/plan_reasons.py": "ROWS = []\n",
     }
     repo = coupling.listed(Path("."), files.keys())
-    assert "lib/plan_reasons.py" in coupling.package_reads(text, "app/run.py", repo)
+    assert "lib/plan_reasons.py" in coupling.package_reads(text, "app/run.py", repo).paths
     found = coupling.package_report(repo, files)
     assert found["prod"]["edges"] == [["app", "lib"]]
     assert found["prod"]["sole"] == {"app -> lib": ["app/run.py"]}
@@ -263,7 +263,7 @@ def test_a_cast_wrapped_file_argument_is_a_checkout_root():
         "lib/x.sh": "echo lib\n",
     }
     repo = coupling.listed(Path("."), files.keys())
-    assert "lib/x.sh" in coupling.package_reads(text, "app/run.py", repo)
+    assert "lib/x.sh" in coupling.package_reads(text, "app/run.py", repo).paths
     assert coupling.package_report(repo, files)["prod"]["edges"] == [["app", "lib"]]
 
 
@@ -281,7 +281,7 @@ def test_an_unknown_lowercase_root_subprocess_load_is_never_silent():
         "lib/tool.py": "X = 1\n",
     }
     repo = coupling.listed(Path("."), files.keys())
-    assert coupling.package_reads(text, "app/run.py", repo) == set()
+    assert coupling.package_reads(text, "app/run.py", repo).paths == set()
     found = coupling.package_report(repo, files)
     assert found["prod"]["edges"] == []
     assert [row[0] for row in found["unresolved"]] == ["app/run.py"]
@@ -366,7 +366,7 @@ def test_a_variable_first_fstring_subprocess_load_surfaces():
         "lib/tool.py": "X = 1\n",
     }
     repo = coupling.listed(Path("."), files.keys())
-    assert coupling.package_reads(text, "app/run.py", repo) == set()
+    assert coupling.package_reads(text, "app/run.py", repo).paths == set()
     found = coupling.package_report(repo, files)
     assert [row[0] for row in found["unresolved"]] == ["app/run.py"]
     assert "lib/tool.py" in found["unresolved"][0][2]
@@ -386,7 +386,7 @@ def test_a_variable_second_div_subprocess_load_surfaces():
         "lib/tool.py": "X = 1\n",
     }
     repo = coupling.listed(Path("."), files.keys())
-    assert coupling.package_reads(text, "app/run.py", repo) == set()
+    assert coupling.package_reads(text, "app/run.py", repo).paths == set()
     found = coupling.package_report(repo, files)
     assert [row[0] for row in found["unresolved"]] == ["app/run.py"]
     assert "lib" in found["unresolved"][0][2] and "tool.py" in found["unresolved"][0][2]
@@ -411,7 +411,7 @@ def test_below_threshold_spellings_stay_silent_by_design():
         "config/x.toml": "x = 1\n",
     }
     repo = coupling.listed(Path("."), files.keys())
-    assert coupling.unresolved_loads(text, "app/run.py", repo) == []
+    assert coupling.package_reads(text, "app/run.py", repo).unresolved == []
 
 
 @pytest.mark.pure
@@ -484,11 +484,11 @@ def test_the_header_anchor_enumeration_matches_the_reader():
          ["herdr/<var>"]),
     ]
     for src, text, expected in cases:
-        found = [fragment for _, fragment in coupling.unresolved_loads(text, src, repo)]
+        found = [fragment for _, fragment in coupling.package_reads(text, src, repo).unresolved]
         assert found == expected, (src, text, found)
     # A literal after an unknown call argument is fixture-relative data, not a read.
     assert coupling.package_reads(
-        "def f(dest):\n    open(dest, 'lib/tool.py')\n", "app/run.py", repo) == set()
+        "def f(dest):\n    open(dest, 'lib/tool.py')\n", "app/run.py", repo).paths == set()
 
 
 def test_the_packages_budget_fails_on_an_undeclared_prod_edge(tmp_path, monkeypatch, capsys):

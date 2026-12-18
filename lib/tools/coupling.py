@@ -144,6 +144,7 @@ import tempfile
 import time
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -195,6 +196,10 @@ class Checkout:
     files: frozenset[str]
     dirs: frozenset[str]
     modules: Mapping[str, str]
+
+    @cached_property
+    def tops(self) -> set[str]:
+        return {folder(path) for path in self.dirs} | {folder(path) for path in self.files}
 
 
 def folder(path: str) -> str:
@@ -662,8 +667,7 @@ def _pkg_joined_reads(tree: ast.Module, src: str, repo: Checkout, rooted: set[st
     return found, consumed
 
 
-def _py_package_reads(tree: ast.Module, src: str, repo: Checkout) -> set[str]:
-    rooted = _pkg_rooted_names(tree)
+def _py_package_reads(tree: ast.Module, src: str, repo: Checkout, rooted: set[str]) -> set[str]:
     parents = {id(child): node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     docstrings = _pkg_docstrings(tree)
     found, consumed = _pkg_div_reads(tree, src, repo, rooted, parents)
@@ -734,20 +738,6 @@ def _text_package_reads(text: str, src: str, repo: Checkout) -> set[str]:
         if not seen:
             kept.add(path)
     return kept
-
-
-def package_reads(text: str, src: str, repo: Checkout) -> set[str]:
-    """The tracked paths `src` reads under the package anchor rule: a path anchored at a fixture,
-    sandbox or pack directory is not a checkout read, however it spells a tracked path; a
-    checkout-anchored path counts even when the code copies it into that sandbox. Python uses the
-    rooted-name rule above; other languages keep a read unless its nearest preceding anchor on the
-    line is a fixture or external root (`$dir/`, `$HOME/`, `tmp_path`)."""
-    if src.endswith(".py"):
-        try:
-            return _py_package_reads(ast.parse(text), src, repo)
-        except SyntaxError:
-            return set()
-    return _text_package_reads(text, src, repo) if marks(src, text) else set()
 
 
 _PKG_LOAD_NAMES = {"run", "Popen", "call", "check_call", "check_output", "system", "popen",
@@ -985,8 +975,7 @@ def _pkg_first_segment_fragment(expr: ast.expr, rooted: set[str], fixture: set[s
     return None
 
 
-def _py_unresolved(tree: ast.Module, tops: set[str], surface_divs: bool = True) -> list[tuple[int, str]]:
-    rooted = _pkg_rooted_names(tree)
+def _py_unresolved(tree: ast.Module, tops: set[str], rooted: set[str], surface_divs: bool) -> list[tuple[int, str]]:
     assigned = _pkg_assigned(tree)
     # Unknown-root paths surface only in shipped sources (`surface_divs`, computed by the caller):
     # in a dev source such a path is the authored layout of the sandbox being built, which the
@@ -1054,8 +1043,16 @@ def _text_unresolved(text: str, src: str, tops: set[str]) -> list[tuple[int, str
     return found
 
 
-def unresolved_loads(text: str, src: str, repo: Checkout) -> list[tuple[int, str]]:
-    """Loads the reader could not resolve to a tracked file, in the forms it can prove (the packet
+@dataclass
+class PackageReads:
+    paths: set[str]
+    unresolved: list[tuple[int, str]]
+
+
+def package_reads(text: str, src: str, repo: Checkout) -> PackageReads:
+    """Resolve tracked paths and report uncertain loads from the same parse and rooted names.
+    Ignore fixture paths, but count a checkout source copied into a fixture.
+    Report unresolved loads in the forms the reader can prove (the packet
     header enumerates them; keep the two in step):
     subprocess/importlib targets built over a rooted name with a variable segment (any source,
     a rooted Path call included); in shipped (non-dev) sources, such targets whose first segment
@@ -1069,13 +1066,16 @@ def unresolved_loads(text: str, src: str, repo: Checkout) -> list[tuple[int, str
     one), one literal segment, a fixture-anchored path, and unknown roots in dev sources (test
     files and the named test doubles). A fully spelled built path is a read, not a finding; a
     fixture-anchored Python path is neither."""
-    tops = {folder(path) for path in repo.dirs} | {folder(path) for path in repo.files}
-    if src.endswith(".py"):
-        try:
-            return _py_unresolved(ast.parse(text), tops, surface_divs=not _pkg_is_dev_source(src))
-        except SyntaxError:
-            return []
-    return _text_unresolved(text, src, tops)
+    if not src.endswith(".py"):
+        paths = _text_package_reads(text, src, repo) if marks(src, text) else set()
+        return PackageReads(paths, _text_unresolved(text, src, repo.tops))
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return PackageReads(set(), [])
+    rooted = _pkg_rooted_names(tree)
+    return PackageReads(_py_package_reads(tree, src, repo, rooted),
+                        _py_unresolved(tree, repo.tops, rooted, surface_divs=not _pkg_is_dev_source(src)))
 
 
 def graph(crossings: Iterable[tuple[str, str]]) -> tuple[dict[str, set[str]], dict[tuple[str, str], int]]:
@@ -1294,8 +1294,9 @@ def _pkg_collect(repo: Checkout, texts: Mapping[str, str | None], manifests: Map
         source, _ = _pkg_resolve(src, manifests, repo)
         if source is None:
             continue
-        unresolved.extend([src, line, fragment] for line, fragment in unresolved_loads(text, src, repo))
-        found = package_reads(text, src, repo)
+        reads = package_reads(text, src, repo)
+        unresolved.extend([src, line, fragment] for line, fragment in reads.unresolved)
+        found = reads.paths
         all_reads[src] = found
         for target in sorted(found):
             dest, _ = _pkg_resolve(target, manifests, repo)
