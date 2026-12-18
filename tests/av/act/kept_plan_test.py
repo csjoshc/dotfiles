@@ -77,7 +77,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(pulls, "_view", gh_view)
     monkeypatch.setattr(press, "call", run_call)
     # contract: lib/tools/managed_merge.py, merge(project, pr, base, head, repo) -> Result.
-    monkeypatch.setattr(landing.managed_merge, "merge", managed_merge)
+    monkeypatch.setattr(landing, "submit_merge", managed_merge)
     answer_reads(monkeypatch, bd.answer)
     answer_writes(monkeypatch, lambda _project, argv: (bd.run(argv), ""))
     monkeypatch.setattr(inputs, "fix", lambda _project, argv: bd.run(argv) == 0)

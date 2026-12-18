@@ -407,14 +407,14 @@ def test_a_task_that_is_ending_is_not_taken_back(tracker: Tracker, host: Host, r
             return got
 
         monkeypatch.setattr(press, "call", merging)
-        managed = landing.managed_merge.merge
+        managed = landing.submit_merge
 
-        def merging_managed(*args: object, **more: object) -> object:
-            merged = managed(*args, **more)
+        def merging_managed(project: Path, pr: str, *, base: str, head: str, repo: str) -> object:
+            merged = managed(project, pr, base=base, head=head, repo=repo)
             looks.armed = True
             return merged
 
-        monkeypatch.setattr(landing.managed_merge, "merge", merging_managed)
+        monkeypatch.setattr(landing, "submit_merge", merging_managed)
         assert landing.merge(tracker.project, bead, 7, owners_passkey()).done
         steps = {"procs.users", "runs.teardown", "press.call"}
 

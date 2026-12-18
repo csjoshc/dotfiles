@@ -16,14 +16,14 @@ pytestmark = pytest.mark.pure
 def test_a_merge_re_pressed_while_one_runs_is_told_so(repo: Repo, monkeypatch: pytest.MonkeyPatch):
     ticket = repo.confirmed()
     reached, let_go = threading.Event(), threading.Event()
-    merged = landing_mod.managed_merge.merge
+    merged = landing_mod.submit_merge
 
     def held(*args: Any, **more: Any) -> Any:
         reached.set()
         assert let_go.wait(10)
         return merged(*args, **more)
 
-    monkeypatch.setattr(landing_mod.managed_merge, "merge", held)
+    monkeypatch.setattr(landing_mod, "submit_merge", held)
     answers: list[press.Answer] = []
     thread = threading.Thread(target=lambda: answers.append(landing_mod.merge(repo.project, repo.task, 7, ticket)))
     thread.start()
@@ -43,7 +43,7 @@ def test_a_merge_that_raises_still_releases_its_run(repo: Repo, monkeypatch: pyt
     def broken(*args: Any, **more: Any) -> Any:
         raise RuntimeError("gh fell over")
 
-    monkeypatch.setattr(landing_mod.managed_merge, "merge", broken)
+    monkeypatch.setattr(landing_mod, "submit_merge", broken)
     with pytest.raises(RuntimeError, match="gh fell over"):
         landing_mod.merge(repo.project, repo.task, 7, repo.confirmed())
     # The press is over, whatever it raised: the next one is not told a merge still runs.

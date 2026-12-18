@@ -89,7 +89,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
     monkeypatch.setattr(pulls, "_gh", gh_list)
     monkeypatch.setattr(pulls, "_view", gh_view)
-    monkeypatch.setattr(landing.managed_merge, "merge", managed)
+    monkeypatch.setattr(landing, "submit_merge", managed)
     monkeypatch.setattr(press, "call", run_call)
     answer_reads(monkeypatch, bd.answer)
     answer_writes(monkeypatch, lambda _project, argv: (bd.run(argv), ""))

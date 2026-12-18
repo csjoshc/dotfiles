@@ -265,7 +265,7 @@ class Host:
         # contract: av/avlib/act/cancelling.py, outlives(pid) -> bool: whether a process of the group the stopped agent led is there.
         monkeypatch.setattr(cancelling, "outlives", lambda pid: pid in self.outliving)
         # contract: lib/tools/managed_merge.py, merge(project, pr, base, head, repo) -> Result.
-        monkeypatch.setattr(landing.managed_merge, "merge", self.managed_merge)
+        monkeypatch.setattr(landing, "submit_merge", self.managed_merge)
         # contract: av/avlib/procs.py, users(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.
         monkeypatch.setattr(procs, "users", lambda worktree: list(self.users.get(str(worktree), [])))
         monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(self.pulls))

@@ -192,7 +192,7 @@ def _managed_merge(host: Host, monkeypatch: pytest.MonkeyPatch) -> None:
         )
         return SimpleNamespace(merged=code == 0, said=said.strip())
 
-    monkeypatch.setattr(landing.managed_merge, "merge", merge)
+    monkeypatch.setattr(landing, "submit_merge", merge)
 
 
 def _names(count: int) -> list[str]:

@@ -94,3 +94,10 @@ def test_stopping_the_listeners_ends_the_connections_they_answer(listeners, caps
     client.close()
     assert still == set()
     assert capsys.readouterr().err == ""
+
+
+def test_loading_actions_does_not_load_merge_evidence():
+    probe = "import sys, avlib.act.landing; print(*sorted({'impact', 'push_gate', 'managed_merge'} & sys.modules.keys()))"
+    done = subprocess.run([sys.executable, "-B", "-c", probe], cwd=Path(__file__).resolve().parents[2] / "av",
+                          capture_output=True, text=True, timeout=30)
+    assert (done.returncode, done.stdout.split()) == (0, []), done.stderr

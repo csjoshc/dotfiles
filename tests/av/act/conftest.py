@@ -38,7 +38,7 @@ def repo(tracker: Tracker, monkeypatch: pytest.MonkeyPatch) -> Repo:
     # contract: av/avlib/act/press.py, call(project, argv, timeout) -> (exit status, what the call printed).
     monkeypatch.setattr(press, "call", made.run)
     # contract: lib/tools/managed_merge.py, merge(project, pr, base, head, repo) -> Result.
-    monkeypatch.setattr(landing.managed_merge, "merge", made.managed_merge)
+    monkeypatch.setattr(landing, "submit_merge", made.managed_merge)
     return made
 
 

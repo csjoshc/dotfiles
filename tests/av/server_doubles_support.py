@@ -92,7 +92,7 @@ class Gh:
         monkeypatch.setattr(press, "call", self.run)
         # contract: lib/tools/managed_merge.py, merge(project, pr, base, head, repo) -> Result:
         # the one gh merge call, answered by the same runner as act's own calls.
-        monkeypatch.setattr(landing.managed_merge, "merge", self.managed_merge)
+        monkeypatch.setattr(landing, "submit_merge", self.managed_merge)
         # The owner's passkey is the fixtures' test key, registered for the passkey window's origin: what
         # each check of a passkey decides is passkey_test.py's and act_landing_test.py's.
         self.count = 0
