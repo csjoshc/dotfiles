@@ -113,3 +113,16 @@ Before `retain --auto`, bounding the store was a manual step: an operator notice
 test-impact retain
 test-impact retain --apply
 ```
+
+## Editing the impact runner
+
+Edit the chapters under `lib/tools/impact_src/` and run `python3 -B lib/tools/impact_packet.py` before staging.
+This refreshes the standalone runner and its template copy together.
+It checks both destinations before writing and refuses unexpected local changes.
+Review both copies with the chapters and commit them together.
+
+The merge queue checks affected parents and the prospective Git tree with its own generator.
+If the queue refuses a pull, update that branch against its base and resolve the source decision there.
+Inspect any conflicting generated changes before restoring the outputs to their committed versions and refreshing.
+Push the updated branch through the normal checks and replan.
+A scratch merge cannot repair a remote branch.

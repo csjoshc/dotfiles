@@ -108,7 +108,8 @@ Skills are procedures, never hooks.
 | `lib/tools/impact.py` (hooks `test-impact-catch-up`, `impact-bundle`) | blast radius, whole-file reads and directory listings, prove, reader counts, preflight, bundled by `coupling_bundle.py` | any language | hook + measure |
 | `lib/tools/hub_budget.py` | derived hub counts, no stored classified counts | hub-budget TOML | measure |
 | `lib/tools/managed_merge.py` | rechecks a merge candidate and submits the checked head | any | hook (merge) |
-| `lib/tools/merge_queue.py` | validates a PR batch on one tree; never merges | git + gh | procedure |
+| `lib/tools/merge_queue.py` | validates a PR batch on one tree without merging remotely | git + gh | procedure |
+| `lib/tools/impact_packet.py` | refreshes both impact copies and checks proposed merges against their chapters | `coupling_bundle.py` | procedure |
 | `lib/tools/mutation.py` | mutant verdicts (killed/survived/invalid/timeout/inconclusive) always with denominators; readers from test-impact records, baseline-gated so a failing-unmutated command proves nothing | any language (records) | measure |
 | `lib/tools/merge_base.py` | main-side parent for merge-of-main ratchets | git | inside ratchets |
 | `lib/tools/ancestor_audit.py` | merged PRs whose commit is off the default branch | any | measure |

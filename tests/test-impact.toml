@@ -50,7 +50,7 @@ docker_image_warm = "tests/container/run.sh true (builds the dotfiles-test image
 # process: every start pays the imports again, and on the Pi that is most of a full run. A batch records each
 # file with its siblings' own files left out of its reads, so a later edit still reruns only what reads it.
 # The av files that start a server run solo in the unit after the segregated repo unit below;
-# tests/repo/impact_batch_test.py keeps that list to the files whose tests start one.
+# The inventory test below checks that list against the server fixtures.
 [batch]
 least = 4   # fewer stale files than this in a directory run one process each, as a targeted run wants
 most = 8    # files per process: a directory's whole module graph in one interpreter is memory on the Pi
@@ -100,6 +100,9 @@ files = [
   "tests/av/styles_test.py",
   "tests/repo/caller_env_test.py",
   "tests/repo/clone_lease_boundary_test.py",
+  "tests/repo/impact_batch_test.py",  # link-ok: this test audits its own batching rule and reads every AV test.
+  "tests/repo/import_closure_test.py",
+  "tests/repo/line_endings_test.py",
   "tests/repo/live_test_bar_test.py",
   "tests/repo/palette_test.py",
   "tests/repo/secrets_shape_test.py",

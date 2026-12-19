@@ -9,12 +9,9 @@ Usage:
   merge_queue.py plan [--include N,...] [--exclude N,...] [--base origin/main]
                       [--strict] [--strict-runner PATH] [--budget PATH]
 
-`plan` reads the open pull requests with `gh pr list` (at most 1000; narrow with --include/--exclude),
-orders them bottom-up by stack (a pull whose base is another pull's head comes after it; independent
-pulls by number), and builds a scratch worktree under .worktrees/ on
-`<base>-merge-batch-<timestamp>`. Each pull is merged with --no-ff. A pull whose base is a pull that
-was left out (draft, filtered) or aborted is aborted too: its head carries the other pull's commits,
-so merging it would land them anyway. On a conflict it classifies each file:
+Plan up to 1000 pulls in stack order, then by number, on a scratch branch.
+Skip descendants of omitted or aborted pulls. Check impact packet parity before merging.
+Conflict classes:
 
   mechanical  a plain line merge of both sides (`git merge-file`) is tried and kept only when it
               merges cleanly, with no markers
@@ -444,6 +441,10 @@ def classify_conflicts(worktree: Path, conflicted: list[str]
 def merge_one(worktree: Path, pull: dict[str, Any], head: str) -> dict[str, Any]:
     """Merge one pull with --no-ff, resolving mechanical and derived-file conflicts and aborting a semantic one."""
     number, title = pull["number"], pull.get("title", "")
+    import impact_packet
+
+    if problem := impact_packet.merge_problem(worktree, head):
+        return {"number": number, "title": title, "head": head, "status": "aborted", "files": [], "reason": problem}
     done = git(worktree, "merge", "--no-ff", "--no-edit", "-m",
                f"Merge pull request #{number}: {title}", head, check=False)
     if done.returncode == 0:

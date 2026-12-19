@@ -304,3 +304,14 @@ def test_a_new_file_reaching_a_server_implicitly_would_be_solo(tmp_path: Path):
         "tests/av/dynamic_fixture_test.py", "tests/av/dynamic_test_test.py",
         "tests/av/keyword_fixture_test.py", "tests/av/keyword_test_test.py",
         "tests/av/autouse_test.py", "tests/av/marked_test.py"}
+
+
+def test_repo_scans_keep_their_reads_out_of_neighboring_units():
+    config = tomllib.loads((ROOT / "tests/test-impact.toml").read_text())
+    scans = [f"tests/repo/{name}_test.py" for name in ("line_endings", "import_closure", "impact_batch")]
+    peers = tuple(f"tests/repo/{name}_test.py" for name in (
+        "git_isolation", "hub_budget", "impact_bare_slot", "impact_coverage", "impact_packet"))
+    names = [*peers, *scans]
+    units = impact.units(config, names)
+    jobs = impact.scheduled({name: units[name] for name in names}, impact.batch_templates(config, names), config)
+    assert {job.names for job in jobs} == {(scan,) for scan in scans} | {peers}
