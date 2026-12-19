@@ -226,7 +226,7 @@ def test_a_task_merged_from_the_board_is_closed_by_the_refresh_the_merge_makes(w
 
     monkeypatch.setattr(pulls, "_view", view)
     monkeypatch.setattr(press, "call", run)
-    monkeypatch.setattr(landing.managed_merge, "merge", merge)
+    monkeypatch.setattr(landing, "submit_merge", merge)
     # The owner's passkey, the fixtures' test key, answers the challenge the panel's read of the pull got.
     registering = passkey.challenge("register")["publicKey"]["challenge"]
     assert passkey.register(make_fixtures.registration(registering, origin=passkey.origin()), passkey.origin()) == ""

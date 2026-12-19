@@ -61,7 +61,6 @@ from avlib.board import inputs, paths, state
 
 # The one merge implementation, shared with staged terminal commands; the import is a read of lib/.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib" / "tools"))  # link-ok: base package owns the repository tooling
-import managed_merge  # link-ok: the shared managed merge is the only merge path
 
 # A press asks for its board refresh through press.show; landing, the dispatch that runs presses,
 # wires refresher's refresh in here, so press itself reads no act module.
@@ -364,14 +363,20 @@ def _unconfirmed(ticket: str, bound: tuple, shown: tuple) -> str:
     return ""
 
 
+def submit_merge(project: Path, pr: str, *, base: str, head: str, repo: str) -> Any:
+    # Loading board actions should not load the evidence engine until a merge is requested.
+    import managed_merge  # link-ok: the shared managed merge is the only merge path
+
+    return managed_merge.merge(project, pr, base=base, head=head, repo=repo)
+
+
 def _merged(project: Path, pull: dict, issue: dict) -> Answer:
     """Hand `pull` (pulls.one), checked by `merge` and confirmed by the owner's passkey, to the shared managed
     merge: it rechecks the candidate under the machine's merge lock, submits the head this passkey authorized,
     and releases the lock before the clean-up of the task `issue` and the fast-forward, then what the
     listeners of a task's end say (hooks.ENDED): they are told only once gh merged."""
     number = pull["number"]
-    outcome = managed_merge.merge(project, str(number), base=pull["base"], head=pull["head"],
-                                  repo=pull["repo"])
+    outcome = submit_merge(project, str(number), base=pull["base"], head=pull["head"], repo=pull["repo"])
     if not outcome.merged:
         return Answer(False, f"Not merged. {outcome.said}")
     said = outcome.said or f"Merged pull request #{number}"

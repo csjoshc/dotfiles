@@ -46,7 +46,7 @@ def tasks(listeners, web_dist, tmp_path, monkeypatch):
         code, said = host.run(where, ["gh", "pr", "merge", pr, "--merge", "--match-head-commit", head or ""], 60)
         return SimpleNamespace(merged=code == 0, said=said.strip())
 
-    monkeypatch.setattr(landing.managed_merge, "merge", merge)
+    monkeypatch.setattr(landing, "submit_merge", merge)
     project = tmp_path / "proj"
     project.mkdir()
     tracker = FakeBd(datetime(2026, 11, 16, 12, 0, tzinfo=UTC), root=project)

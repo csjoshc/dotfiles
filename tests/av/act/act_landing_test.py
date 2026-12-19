@@ -34,7 +34,7 @@ def test_passkey_confirmed_head_is_passed_to_managed_merge(tmp_path: Path, monke
         seen.update(project=project, pr=pr, base=base, head=head, repo=repo)
         return type("Result", (), {"merged": True, "said": "Merged pull request #7"})()
 
-    monkeypatch.setattr(landing_mod.managed_merge, "merge", merge)
+    monkeypatch.setattr(landing_mod, "submit_merge", merge)
     monkeypatch.setattr(landing_mod, "cleaned", lambda project, issue, head: (["Its agent was stopped."], ""))
     monkeypatch.setattr(landing_mod, "fast_forward", lambda project, base: "The checkout was fast-forwarded.")
     monkeypatch.setattr(landing_mod.hooks, "task_ended", lambda project, issue, kind, kept: [])

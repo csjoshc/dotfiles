@@ -534,3 +534,23 @@ def test_worker_count_invalid_env_values_are_ignored(monkeypatch, value):
     monkeypatch.setenv("TEST_IMPACT_JOBS", value)
     monkeypatch.setenv("TEST_IMPACT_MAX_PROCESSES", value)
     assert impact.worker_count({"jobs": 8, "max_processes": 7}, 20) == 4
+
+
+def test_shared_failure_reaches_both_consumers_and_missing_evidence_only_reruns_one(repo, capsys):
+    checks = ["checks/greet.check", "checks/sum.check"]
+    shared = repo / "src/shared.sh"
+    shared.write_text("true\n")
+    for check in checks:
+        (repo / check).write_text(". src/shared.sh || exit 1\n" + FILES[check])
+    git(repo, "add", "src/shared.sh")
+    assert ran(capsys)[0] == 0
+
+    shared.write_text("false\n")
+    assert ran(capsys)[:2] == (1, [f"fail {check}" for check in checks])
+    shared.write_text("true\n")
+    assert ran(capsys)[:2] == (0, [])
+
+    config = tomllib.loads(FILES["test-impact.toml"])
+    command = impact.units(config, impact.listed(repo))[checks[0]]
+    impact.Store(repo, config).path(checks[0], command).unlink()
+    assert ran(capsys)[:2] == (0, ["pass checks/greet.check"])
