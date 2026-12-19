@@ -53,7 +53,7 @@ def projected_tree(root: Path, head: str) -> str:
 def merge_problem(root: Path, head: str) -> str:
     """A local repair would hide what the owner actually merges on GitHub."""
     try:
-        if not git(root, "diff", "--name-only", f"HEAD...{head}", "--", SOURCE, *OUTPUTS):
+        if not git(root, "diff", "--name-only", f"HEAD...{head}", "--", SOURCE, GENERATOR, *OUTPUTS):
             return ""
         if any(blob(root, rev, GENERATOR) != Path(generator.__file__).read_bytes() for rev in ("HEAD", head)):
             return "Impact generator differs from the running tool. Update the branch and regenerate both copies."
