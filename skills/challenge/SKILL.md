@@ -62,7 +62,9 @@ When the open list is empty or deferred, write the drafts straight to disk:
 
 - `.agent-local/plan/PRD.md` using the concise template in `../shared/PRD_TEMPLATES.md#prd-template-concise`. Drop sections that have nothing to say.
 - `.agent-local/plan/task-sequence.md`: ordered stubs with scope, dependencies, and the criteria each slice needs.
-  A refactor that moves or reshapes a list or hub file other tasks also edit goes first, as their dependency, so they build on the landed shape.
+  For parallel slices, try a change to the shared rule and one to a single consumer.
+  Land a changing interface or hub shape before consumers that need it.
+  Keep readers of a stable interface independent.
   `spec` expands them into tickets; do not write ticket bodies.
   Add an integration gate when separate evidence is needed; follow `../shared/TICKET_CONTRACT.md`.
 

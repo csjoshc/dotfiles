@@ -37,7 +37,13 @@ It earns its place when both states are real, something flips it, and the off st
 
 ## Dependency direction
 
-Folder coupling is measured as NCCD: CCD - for each folder, itself plus every folder it reaches, summed over all folders - over the CCD of a balanced binary tree with as many folders.
+The [package gate](../../lib/tools/package_gate.py) checks the pushed and prospective merge trees against their bases.
+Run `python3 -B lib/tools/coupling.py --packages --budget suite-budget.toml` to check the current package graph.
+The production graph and shipped internal graphs have falling ceilings under `[nccd_packages]`, with 1.0 as the target.
+Report cycles separately even when the score is low.
+The folder graph from `coupling.py --against <base>` is diagnostic.
+A fixture that mentions a path can change that graph without adding a runtime dependency.
+Folder NCCD divides CCD (each folder plus every folder it reaches, summed over folders) by the CCD of a balanced binary tree of the same size.
 Under 1.0 is flatter than that tree, and reaching it takes a shape rather than a series of cuts: one base, every other folder a leaf that reads only the base, and no folder but the test tree and the checkout root reading everything.
 At 29 folders that shape scores 83 and 0.70, or 111 and 0.94 once `.` reads all too; a tangled tree of the same size scores 461 and 3.90.
 The base is a package with an interface, not a bucket for whatever two folders happen to share: a helper library that many folders read and that reads back into them is what this measure is for.

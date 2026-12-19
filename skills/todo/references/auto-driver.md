@@ -59,10 +59,11 @@ Follow `Next:` over this table's action (`landing-failed`).
    Lite mode: one ticket at a time unless `Depends-On` is explicit.
    Ask mode: answer this wave's gate questions before any
    subagent starts ([ask-mode.md](ask-mode.md)).
-3. **Parallel by default.** Put every ready ticket with pairwise disjoint written paths (`Files:` entries other than `VERIFY`) in one wave;
-   only `Risk: high` tickets and mutation hubs run solo.
-   A gate is never dispatched; it is reviewed at `gate-pending`.
-   When tickets overlap only through a test file, split it per the [ticket template](../../spec/references/ticket-template.md) test-file rule, rerun its suite, and commit the split on the feature branch so the wave's worktrees start from it.
+3. **Parallel by default.** Return missing contract dependencies for planning.
+   Group ready tickets with disjoint writes (exclude `VERIFY`).
+   High-risk tickets and mutation hubs run solo.
+   Review gates at `gate-pending`. Never dispatch them.
+   For test-only overlap, [split by unit](../../spec/references/ticket-template.md), rerun the suite and commit on the feature branch before dispatch.
    Run `python3 ~/dotfiles/skills/todo/scripts/todo.py dispatch <dag> <id>...` for the wave.
    It refuses the whole wave if any ticket may not start, and prints one brief per ticket
    (`--out <dir>`, on `brief` too: one file each).

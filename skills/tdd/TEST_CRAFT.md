@@ -144,7 +144,7 @@ A gate is a test of the suite, so it gets the same treatment as any test: one so
 - **A ratchet needs a base, not a literal.** A ceiling written in the file the change edits can be raised by the change that raises the count, which is what #872 did.
   Measure the number on the pushed base too (`git grep ... origin/main`) and fail a ceiling above it, so the number can only fall as cases go live or away.
 - **A coupling ceiling needs a base like every other.** The `[nccd_packages]` ceilings in `suite-budget.toml` bind `coupling.py --packages --budget` at push: a measure over its ceiling, a cycle at any level, or an undeclared or stale prod declaration fails, so ceilings only fall toward the 1.0 standard.
-  Lower a ceiling in the change that lowers the measure, and state both NCCDs before and after in the PR.
+  Lower the affected ceiling when the measure falls and report the before and after package scores with their node counts.
 - **Separate a measurement correction from a policy rise.** When a count jumps because the gate was blind, say so in the change and move the ceiling to the true number once; the base rule holds it there afterwards.
   A ceiling that rises without that sentence is a policy change hiding as bookkeeping.
 - **Prove the failing direction.** Run the gate against a tree that must be refused and check the exit status and the message that names the overshoot.
@@ -167,7 +167,7 @@ Reusable learnings from this drive stay in this section, not only in the table:
 - **Records-driven verification lists.** Derive what runs and what to verify from held records (`test-impact inputs`, `test-impact readers`, scope records), not from a hand-kept map of paths to tests.
 - **Content-hash boundary decisions over mtime.** Held records judge a changed input by the hash of its content and, for a directory, by the hash of its names, so a touch that moves mtime without changing content is not a changed input.
 - **Event-driven waits over sleeps.** Wait on the observable that settles the question - a written file, an answer on the same channel, a process exit - and keep any timeout only as a bound for a hung run.
-- **Measured-not-simulated coupling claims.** Run `coupling.py` and quote its CCD, NCCD and folder count, because a graph simulated in prose is an estimate wearing a measure's clothes.
+- **Coupling evidence.** Follow the [package rule](../standards/MODULARITY.md) and label folder diagnostics separately.
 
 ## Test Smells
 

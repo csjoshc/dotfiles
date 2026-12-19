@@ -48,8 +48,12 @@ to look first), or alone when the question is only "what depends on what here".
    For a test-file hub, inspect `test-impact inputs <unit>` and trace broad reads to shared setup, aggregate imports or directory scans.
    Compare a representative leaf edit before and after narrowing setup: directly related units must still run and unrelated units should drop out.
    Preserve broad scope for checks that assert a whole-tree invariant.
-   Thresholds against the standards: a folder over NCCD 1.0 is a HIGH row (name the links that keep it over, with the tool's per-link CCD drops); a file recorded by more than about fifty units is a hub row - classify genuine runtime load against aggregate import, batch-union recording, scan spillover and runner cwd crawls, then give the narrowing slice or the disposition that keeps it.
-   Repo-wide and per-folder NCCD ceilings live in `suite-budget.toml`, may only fall toward 1.0, and are enforced pre-push by `coupling.py --against`; a ceiling above its base measure fails the same way a raised count ceiling does.
+   Check the [package rule](../standards/MODULARITY.md) before assigning severity.
+   Trace a high folder score to an actual dependency before recommending a split.
+   For a widely read file, distinguish runtime load, aggregate imports, batch recording and directory scans.
+   Reproduce an avoidable rerun with a leaf edit and check that a shared edit still reaches both consumers.
+   For contention, show the overlapping writes or the wait that prevented them.
+   Reader counts and edit frequency alone establish neither cost.
    A lower number is a claim about dependencies, so read what moved before answering a ceiling: nesting siblings until a crossing is an intra-folder read, moving a read into a folder the reader already reached, substituting an installed name for a checkout path whose copy semantics differ, and leaving a hub folder out of scope each lower the measure without changing what a change has to know.
    The test for each is whether the knowledge moved or only the path string.
    Disposition of the thresholds in this step follows the [control map](../controls/CONTROL_MAP.md#blast-radius-and-suite-gates) rows.
