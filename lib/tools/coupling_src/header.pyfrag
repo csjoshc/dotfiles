@@ -144,6 +144,7 @@ import tempfile
 import time
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -195,3 +196,7 @@ class Checkout:
     files: frozenset[str]
     dirs: frozenset[str]
     modules: Mapping[str, str]
+
+    @cached_property
+    def tops(self) -> set[str]:
+        return {folder(path) for path in self.dirs} | {folder(path) for path in self.files}

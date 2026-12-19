@@ -214,8 +214,9 @@ def _pkg_collect(repo: Checkout, texts: Mapping[str, str | None], manifests: Map
         source, _ = _pkg_resolve(src, manifests, repo)
         if source is None:
             continue
-        unresolved.extend([src, line, fragment] for line, fragment in unresolved_loads(text, src, repo))
-        found = package_reads(text, src, repo)
+        reads = package_reads(text, src, repo)
+        unresolved.extend([src, line, fragment] for line, fragment in reads.unresolved)
+        found = reads.paths
         all_reads[src] = found
         for target in sorted(found):
             dest, _ = _pkg_resolve(target, manifests, repo)
