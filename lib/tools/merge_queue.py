@@ -320,7 +320,9 @@ def resolve_hub_budget(worktree: Path, path: str) -> dict[str, Any] | None:
                       f"skipped {skipped} cap change(s); {note}"}
 
 
-def tighter(key, values, section):
+def tighter(key: str, values: list[Any], section: str) -> float:
+    """The stricter of the values; a ceiling takes the min, the coverage floor the max, and a
+    base that is not the loosest side or an unknown key is refused."""
     if any(type(v) not in (int, float) or not isfinite(v) for v in values):
         raise ValueError(key)
     if section in ("nccd_packages", "nccd_folders") or (not section and key.startswith("max_")):
@@ -334,7 +336,8 @@ def tighter(key, values, section):
     return strict(values)
 
 
-def tightened(tables, section=""):
+def tightened(tables: list[dict[str, Any]], section: str = "") -> dict[str, Any]:
+    """Three budget tables merged to the strictest setting, section by section."""
     base, ours, theirs = tables
     if not base.keys() == ours.keys() == theirs.keys():
         raise ValueError("incompatible suite settings")
@@ -350,7 +353,9 @@ def tightened(tables, section=""):
     return result
 
 
-def render_budget(text, expected):
+def render_budget(text: str, expected: dict[str, Any]) -> str:
+    """Rewrite text with expected's values, keeping comments and line endings; the caller
+    re-parses the whole result before it is written."""
     # Retain comments and line endings. The caller checks the entire parsed result.
     table = expected
     out = []
@@ -724,7 +729,8 @@ def validate_batch(root: Path, worktree: Path, base: str, merged: list[dict[str,
     return reconciled, validation
 
 
-def owner_commands(merged, reconciled, code):
+def owner_commands(merged: list[dict[str, Any]], reconciled: dict[str, Any], code: int) -> list[str]:
+    """The pinned merge commands, or none when the tested tree may differ from the pull heads."""
     if code or reconciled["commit"] or any(p.get("resolved") or p.get("mechanical") for p in merged):
         return []
     return [f"python3 -B lib/tools/managed_merge.py merge {p['number']} --head {p['head']}" for p in merged]
