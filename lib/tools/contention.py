@@ -26,6 +26,7 @@ Rules, each deterministic from the base tree's budget text and the index's:
 - a NEW entry (file or listing) must carry `plan = "..."`, the stated split plan for a new
   shared interface; without it the check refuses and names the path.
 - a cap that became classified (its ceiling loosened to a mere record) needs the same plan.
+- a planned classification keeps a plan until it becomes a cap or the path retires.
 - every cap ceiling is compared with the ceiling at the base, whatever the entry's kind did
   in between: a cap raised over two commits (cap -> classified -> cap) is refused like a
   cap raised in one, because the base still holds the old ceiling.
@@ -129,6 +130,8 @@ def _ceiling_problems(base: Entry, now: Entry, base_ref: str) -> list[str]:
         if old["kind"] == "cap" and entry["kind"] != "cap" and not plan:
             found.append(f"{key[1]} went from a cap to a classified entry with no split plan; a ceiling "
                          "loosens only with plan = \"...\" in the same change")
+        if old["kind"] == "classified" and old.get("plan") and entry["kind"] == "classified" and not plan:
+            found.append(f"{key[1]} lost its split plan; update the plan or set a reader cap")
         ceiling = old.get("readers")
         if entry["kind"] == "cap" and ceiling is not None and entry.get("readers", 0) > ceiling:
             found.append(f"{key[1]} raises its cap {ceiling} -> {entry.get('readers')} against {base_ref}; "

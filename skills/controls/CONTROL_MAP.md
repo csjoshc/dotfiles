@@ -100,7 +100,7 @@ Skills are procedures, never hooks.
 | `lib/tools/edit_check.py` (hooks `edit-check`, `edit-check-shell`, `edit-check-moved`, `edit-check-bundle`) | changed-line lint, new loops, stale references; bundled by `coupling_bundle.py` | coupling's readers | hook (report) |
 | `lib/tools/import_closure.py` (hook `import-closure`) | no test tree wider than its base | python imports | hook |
 | `lib/tools/complexity_ratchet.py` + `lib/tools/js_complexity.py` (hook `complexity-ratchet`) | no function over complexity 10, no module past its line ceiling | python C901; JS by hand lexer | hook |
-| `lib/tools/contention.py` (hook `contention`) | a new shared interface or loosened cap needs a split plan | hub-budget TOML | hook |
+| `lib/tools/contention.py` (hook `contention`) | new interfaces and loosened caps need split plans. Keep a plan until capped or retired | hub-budget TOML | hook |
 | `lib/tools/package_gate.py` (hook `coupling-against`) | package ceilings and cycles | pushed and merged trees, including handoffs | hook |
 | `lib/tools/push_gate.py` (hook `push-gate`) | no stale unit or over-ceiling hub; Docker-down excusal | any (records) | hook |
 | `lib/tools/wip_guard.py` | skips the wrapped pre-push hook for a `wip/` handoff ref; merging is still judged in full | pre-push hook `suite-budget` | hook (wrapper) |
