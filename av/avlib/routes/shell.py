@@ -362,10 +362,12 @@ class Page(Handler):
         q: queue.Queue | None = None
         page_id = signed.rpartition(".")[0]
         try:
-            q = deliver.subscribe(signed)
             if board_repos.is_board(subject):
                 # The board's stream opens with the whole board: every event after it is a diff on top.
+                q = board_stream.subscribe(signed)
                 board_stream.open_stream(q)
+            else:
+                q = deliver.subscribe(signed)
             snap = deliver.thread_snapshot(subject)
             snap["replay"] = True
             q.put_nowait(("thread", snap))

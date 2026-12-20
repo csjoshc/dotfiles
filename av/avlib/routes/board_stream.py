@@ -31,7 +31,7 @@ def _register_board_events() -> None:
 
     The board page's event names are deliver's to take (publish) but views' to name, and this
     module reads both. Registration happens here, at the entries that publish (visibility,
-    activity, _settled), not at import: importing this module alone changes no deliver state,
+    activity, _publish_open), not at import: importing this module alone changes no deliver state,
     and no publish through this module can precede its registration.
     """
     deliver.register_board_events(views.EVENTS)
@@ -73,7 +73,7 @@ def visibility(notice: dict[str, str], serving: list[str]) -> None:
         deliver.publish(signed, "restart", now)
 
 
-# Gathers of a fallback snapshot tried before the last one stands, so churn on the board cannot loop.
+# Reconnect after repeated invalidations instead of labelling a stale gather as current.
 FALLBACK_TRIES = 3
 
 
@@ -130,45 +130,48 @@ def activity(project: str, bead: str, entry: dict[str, Any]) -> None:
     deliver.publish(signed, "activity", {"uid": f"{key}/{bead}", "entry": entry})
 
 
+def subscribe(signed: str) -> queue.Queue:
+    """Make a new subscriber visible to publishers only as an opening stream."""
+    with _LOCK:
+        q = deliver.subscribe(signed)
+        _OPENING.add(q)
+        return q
+
+
 def open_stream(q: queue.Queue) -> None:
     """Put on a connection's queue `q` the `snapshot` it opens with (routes/shell.py's _sse): the views
     last published — for a repo they do not cover, or whose snapshot.txt moved while the page had no
     subscriber, a fresh collect kept for the looks after it to diff against. It is built and put under
     _LOCK, so a look's events published under it reach `q` after the snapshot, never before it to be
     undone by it. A full `q` raises queue.Full."""
-    found = repos.registered()
-    with _LOCK:
-        _OPENING.add(q)
     try:
+        found = repos.registered()
         _fill(found)
-        snap = _opening_snapshot(found)
-        with _LOCK:
-            q.put_nowait(("snapshot", snap))
-            _OPENING.discard(q)
+        _enqueue_snapshot(found, q)
     finally:
         with _LOCK:
             _OPENING.discard(q)
 
 
-def _opening_snapshot(found: dict[Path, str]) -> dict[str, Any]:
-    """The snapshot a stream opens with: the views kept when every repo has them, else a fresh gather.
-    The gather runs outside _LOCK — it reads and shapes every repo's kept snapshot text, long enough to
-    hold back every look's events — and again when a look kept newer views meanwhile, so the snapshot is
-    never older than an event already on the queue. It is put under _LOCK, ahead of the look's next ones."""
-    gathered: dict[str, Any] = {}
+def _enqueue_snapshot(found: dict[Path, str], q: queue.Queue) -> None:
+    """Read the revision and enqueue under one lock so a newer diff cannot pass the snapshot.
+    A fallback gather reads every repo from disk outside the lock. Retry if a look intervenes."""
+    def enqueue(snapshot: dict[str, Any]) -> None:
+        q.put_nowait(("snapshot", {**snapshot, "revision": views.revision(), **_VISIBLE}))
+        _OPENING.discard(q)
+
     for _ in range(FALLBACK_TRIES):
         with _LOCK:
             if set(found.values()) <= set(_LAST):
                 tasks = [view for key in found.values() for view in _LAST[key]["tasks"].values()]
-                return {
+                enqueue({
                     "version": 1,
                     "repos": [_LAST[key]["repo"] for key in found.values()],
                     "tasks": tasks,
                     "epics": views.epics(tasks),
                     "rules": views.rules(),
-                    "revision": views.revision(),
-                    **_VISIBLE,
-                }
+                })
+                return
             revision = views.revision()
         rows = joined.gather()
         for _, _, data in rows:
@@ -177,8 +180,9 @@ def _opening_snapshot(found: dict[Path, str]) -> dict[str, Any]:
         gathered = {**views.snapshot(rows), "rules": views.rules()}
         with _LOCK:
             if views.revision() == revision:
-                return {**gathered, "revision": revision, **_VISIBLE}
-    return {**gathered, "revision": views.revision(), **_VISIBLE}
+                enqueue(gathered)
+                return
+    raise ConnectionAbortedError("board changed during every snapshot gather")
 
 
 def _fill(found: dict[Path, str]) -> None:
@@ -261,11 +265,16 @@ def _release_fills(claimed: list[tuple[str, threading.Event]]) -> None:
 
 
 def _publish_open(events: list[tuple[str, dict]]) -> None:
-    """Deliver diff `events` from a stale refresh to subscribers that already hold a snapshot,
+    """Deliver diff `events` to subscribers that already hold a snapshot,
     skipping queues still in `open_stream` whose snapshot will carry the new views itself.
     The caller holds _LOCK."""
+    _register_board_events()
     signed = _signed()
     if not signed:
+        return
+    if not _OPENING:
+        for event, payload in events:
+            deliver.publish(signed, event, payload)
         return
     with deliver.LOCK:
         subs = [sub for sub in deliver.SUBSCRIBERS.get(signed, []) if sub not in _OPENING]
@@ -297,13 +306,8 @@ def _settled(key: str, name: str, data: dict) -> None:
     """Diff the repo `key`'s shaped `data` against the views the board page was last published of
     it, publish each change, and keep the new views as the last published. A `repo` event goes out
     when the repo's error or findings differ."""
-    _register_board_events()
     with _LOCK:
-        events = _keep(key, name, data)
-        signed = _signed()
-        if signed:
-            for event, payload in events:
-                deliver.publish(signed, event, payload)
+        _publish_open(_keep(key, name, data))
 
 
 def _keep(key: str, name: str, data: dict) -> list[tuple[str, dict]]:

@@ -7,14 +7,12 @@ The seeded board and the page come from this directory's conftest; agent-browser
 packages or the file skips."""
 
 import json
-import socket
 
 import pytest
-from avlib import deliver
 from avlib.acp import supervisor
 from avlib.act import hooks
 from avlib.board import live
-from avlib.routes import board_stream, shell
+from avlib.routes import board_stream
 from board_ui_support import (
     in_page as _in_page,
 )
@@ -89,33 +87,6 @@ def _open(page, short: str) -> str:
 def _conn(page) -> bool:
     """Whether the page says it is reconnecting."""
     return _there(page, "conn-status")
-
-
-@pytest.fixture()
-def streams(monkeypatch):
-    """`streams()` cuts every event stream the test's server has open, as the server's process
-    ending does."""
-    opened: list[socket.socket] = []
-    real = shell.Page._sse
-
-    def sse(handler, signed, subject):
-        opened.append(handler.connection)
-        real(handler, signed, subject)
-
-    monkeypatch.setattr(shell.Page, "_sse", sse)
-
-    def cut() -> None:
-        for connection in opened:
-            try:
-                connection.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass  # its page closed it first
-        opened.clear()
-        # No page is subscribed any more; each stream's own loop leaves at its next write.
-        with deliver.LOCK:
-            deliver.SUBSCRIBERS.clear()
-
-    return cut
 
 
 def _down(listeners, streams) -> None:

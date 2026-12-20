@@ -120,6 +120,8 @@ def opening(tmp_path, monkeypatch):
 
 @pytest.mark.slow
 def test_a_stream_whose_queue_fills_during_its_snapshot_ends_and_is_not_left_hanging(opening, monkeypatch):
+    deliver.register_board_events(board_stream.views.EVENTS)
+
     def collected(project):
         for n in range(deliver.BACKLOG + 1):  # more events than an open page may have waiting
             deliver.publish("s", "task", {"task": {"n": n}})
@@ -131,6 +133,56 @@ def test_a_stream_whose_queue_fills_during_its_snapshot_ends_and_is_not_left_han
     stream.join(5)
     assert not stream.is_alive(), "the stream hung on a full queue instead of ending, for the page to connect again"
     assert deliver.SUBSCRIBERS.get("s", []) == []
+
+
+def test_a_look_during_registration_cannot_overtake_the_snapshot(opening, monkeypatch):
+    registered = repos_board.registered
+
+    def lookup():
+        monkeypatch.setattr(repos_board, "registered", registered)
+        board_stream.looked(opening, _shape([_issue("aa-1")]), lambda project: None)
+        return registered()
+
+    monkeypatch.setattr(repos_board, "registered", lookup)
+    written = _Unread()
+    _Page(written)._sse("s", "board")
+    assert written.event == "snapshot"
+
+
+def test_a_look_at_the_first_unlock_after_reading_views_follows_the_snapshot(opening, monkeypatch):
+    def look(title):
+        board_stream.looked(opening, _shape([_issue("aa-1", title=title)]), lambda project: None)
+
+    look("before")
+    q = board_stream.subscribe("s")
+    lock = board_stream._LOCK
+    rules = board_stream.views.rules
+    ready = False
+
+    def reading():
+        nonlocal ready
+        ready = True
+        return rules()
+
+    class AtUnlock:
+        def __enter__(self):
+            lock.acquire()
+
+        def __exit__(self, *exc):
+            nonlocal ready
+            lock.release()
+            if ready:
+                ready = False
+                look("after")
+
+    monkeypatch.setattr(board_stream.views, "rules", reading)
+    monkeypatch.setattr(board_stream, "_LOCK", AtUnlock())
+    board_stream.open_stream(q)
+    (first, snap), (second, change) = q.get_nowait(), q.get_nowait()
+    assert (first, second) == ("snapshot", "task")
+    assert snap["tasks"][0]["title"] == "before"
+    assert change["task"]["title"] == "after"
+    assert change["revision"] > snap["revision"]
 
 
 @pytest.mark.slow
@@ -161,6 +213,37 @@ def test_a_look_while_a_stream_opens_reaches_the_page_after_the_snapshot(opening
     told = [written.event, *(event for event, _ in held[0].queue)]
     assert "task" in told, told
     assert told.index("snapshot") < told.index("task"), told
+
+
+def test_a_look_during_collect_is_in_the_snapshot_and_only_existing_pages_get_a_diff(opening, monkeypatch):
+    current = deliver.subscribe("s")
+    starting = board_stream.subscribe("s")
+
+    def collected(project):
+        board_stream.looked(project, _shape([_issue("aa-1", title="after")]), lambda project: None)
+        return None
+
+    monkeypatch.setattr(joined, "collected", collected)
+    board_stream.open_stream(starting)
+    event, snapshot = starting.get_nowait()
+    assert event == "snapshot" and starting.empty()
+    assert snapshot["tasks"][0]["title"] == "after"
+    assert current.get_nowait()[0] == "task"
+
+
+def test_a_fallback_invalidated_on_every_attempt_reconnects_without_sending_stale_views(opening, monkeypatch):
+    monkeypatch.setattr(joined, "collected", lambda project: None)
+
+    def gather():
+        board_stream.views.next_revision()
+        return []
+
+    monkeypatch.setattr(joined, "gather", gather)
+    q = board_stream.subscribe("s")
+    with pytest.raises(ConnectionAbortedError):
+        board_stream.open_stream(q)
+    assert q.empty()
+    assert q not in board_stream._OPENING
 
 
 def test_the_fallback_snapshot_is_gathered_outside_the_lock(opening, monkeypatch):
@@ -231,8 +314,8 @@ def test_two_concurrent_streams_after_stale_watch_both_receive_fresh_snapshot(op
     monkeypatch.setattr(joined, "collected", collected)
     monkeypatch.setattr(joined, "names", names)
 
-    q1 = deliver.subscribe("s")
-    q2 = deliver.subscribe("s")
+    q1 = board_stream.subscribe("s")
+    q2 = board_stream.subscribe("s")
     t1 = threading.Thread(target=board_stream.open_stream, args=(q1,))
     t2 = threading.Thread(target=board_stream.open_stream, args=(q2,))
     t1.start()
@@ -313,7 +396,7 @@ def test_stale_fill_publishes_diff_to_already_open_subscriber_only(opening, monk
 
     monkeypatch.setattr(joined, "collected", lambda project: ("text", _task_state("in_review")))
 
-    fresh = deliver.subscribe("s")
+    fresh = board_stream.subscribe("s")
     board_stream.open_stream(fresh)
 
     ev, snap = fresh.get_nowait()

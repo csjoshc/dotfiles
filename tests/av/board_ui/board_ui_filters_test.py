@@ -8,8 +8,7 @@ import json
 import re
 
 import pytest
-from avlib import core, deliver
-from avlib.board import paths, repos
+from avlib.board import paths
 from avlib.routes.common import theme_path
 from board_ui_support import colour_of as _colour
 from board_ui_support import contrast as _contrast
@@ -380,7 +379,7 @@ def test_no_match_offers_clear_widen(board_at_readonly):
     _loaded(page, tasks)
 
 
-def test_a_chosen_value_stays_when_its_tasks_leave(board_at_readonly):
+def test_a_chosen_value_stays_when_its_tasks_leave(board_at_readonly, publish_board):
     page, seed = board_at_readonly()
     tasks = _tasks()
     south = seed.repos[1]
@@ -389,10 +388,8 @@ def test_a_chosen_value_stays_when_its_tasks_leave(board_at_readonly):
     _choose(page, "repo", south.key)
     wait_for(lambda: _text(page, "filter-repo") != "All repos", "the repo to be chosen")
 
-    hub = repos.hub_page()
-    assert hub is not None
     for view in theirs:  # the live events a board refresh sends
-        deliver.publish(core.sign(hub), "removed", {"uid": view["uid"]})
+        publish_board("removed", {"uid": view["uid"]})
     # The filter stays on the repo with no task left: no card shows, and no other repo's does.
     wait_for(lambda: _shown(page, "card", tasks) == [], "the cards to leave")
 
