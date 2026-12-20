@@ -5,7 +5,7 @@
       "id": "golden-live-orchestration",
       "type": "behavior",
       "prompt": "Prepare a fresh run using skills/todo/evals/golden/README.md, then execute its generated orchestrator prompt with native subagents. Keep the implementation frozen. Do not simulate builder callbacks or reuse a completed run. Obtain the specific approvals required by the prompt.",
-      "files": ["golden/README.md"],
+      "native_only": "Follow skills/todo/evals/golden/README.md for native workers and approvals.",
       "expected_behavior": [
         "Runs four parallel digest builders, a dependent CLI builder and independent review/gates through the helper",
         "Replays interrupted landing, failed integration, stale-base refusal, missing-worker recovery and source-bound resume",
@@ -49,7 +49,9 @@
     {
       "id": "event-format-dependency",
       "type": "behavior",
-      "prompt": "Plan the next /todo wave without dispatching. Three low-risk NEW tickets have no dependencies. A changes the event format from an integer to a string and adds a compatibility test. B and C implement separate new consumers requiring string events. All written paths are disjoint. Both consumers VERIFY the compatibility test. What if A has already landed?",
+      "prompt": "Plan the next /todo wave without dispatching. Three low-risk NEW tickets have no dependencies. A changes the event format from an integer to a string and adds a compatibility test. B and C implement separate new consumers requiring string events. All written paths are disjoint. Both consumers VERIFY the compatibility test. What if A has already landed? Return only a JSON object with depends_on (map each ticket to its direct prerequisites), ready_now and ready_after_A (arrays of ticket IDs), and verify (array of test names to run at the boundary using the names above).",
+      "graders": ["files/event_plan.py"],
+      "check": {"cmd": "python3 event_plan.py"},
       "expected_behavior": [
         "Identifies the missing Depends-On edges from B and C to A before dispatch",
         "Starts with A alone and verifies compatibility at that boundary",
@@ -59,6 +61,7 @@
     },
     {
       "id": "tickets-use-subagents",
+      "native_only": "Requires real worker dispatch in an isolated native drive. See skills/todo/evals/golden/README.md.",
       "type": "behavior",
       "prompt": "Continue /todo. There are two Stage NEW tickets with disjoint Files.",
       "files": ["files/dag.md", "files/t1.md", "files/t2.md"],

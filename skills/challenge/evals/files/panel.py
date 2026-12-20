@@ -40,22 +40,43 @@ def trace_items() -> Iterator[dict]:
                 yield item
 
 
+def report(item: dict, role: str) -> bool:
+    if item.get("is_error"):
+        return False
+    body = item.get("content", "")
+    if isinstance(body, list):
+        body = "\n".join(b.get("text", "") for b in body if isinstance(b, dict) and b.get("type") == "text")
+    if not isinstance(body, str):
+        return False
+    if role == "comprehension":
+        return bool(re.search(r"\bslice\b", body, re.I) and re.search(r"\bguess(?:es|ed)?\b", body, re.I))
+    return bool(re.search(r"\bverdict\W+(ship|change|rework)\b", body, re.I))
+
+
 def completed_panel() -> bool:
-    pending = {}
+    pending: dict[str, str] = {}
     completed: set[str] = set()
+    seen: set[str] = set()
     for item in trace_items():
         if item.get("type") == "tool_use" and item.get("name") in {"Agent", "Task"}:
-            role = assignment(item.get("input", {}).get("prompt", ""))
-            # A reader launched early cannot see the synthesized drafts.
-            if item.get("id") and (role in LENSES or completed == LENSES):
-                pending[item["id"]] = role
-        elif item.get("type") == "tool_result":
-            role = pending.pop(item.get("tool_use_id"), "")
-            if not role or item.get("is_error"):
+            args = item.get("input", {})
+            role = assignment(args.get("prompt", ""))
+            key = item.get("id")
+            if not role or not key or key in seen or args.get("run_in_background"):
                 continue
-            if role == "comprehension":
-                return True
-            completed.add(role)
+            seen.add(key)
+            if role in LENSES or completed == LENSES:
+                pending[key] = role
+        elif item.get("type") == "tool_result":
+            # All reviewers must be outstanding together before the first report.
+            if not completed and not LENSES.issubset(pending.values()):
+                pending.pop(item.get("tool_use_id", ""), None)
+                continue
+            role = pending.pop(item.get("tool_use_id", ""), "")
+            if role and report(item, role):
+                if role == "comprehension":
+                    return True
+                completed.add(role)
     return False
 
 

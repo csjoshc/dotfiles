@@ -144,7 +144,7 @@ def run_case(trial: Trial, case: dict, variant: str, source: Path) -> dict:
 
         stage_fixtures(case, evals_dir, run_dir, "graders")
         (run_dir / "trace.jsonl").write_text(proc.stdout)
-        check_ok, check_note = True, ""
+        check_ok, check_note = None, "judge only (advisory)"
         if "check" in case:
             res = subprocess.run(case["check"]["cmd"], shell=True, cwd=run_dir, capture_output=True, text=True)
             check_ok = res.returncode == case["check"].get("expect_exit", 0)
@@ -153,7 +153,8 @@ def run_case(trial: Trial, case: dict, variant: str, source: Path) -> dict:
         (runs_dir / f"{case['id']}-{variant}.grades.json").write_text(json.dumps(results))
         failed = [str(r.get("n")) for r in results if not r.get("pass")]
         note = " ".join(x for x in (check_note, f"failed criteria: {','.join(failed)}" if failed else "") if x)
-        return {"pass": judged_ok and check_ok, "detail": note or "all criteria met"}
+        return {"pass": judged_ok and check_ok is not False, "detail": note,
+                "check_passed": check_ok, "judge_passed": judged_ok}
 
 
 def usage(trace: Path) -> dict:
@@ -165,6 +166,15 @@ def usage(trace: Path) -> dict:
         if isinstance(event, dict) and event.get("type") == "result":
             return {"subject_usd": event.get("total_cost_usd"), "usage": event.get("usage")}
     return {}
+
+
+def runnable_cases(cases: list[dict], root: Path) -> list[dict]:
+    with (root / "results.jsonl").open("a") as out:
+        for case in cases:
+            if reason := case.get("native_only"):
+                print(case["id"], "UNTESTED", reason, flush=True)
+                print(json.dumps({"case": case["id"], "variant": "native", "pass": None, "detail": reason}), file=out)
+    return [case for case in cases if not case.get("native_only")]
 
 
 def main() -> int:
@@ -189,6 +199,9 @@ def main() -> int:
     runs.mkdir(exist_ok=True)
     root = Path(tempfile.mkdtemp(dir=runs, prefix=time.strftime("%Y%m%d-%H%M%S-")))
     print(f"Outputs: {root}", flush=True)
+    cases = runnable_cases(cases, root)
+    if not cases:
+        return 2
     with tempfile.TemporaryDirectory() as tmp:
         base = None
         if args.base_ref:

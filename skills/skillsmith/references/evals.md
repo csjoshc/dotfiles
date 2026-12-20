@@ -53,6 +53,8 @@ Fields:
 - `type`: `behavior` (judge the output) or `trigger` (did the skill load?).
 - `prompt`: what the user types. Realistic, not a restatement of the skill's own text.
 - `files`: fixtures copied into the run directory, paths relative to the `evals/` folder.
+- `native_only` (optional): explain which native tools or approvals the case needs and where to run it.
+  The generic runner records UNTESTED once with a null pass and exits 2 if no runnable cases remain.
 - `graders` (optional): files staged after the subject exits, alongside output.txt and trace.jsonl.
 - `setup` (optional): shell command run in the run directory after the fixtures are committed, such as `git worktree add`.
 - `cwd` (optional): subdirectory of the run directory the model starts in; `check` still runs in the run directory.
@@ -91,6 +93,9 @@ Each run writes results.jsonl and per-trial traces, answers and criterion grades
 Compare failures by case and variant, including false triggers and missed triggers.
 Subject cost and usage exclude grading and may be absent from provider events.
 The exit code reports candidate failures. Baseline results and live model grades are advisory for delivery.
+Behavior rows separate check_passed (null without a command) from judge_passed.
+A judge reading the final answer cannot verify dispatch, parallel execution or disk changes.
+Use trace results and artifacts for those claims. A launch receipt alone cannot prove completion.
 Missing runs are unassessed.
 
 The push gate uses test-impact to enforce offline checks in skillsmith/test_run_evals.py.
