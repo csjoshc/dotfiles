@@ -67,7 +67,7 @@ wsl_configure_base() {
 wsl_shell_status() {
   local i src dst bad=0
   wsl_dotfiles_alias_status || bad=1
-  wsl_base_links || return 1
+  wsl_base_links || bad=1
   for ((i=0; i<${#WSL_BASE_LINKS[@]}; i+=2)); do
     src=${WSL_BASE_LINKS[i]} dst=${WSL_BASE_LINKS[i+1]}
     if [[ ! -e $src || ! -L $dst ]] || ! link_target_matches "$dst" "$src" || [[ ! -e $dst ]]; then
