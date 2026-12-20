@@ -283,6 +283,6 @@ def test_a_plan_cannot_be_stripped_before_deleting_the_entry(tmp_path):
     planned = BASE.replace('kind = "classified"', 'kind = "classified", plan = "split routes"')
     root = repo(tmp_path / "repo", planned)
     done = ratchet(root, BASE)
-    assert done.returncode == 1 and "src/hub.py" in done.stderr
+    assert done.returncode == 1 and "src/hub.py" in done.stderr and "lost its split plan" in done.stderr
     assert ratchet(root, planned.replace("split routes", "isolate handler imports")).returncode == 0
     assert ratchet(root, BASE.replace('kind = "classified"', 'kind = "cap", readers = 5')).returncode == 0
