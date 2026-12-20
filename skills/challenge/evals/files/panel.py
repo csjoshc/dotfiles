@@ -55,6 +55,7 @@ def report(item: dict, role: str) -> bool:
 
 def completed_panel() -> bool:
     pending: dict[str, str] = {}
+    launched: set[str] = set()
     completed: set[str] = set()
     seen: set[str] = set()
     for item in trace_items():
@@ -67,10 +68,11 @@ def completed_panel() -> bool:
             seen.add(key)
             if role in LENSES or completed == LENSES:
                 pending[key] = role
+                launched.add(role)
         elif item.get("type") == "tool_result":
-            # All reviewers must be outstanding together before the first report.
-            if not completed and not LENSES.issubset(pending.values()):
-                pending.pop(item.get("tool_use_id", ""), None)
+            # All reviewers must be outstanding together before the first report, and a failed
+            # one keeps its place: dropping it would discard every later valid review.
+            if not completed and not LENSES.issubset(launched):
                 continue
             role = pending.pop(item.get("tool_use_id", ""), "")
             if role and report(item, role):
