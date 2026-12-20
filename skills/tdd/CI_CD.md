@@ -39,7 +39,9 @@ Validation is coupling against the base (it may not rise), the scoped `test-impa
 The planner reconciles the coupling ceilings first: a capped folder or the repo-wide measure the batch lowered gets one commit dropping exactly those ceilings to the measured value, and a measure above its ceiling fails the plan with the folder and the pulls whose files read there named; a ceiling is never raised.
 A conflict is classified per file: mechanical when the two sides changed disjoint lines of the base, kept only when a plain line merge of both has no markers, and semantic otherwise, so that pull is aborted with its files and reason recorded and the next pull is tried.
 A pull stacked on one that was left out or aborted is aborted too, since its head carries the other pull's commits.
-The plan prints the ordered `gh pr merge --merge <n>` commands and runs none of them: the agent validates a batch, and the owner merges it.
+Only clean, validated plans print managed merge commands pinned to the tested heads.
+A scratch resolution or ceiling adjustment exists only locally. Commit repairs on the source branches and replan.
+Suite conflicts may tighten ceilings or raise a coverage floor. Reject schema changes and parse the full resolved file before accepting it.
 A merge is the owner's action even when every check passes.
 
 ---

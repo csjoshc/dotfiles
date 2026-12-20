@@ -149,7 +149,7 @@ When the source packets change, re-copy them over the vendored files and run tha
 
 `pack.sh` runs with `BOOTSTRAP_DIR`, `PACK_DIR`, `PACK_NAME` and `PACK_ORDER` set.
 
-`merge-queue` in the shell plans and validates a batch of open pull requests with `dt merge-queue plan` and prints the merge commands; it never runs one.
+`merge-queue` in the shell plans and validates a batch of open pull requests with `dt merge-queue plan` and only prints pinned merge commands for clean passes.
 The owner merges.
 
 ## Rules

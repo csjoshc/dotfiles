@@ -100,5 +100,5 @@ def test_untrusted_or_conflicting_input_cannot_produce_a_merge_command(tree, cha
     publish(tree)
     result = merge_queue.merge_one(tree, {"number": 9}, "topic")
     assert result["status"] == "aborted"
-    assert ("generator" if change == "generator" else "Resolve") in result["reason"]
+    assert ("outside the queue" if change == "generator" else "Resolve") in result["reason"]
     assert not git(tree, "status", "--porcelain")

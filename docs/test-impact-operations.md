@@ -122,6 +122,7 @@ It checks both destinations before writing and refuses unexpected local changes.
 Review both copies with the chapters and commit them together.
 
 The merge queue checks affected parents and the prospective Git tree with its own generator.
+Review generator changes separately outside the queue. Regenerating outputs cannot make two different parent generators identical.
 If the queue refuses a pull, update that branch against its base and resolve the source decision there.
 Inspect any conflicting generated changes before restoring the outputs to their committed versions and refreshing.
 Push the updated branch through the normal checks and replan.
