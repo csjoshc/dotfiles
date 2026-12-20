@@ -183,7 +183,7 @@ class RealRepoTests(unittest.TestCase):
                     "DT_TEST_BREW_MARK": str(self.base / f"brew{self.n}.mark")}
 
     def restrict(self, *ids):
-        """Plan only these entries of the real manifest: the base-links check alone costs seconds per component."""
+        """Plan only these entries of the real manifest."""
         real = real_manifest(self.repo)["components"]
         path = self.base / f"manifest{self.n}.json"
         path.write_text(json.dumps({"components": [e for e in real if e["id"] in ids]}))
@@ -247,14 +247,24 @@ class RealRepoTests(unittest.TestCase):
         self.assertEqual([line for line in out.splitlines() if str(self.bin) not in line], [], out)
 
 
-    def test_a_removed_link_reaches_dt_as_drift(self):
-        """utils/lib/check.sh's classes are owned by tests/bootstrap/check_test.py; this row runs one through dt."""
-        self.restrict("git")
-        (self.home / ".config/git/ignore").unlink()
+    def test_one_up_repairs_git_and_av_without_cross_component_drift(self):
+        self.restrict("av", "git", "agent-links")
         self.stamp_all()
-        git = self.by_id()["git"]
-        self.assertEqual(git["state"], "drift", git["reason"])
-        self.assertIn(f"MISSING  {self.home}/.config/git/ignore", git["check_output"])
+        ignore = self.home / ".config/git/ignore"
+        ignore.unlink()
+        before = self.by_id()
+        self.assertEqual(before["av"]["state"], "ok")
+        self.assertEqual(before["agent-links"]["state"], "ok")
+        self.assertEqual(before["git"]["state"], "drift")
+        self.assertIn(f"MISSING  {ignore}", before["git"]["check_output"])
+        # The live component comes before its repair in the real manifest.
+        av = self.home / ".local/bin/av"
+        av.unlink()
+        result = self.dt("up")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("up av: applied", result.stdout)
+        self.assertTrue(av.is_symlink())
+        self.assertTrue(ignore.is_symlink())
 
     def test_uninstalled_app_component_is_skip_on_real_manifest(self):
         self.restrict("iterm2")

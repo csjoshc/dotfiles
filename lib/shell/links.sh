@@ -201,16 +201,21 @@ fix_links() {
 # nothing when all is well. Returns 1 if any problem was found. The caller passes only its own
 # platform's rows, so no partition filtering happens here.
 base_links_status() {
+  local records=0
+  if [[ ${1:-} == --by-source ]]; then records=1; shift; fi
   local i src dst bad=0 links=("$@")
   for (( i = 0; i < ${#links[@]}; i += 2 )); do
     abs_src "${links[i]}"
     src=$REPLY dst=${links[i + 1]}
     if [[ -L $dst ]] && link_target_matches "$dst" "$src" && [[ -e $dst ]]; then continue; fi
     bad=$((bad + 1))
+    # dt splits the shared probe by source. A symlink target can contain tabs or newlines.
+    if (( records )); then printf '\0%s\0' "${links[i]}"; fi
     if [[ -L $dst ]] && link_target_matches "$dst" "$src"; then echo "BROKEN   $dst -> $src (source missing)"
     elif [[ -L $dst ]]; then echo "WRONG    $dst -> $(readlink "$dst") (want $src)"
     elif [[ -e $dst ]]; then echo "REPLACED $dst is a real file, not a link to $src"
     else echo "MISSING  $dst (want a link to $src)"; fi
+    if (( records )); then printf '\0'; fi
   done
   (( bad == 0 ))
 }

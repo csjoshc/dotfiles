@@ -197,6 +197,30 @@ def owned_files(paths: list[str], owns: list[str]) -> list[str]:
     return sorted(p for p in paths if any(r.match(p) for r in regexes))
 
 
+def link_check(entry: dict[str, Any], result: dict[str, Any], repairs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Keep each owner's rows and route every row to one available shared repair.
+
+    A standalone post-apply check sees only its own entry. A repair must then verify the
+    whole batch, while a passive consumer still verifies only the links it owns.
+    """
+    if result["ok"]:
+        return result
+    fields = result["output"].split("\0")
+    if result["timed_out"] or fields[0] or len(fields) < 4 or len(fields) % 3 != 1 or any(fields[3::3]):
+        # Loader errors and incomplete records must never turn into a clean check.
+        return {**result, "output": result["output"].replace("\0", " ")}
+    problems = []
+    for src, line in zip(fields[1::3], fields[2::3], strict=True):
+        if entry["apply"] and repairs:
+            owner = next((e for e in repairs if owned_files([src], e["owns"])), repairs[0])
+            if owner["id"] != entry["id"]:
+                continue
+        elif not entry["apply"] and entry["owns"] and not owned_files([src], entry["owns"]):
+            continue
+        problems.append(line)
+    return {**result, "ok": not problems, "output": "".join(problems)}
+
+
 def _digest_output(text: str) -> str:
     """Every problem line (capped, with a count of the rest), then the 2 KB tail of the other output.
 

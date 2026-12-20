@@ -13,8 +13,8 @@ wsl_default_shell() { linux_default_shell "$@"; }
 wsl_git_setup() { linux_git_setup; }
 # The WSL list: the shared rows and the WSL-only declared rows, sources made absolute.
 wsl_base_links() {
-  links_load shared wsl
   WSL_BASE_LINKS=()
+  links_load shared wsl || return 1
   local i
   for ((i=0; i<${#LINKS_ROWS[@]}; i+=2)); do
     abs_src "${LINKS_ROWS[i]}"
@@ -47,8 +47,8 @@ wsl_dotfiles_alias_status() {
 
 wsl_configure_base() {
   local i src dst
+  wsl_base_links || { INCOMPLETE=1; return 1; }
   wsl_dotfiles_alias_setup || { INCOMPLETE=1; return 1; }
-  wsl_base_links
   # Validate the checkout before replacing any local configuration.
   linux_link_sources_check "${WSL_BASE_LINKS[@]}" || { INCOMPLETE=1; return 1; }
   wsl_git_setup || { INCOMPLETE=1; return 1; }
@@ -67,7 +67,7 @@ wsl_configure_base() {
 wsl_shell_status() {
   local i src dst bad=0
   wsl_dotfiles_alias_status || bad=1
-  wsl_base_links
+  wsl_base_links || return 1
   for ((i=0; i<${#WSL_BASE_LINKS[@]}; i+=2)); do
     src=${WSL_BASE_LINKS[i]} dst=${WSL_BASE_LINKS[i+1]}
     if [[ ! -e $src || ! -L $dst ]] || ! link_target_matches "$dst" "$src" || [[ ! -e $dst ]]; then

@@ -10,7 +10,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from dtcase import ROOT, DtCase, component
+from dtcase import ROOT, DtCase, component, load_dt
 
 SYSTEM_PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 # One dst that platform's list owns: a Mac-only row on the Mac, a shared row elsewhere.
@@ -114,3 +114,19 @@ class AvLinksCheckTests(DtCase):
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn(str(home / ".local/bin/gh"), result.stdout)
+
+@pytest.mark.pure
+def test_failed_batch_keeps_only_owned_problems_and_fails_closed():
+    dt = load_dt()
+    result = {"ok": False, "timed_out": False,
+              "output": "\0git/ignore\0MISSING  git\n\0\0av/av.py\0WRONG    av\nlink\n\0"}
+    av = component("av")
+    git = component("git", apply=["repair"])
+    other = component("other", apply=["repair"])
+    scope = dt.dt_core.link_check
+    assert scope(av, result, [])["output"] == "WRONG    av\nlink\n"
+    assert scope(git, result, [other, git])["output"] == "MISSING  git\n"
+    assert scope(other, result, [other, git])["output"] == "WRONG    av\nlink\n"
+    assert not scope(av, dict(result, output="links_load: invalid row"), [])["ok"]
+    assert not scope(av, dict(result, output="\0git/ignore\0MISSING"), [])["ok"]
+    assert not scope(av, dict(result, timed_out=True), [])["ok"]
