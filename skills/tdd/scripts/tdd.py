@@ -385,14 +385,15 @@ def suite_inputs(repo: Path, args: argparse.Namespace) -> tuple[Budget, int, str
     if not getattr(args, "pushed", False):
         return load_budget(path), disabled_tests(repo), None
     ref = os.environ.get("PRE_COMMIT_TO_REF") or os.environ.get("PRE_COMMIT_LOCAL_BRANCH") or "HEAD"
-    inside, base = path.resolve(), repo.resolve()
+    # A checkout symlink can point at a different policy from the one in the pushed tree.
+    inside, base = Path(os.path.abspath(path)), repo
     if not inside.is_relative_to(base):
         raise BudgetError(f"--pushed needs a budget inside the repository, not {path}")
     resolved = _run(["git", "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"], repo)
     if resolved.returncode:
         raise BudgetError(f"cannot resolve pushed revision {ref}")
     sha = resolved.stdout.strip()
-    source = _run(["git", "show", f"{sha}:{inside.relative_to(base)}"], repo)
+    source = _run(["git", "show", f"{sha}:{inside.relative_to(base).as_posix()}"], repo)
     if source.returncode:
         raise BudgetError(f"cannot read {path} at {sha}")
     count = base_disabled_tests(repo, sha)
@@ -418,12 +419,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             ("fast", "check the budget, then run the runner --fast --all under its time ceiling"),
             ("strict", "check the budget, then run the runner --strict under its time ceiling")):
         child = sub.add_parser(name, help=help_text)
-        if name == "budget":
-            child.add_argument("--pushed", action="store_true",
-                               help="read the pushed commit and pass --tree SHA to the work command")
         child.add_argument("--budget", type=Path, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
         child.add_argument("--runner", type=Path, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
         child.add_argument("--work-cmd", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    sub.choices["budget"].add_argument("--pushed", action="store_true",
+                                       help="read the pushed commit and pass --tree SHA to the work command")
     args = parser.parse_args(argv)
     if (problem := _flag_problem(args)) is not None:
         print(f"tdd: {problem}", file=sys.stderr)

@@ -323,3 +323,20 @@ def test_push_checks_the_same_commit_for_settings_tests_and_work(tmp_path, monke
     assert tdd.main(["--budget", "budget.toml", "--work-cmd", command, "budget", "--pushed"]) == 1
     err = capsys.readouterr().err
     assert "1 commented-out tests" in err and "99" in err
+
+
+@pytest.mark.slow
+def test_manual_push_check_ignores_a_checkout_symlink(tmp_path, monkeypatch, capsys):
+    root = _chdir_checkout(tmp_path, monkeypatch)
+    budget = _work_budget(root / "budget.toml")
+    (root / "other.toml").write_text(budget.read_text().replace("max_stale_units = 50", "max_stale_units = 100"))
+    subprocess.run(["git", "add", "."], check=True)
+    subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=t@example.org",
+                    "commit", "-qm", "candidate"], check=True)
+    budget.unlink()
+    budget.symlink_to("other.toml")
+    monkeypatch.delenv("PRE_COMMIT_TO_REF", raising=False)
+    monkeypatch.delenv("PRE_COMMIT_LOCAL_BRANCH", raising=False)
+    command = _stub_work(tmp_path, _clean_report(stale=99))
+    assert tdd.main(["--budget", "budget.toml", "--work-cmd", command, "budget", "--pushed"]) == 1
+    assert "max_stale_units" in capsys.readouterr().err
