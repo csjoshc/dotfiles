@@ -13,7 +13,7 @@ import secrets
 import sys
 import threading
 import urllib.parse
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Set
 from pathlib import Path
 from typing import Any
 
@@ -53,11 +53,12 @@ def register_board_events(events: Iterable[str]) -> None:
     _BOARD_EVENTS = tuple(events)
 
 
-def publish(signed: str, event: str, data: dict[str, Any]) -> None:
+def publish(signed: str, event: str, data: dict[str, Any], *,
+            exclude: Set[queue.Queue] = frozenset()) -> None:
     if event not in EVENTS and event not in _BOARD_EVENTS:
         raise ValueError(f"no page listens for {event}")
     with LOCK:
-        subs = list(SUBSCRIBERS.get(signed, []))
+        subs = [q for q in SUBSCRIBERS.get(signed, []) if q not in exclude]
     for q in subs:
         try:
             q.put_nowait((event, data))

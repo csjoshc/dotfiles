@@ -154,18 +154,20 @@ def open_stream(q: queue.Queue) -> None:
             _OPENING.discard(q)
 
 
+def _finish_opening(q: queue.Queue, snapshot: dict[str, Any]) -> None:
+    """Under _LOCK, transition to live events only after the snapshot is queued."""
+    q.put_nowait(("snapshot", {**snapshot, "revision": views.revision(), **_VISIBLE}))
+    _OPENING.discard(q)
+
+
 def _enqueue_snapshot(found: dict[Path, str], q: queue.Queue) -> None:
     """Read the revision and enqueue under one lock so a newer diff cannot pass the snapshot.
     A fallback gather reads every repo from disk outside the lock. Retry if a look intervenes."""
-    def enqueue(snapshot: dict[str, Any]) -> None:
-        q.put_nowait(("snapshot", {**snapshot, "revision": views.revision(), **_VISIBLE}))
-        _OPENING.discard(q)
-
     for _ in range(FALLBACK_TRIES):
         with _LOCK:
             if set(found.values()) <= set(_LAST):
                 tasks = [view for key in found.values() for view in _LAST[key]["tasks"].values()]
-                enqueue({
+                _finish_opening(q, {
                     "version": 1,
                     "repos": [_LAST[key]["repo"] for key in found.values()],
                     "tasks": tasks,
@@ -181,7 +183,7 @@ def _enqueue_snapshot(found: dict[Path, str], q: queue.Queue) -> None:
         gathered = {**views.snapshot(rows), "rules": views.rules()}
         with _LOCK:
             if views.revision() == revision:
-                enqueue(gathered)
+                _finish_opening(q, gathered)
                 return
     raise ConnectionAbortedError("board changed during every snapshot gather")
 
@@ -273,19 +275,11 @@ def _publish_open(events: list[tuple[str, dict]]) -> None:
     signed = _signed()
     if not signed:
         return
-    if not _OPENING:
-        for event, payload in events:
+    for event, payload in events:
+        if _OPENING:
+            deliver.publish(signed, event, payload, exclude=_OPENING)
+        else:
             deliver.publish(signed, event, payload)
-        return
-    with deliver.LOCK:
-        subs = [sub for sub in deliver.SUBSCRIBERS.get(signed, []) if sub not in _OPENING]
-    for sub in subs:
-        for event, payload in events:
-            try:
-                sub.put_nowait((event, payload))
-            except queue.Full:
-                deliver.unsubscribe(signed, sub)
-                break
 
 
 def _repo(project: Path) -> tuple[str, str] | None:

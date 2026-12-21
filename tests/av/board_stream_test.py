@@ -424,3 +424,15 @@ class _Unread:
 
     def flush(self) -> None:
         pass
+
+
+def test_opening_does_not_bypass_event_validation_or_full_queue_removal(opening, monkeypatch):
+    monkeypatch.setattr(deliver, "BACKLOG", 1)
+    current = deliver.subscribe("s")
+    starting = board_stream.subscribe("s")
+    with pytest.raises(ValueError, match="no page listens"):
+        board_stream._publish_open([("unknown", {})])
+    board_stream._publish_open([("task", {"n": 1}), ("task", {"n": 2})])
+    assert current.get_nowait() == ("task", {"n": 1})
+    assert starting.empty()
+    assert deliver.SUBSCRIBERS["s"] == [starting]
