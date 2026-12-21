@@ -127,11 +127,10 @@ def _ceiling_problems(base: Entry, now: Entry, base_ref: str) -> list[str]:
             continue
         old = was[1]
         plan = str(entry.get("plan", "")).strip()
-        if old["kind"] == "cap" and entry["kind"] != "cap" and not plan:
-            found.append(f"{key[1]} went from a cap to a classified entry with no split plan; a ceiling "
-                         "loosens only with plan = \"...\" in the same change")
-        if old["kind"] == "classified" and old.get("plan") and entry["kind"] == "classified" and not plan:
-            found.append(f"{key[1]} lost its split plan; update the plan or set a reader cap")
+        if entry["kind"] == "classified" and not plan and (old["kind"] == "cap" or old.get("plan")):
+            change = {"cap": "went from a cap to a classified entry with no split plan",
+                      "classified": "lost its split plan"}
+            found.append(f"{key[1]} {change[old['kind']]}. Supply a split plan or keep a reader cap")
         ceiling = old.get("readers")
         if entry["kind"] == "cap" and ceiling is not None and entry.get("readers", 0) > ceiling:
             found.append(f"{key[1]} raises its cap {ceiling} -> {entry.get('readers')} against {base_ref}; "

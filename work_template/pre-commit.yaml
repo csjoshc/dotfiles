@@ -63,7 +63,7 @@ repos:
 
       - id: contention
         name: contention (a new shared interface needs a split plan; caps and plans are kept)
-        # Judges the committed hub budget against HEAD: a new entry needs a stated split plan,
+        # Compares staged hub policy with the branch base: a new entry needs a stated split plan,
         # a cap ceiling may only fall, and a plan stays until its entry is capped or retired.
         entry: >-
           sh -c 't=$GATE_TOOLS/contention.py;
