@@ -177,6 +177,15 @@ def runnable_cases(cases: list[dict], root: Path) -> list[dict]:
     return [case for case in cases if not case.get("native_only")]
 
 
+def variants_for(case: dict, base: Path | None, no_baseline: bool) -> list[tuple[str, Path]]:
+    variants = [("with", SKILLS_ROOT)]
+    if base:
+        variants.append(("base", base))
+    elif case["type"] == "behavior" and not no_baseline:
+        variants.append(("without", SKILLS_ROOT))
+    return variants
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("skill")
@@ -216,12 +225,7 @@ def main() -> int:
             folder = root / str(trial)
             folder.mkdir()
             for case in cases:
-                variants = [("with", SKILLS_ROOT)]
-                if base:
-                    variants.append(("base", base))
-                elif case["type"] == "behavior" and not args.no_baseline:
-                    variants.append(("without", SKILLS_ROOT))
-                for label, source in variants:
+                for label, source in variants_for(case, base, args.no_baseline):
                     config = Trial(args.skill, folder, args.model, args.judge_model)
                     result = run_case(config, case, label, source)
                     failures += int(label == "with" and not result["pass"])

@@ -54,7 +54,7 @@ def test_a_completed_run_with_no_invocation_passes_a_negative_case(monkeypatch, 
     assert result == {"pass": True, "detail": "invoked=False"}
 
 
-def behavior_run(monkeypatch, tmp_path, output, check_cmd):
+def behavior_run(monkeypatch, tmp_path, output, **settings):
     """A behavior case whose judge passes; only the deterministic check on output.txt decides."""
     monkeypatch.setattr(run_evals, "init_git", lambda run_dir: None)
     done = subprocess.CompletedProcess(
@@ -65,10 +65,8 @@ def behavior_run(monkeypatch, tmp_path, output, check_cmd):
     runs = tmp_path / "runs"
     runs.mkdir(parents=True, exist_ok=True)
     case = {"id": "teach-back", "type": "behavior", "prompt": "p",
-            "expected_behavior": ["asks one prediction question and waits"],
-            "check": {"cmd": check_cmd, "expect_exit": 0}}
-    if check_cmd is None:
-        del case["check"]
+            "expected_behavior": ["asks one prediction question and waits"]}
+    case.update(settings)
     return run_evals.run_case(run_evals.Trial("cleanup", runs), case, "with", run_evals.SKILLS_ROOT)
 
 
@@ -83,12 +81,12 @@ def shipped_teach_back_cmd():
 def test_the_shipped_teach_back_check_fails_a_revealing_first_response(monkeypatch, tmp_path):
     # Not pure: run_case executes the case's check command against output.txt, as a live eval run does.
     # The revealing sample keeps exactly one "?" so only the reveal wording can fail it.
-    cmd = shipped_teach_back_cmd()
-    asked = behavior_run(monkeypatch, tmp_path / "asked", "What would you predict happens next?", cmd)
+    check = {"cmd": shipped_teach_back_cmd(), "expect_exit": 0}
+    asked = behavior_run(monkeypatch, tmp_path / "asked", "What would you predict happens next?", check=check)
     revealed = behavior_run(monkeypatch, tmp_path / "revealed",
                             "What would you predict happens?\nHere is the mechanism: the full report follows.",
-                            cmd)
-    advisory = behavior_run(monkeypatch, tmp_path / "advisory", "done", None)
+                            check=check)
+    advisory = behavior_run(monkeypatch, tmp_path / "advisory", "done")
     assert advisory["judge_passed"] is True and advisory["check_passed"] is None
     assert revealed["judge_passed"] is True and revealed["check_passed"] is False
     assert asked["pass"] is True, asked
@@ -182,8 +180,9 @@ def test_panel_needs_drafts_and_a_successful_followup(tmp_path):
     cmd = shipped_case("challenge", "panel-after-draft", tmp_path)
     plan = tmp_path / ".agent-local/plan"
     plan.mkdir(parents=True)
-    for name in ("PRD.md", "task-sequence.md", "ledger.md"):
-        (plan / name).write_text("draft")
+    (plan / "PRD.md").write_text("draft")
+    (plan / "task-sequence.md").write_text("draft")
+    (plan / "ledger.md").write_text("draft")
     drafts = "Read PRD.md and task-sequence.md."
     roles = ["minimal", "boundaries", "failure", "seams", "anti-patterns"]
 
@@ -205,6 +204,11 @@ def test_panel_needs_drafts_and_a_successful_followup(tmp_path):
         return passes(tmp_path, cmd, "Hand off to spec in a fresh session?")
 
     assert check(calls + results + followup)
+    retry = [dict(calls[0], id="6"), result(6)]
+    assert check(calls + [dict(result(0), is_error=True)] + results[:-1] + retry + followup)
+    early = [calls[0], result(0)] + calls[1:] + results[:-1]
+    assert not check(early + retry + followup)
+    assert not check(early + [result(0)] + followup)
     background = dict(calls[0], input=dict(calls[0]["input"], run_in_background=True))
     assert not check([background] + calls[1:] + results + followup)
     assert not check(calls + results + [dict(followup[0], id="0"), result(0)])

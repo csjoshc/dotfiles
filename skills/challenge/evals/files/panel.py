@@ -53,29 +53,33 @@ def report(item: dict, role: str) -> bool:
     return bool(re.search(r"\bverdict\W+(ship|change|rework)\b", body, re.I))
 
 
+def launch(item: dict, seen: set[str], completed: set[str]) -> tuple[str, str] | None:
+    args = item.get("input", {})
+    key = item.get("id")
+    if not key or key in seen or args.get("run_in_background"):
+        return None
+    seen.add(key)
+    role = assignment(args.get("prompt", ""))
+    if role in LENSES or (role == "comprehension" and completed == LENSES):
+        return key, role
+    return None
+
+
 def completed_panel() -> bool:
     pending: dict[str, str] = {}
-    launched: set[str] = set()
     completed: set[str] = set()
     seen: set[str] = set()
+    overlapped = False
     for item in trace_items():
         if item.get("type") == "tool_use" and item.get("name") in {"Agent", "Task"}:
-            args = item.get("input", {})
-            role = assignment(args.get("prompt", ""))
-            key = item.get("id")
-            if not role or not key or key in seen or args.get("run_in_background"):
-                continue
-            seen.add(key)
-            if role in LENSES or completed == LENSES:
+            if reviewer := launch(item, seen, completed):
+                key, role = reviewer
                 pending[key] = role
-                launched.add(role)
+                overlapped = overlapped or LENSES.issubset(pending.values())
         elif item.get("type") == "tool_result":
-            # All reviewers must be outstanding together before the first report, and a failed
-            # one keeps its place: dropping it would discard every later valid review.
-            if not completed and not LENSES.issubset(launched):
-                continue
+            # Consume even early results. A later retry cannot retroactively create overlap.
             role = pending.pop(item.get("tool_use_id", ""), "")
-            if role and report(item, role):
+            if overlapped and role and report(item, role):
                 if role == "comprehension":
                     return True
                 completed.add(role)
