@@ -66,6 +66,8 @@ def visibility(notice: dict[str, str], serving: list[str]) -> None:
     now = {"restart": notice, "serving": serving}
     with _LOCK:
         if now == _VISIBLE:
+            # The first visibility poll can match the initial idle state.
+            _register_board_events()
             return
         _VISIBLE = now
         _publish_open([("restart", now)])
