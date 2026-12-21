@@ -91,11 +91,11 @@ def _number(where: str, value: object, *, whole: bool = True, minimum: float = 1
     return value
 
 
-def load_budget(path: Path, source: str | None = None) -> Budget:
+def load_budget(path: Path, source: str | None = None, label: str | None = None) -> Budget:
     try:
         data = tomllib.loads(path.read_text() if source is None else source)
     except (OSError, tomllib.TOMLDecodeError) as exc:
-        raise BudgetError(f"cannot read {path}: {exc}") from exc
+        raise BudgetError(f"cannot read {label or path}: {exc}") from exc
     missing = REQUIRED - data.keys()
     unknown = data.keys() - REQUIRED - OPTIONAL - set(WORK_KEYS)
     if missing:
@@ -384,20 +384,21 @@ def suite_inputs(repo: Path, args: argparse.Namespace) -> tuple[Budget, int, str
     path = repo / args.budget
     if not getattr(args, "pushed", False):
         return load_budget(path), disabled_tests(repo), None
-    ref = os.environ.get("PRE_COMMIT_TO_REF") or os.environ.get("PRE_COMMIT_LOCAL_BRANCH")
-    if not ref or not path.is_relative_to(repo):
-        raise BudgetError("--pushed needs a pre-commit ref and a repository budget")
+    ref = os.environ.get("PRE_COMMIT_TO_REF") or os.environ.get("PRE_COMMIT_LOCAL_BRANCH") or "HEAD"
+    inside, base = path.resolve(), repo.resolve()
+    if not inside.is_relative_to(base):
+        raise BudgetError(f"--pushed needs a budget inside the repository, not {path}")
     resolved = _run(["git", "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"], repo)
     if resolved.returncode:
         raise BudgetError(f"cannot resolve pushed revision {ref}")
     sha = resolved.stdout.strip()
-    source = _run(["git", "show", f"{sha}:{path.relative_to(repo)}"], repo)
+    source = _run(["git", "show", f"{sha}:{inside.relative_to(base)}"], repo)
     if source.returncode:
         raise BudgetError(f"cannot read {path} at {sha}")
     count = base_disabled_tests(repo, sha)
     if count is None:
         raise BudgetError(f"cannot count tests at {sha}")
-    return load_budget(path, source.stdout), count, sha
+    return load_budget(path, source.stdout, f"{path} at {sha}"), count, sha
 
 
 def main(argv: Sequence[str] | None = None) -> int:
