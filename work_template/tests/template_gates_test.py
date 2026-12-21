@@ -467,25 +467,30 @@ def test_template_kit_output_names_no_repo_path(tmp_path):
 
 
 @pytest.mark.slow
-def test_suite_hook_reads_the_pushed_budget_and_forwards_the_tree(tmp_path):
+def test_suite_hook_forwards_the_push_contract_and_honors_wip(tmp_path):
     tree, env = make_repo(tmp_path)
-    install_coupling(tree)
     gate_env(tree, env)
     tools = Path(env["GATE_TOOLS"])
-    shutil.copy2(REPO / "skills/tdd/scripts/tdd.py", tools / "tdd.py")  # link-ok: exercise the installed gate
-    budget = tree / "budget.toml"
-    budget.write_text("max_disabled_cases = 0\nmax_fast_seconds = 1\nmax_fast_seconds_board = 2\n"
-                      "max_strict_seconds = 3\nmax_strict_seconds_board = 4\nmax_stale_units = 0\n")
+    tools.mkdir()
+    shutil.copy2(TEMPLATE / "lib/tools/wip_guard.py", tools / "wip_guard.py")
+    # The consuming repo supplies the policy tool. Exercise the template's arguments and exit status.
+    (tools / "tdd.py").write_text(
+        "import os, shlex, sys\n"
+        "args = sys.argv[1:]\n"
+        "assert args[:3] == ['--budget', os.environ['GATE_BUDGET'], '--work-cmd']\n"
+        "assert shlex.split(args[3]) == ['python3', '-B', os.environ['GATE_TOOLS'] + '/impact.py', 'work']\n"
+        "assert args[4:] == ['budget', '--pushed']\n"
+        "print('suite gate invoked', os.environ['PRE_COMMIT_TO_REF'])\n"
+        "sys.exit(1)\n")
+    budget = tree / "suite settings.toml"
+    budget.write_text("max_stale_units = 0\n")
     env["GATE_BUDGET"] = str(budget)
-    (tools / "impact.py").write_text(
-        "import os, sys\n"
-        "assert sys.argv[1:] == ['work', '--tree', os.environ['PRE_COMMIT_TO_REF']]\n"
-        """print('{"units":1,"covered":1,"cold":0,"stale":1,"smeared":0,"by_input":{}}')\n""")
     commit(tree, "candidate")
-    env["PRE_COMMIT_TO_REF"] = run("git", "rev-parse", "HEAD", cwd=tree).stdout.strip()
+    sha = run("git", "rev-parse", "HEAD", cwd=tree).stdout.strip()
+    env["PRE_COMMIT_TO_REF"] = sha
     budget.unlink()
     result = pre_commit(tree, env, "suite-budget", stage="pre-push")
-    assert result.returncode == 1 and "max_stale_units" in result.stdout, result.stdout + result.stderr
+    assert result.returncode == 1 and f"suite gate invoked {sha}" in result.stdout, result.stdout + result.stderr
     env["PRE_COMMIT_REMOTE_BRANCH"] = "refs/heads/wip/example"
     result = pre_commit(tree, env, "suite-budget", stage="pre-push")
     assert result.returncode == 0 and "wip" in result.stdout, result.stdout + result.stderr
