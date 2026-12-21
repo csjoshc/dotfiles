@@ -84,8 +84,8 @@ class BaseTests(unittest.TestCase):
         self.assertFalse((self.home / "dotfiles").is_symlink())
         self.assertFalse((self.home / ".gitconfig").exists())
         self.env["BOOTSTRAP_WSL_WINDOWS_HOST"] = "0"
+        self.assertIn("shared include missing", self.run_base("wsl_shell_status").stdout)
         result = self.run_base("wsl_git_setup; wsl_shell_status || exit 1")
-        self.assertIn("links_load:", result.stderr)
         self.assertEqual(result.returncode, 1)
 
     def test_shared_git_setup_does_not_replace_local_identity(self):

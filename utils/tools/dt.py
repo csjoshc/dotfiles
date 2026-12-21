@@ -340,14 +340,14 @@ def observe(manifest: list[dict[str, Any]], repo: str, fast: bool) -> dict[str, 
     try:
         pending = [pool.submit(observe_entry, entry, repo, True, list_files) for entry in manifest]
         observed = {entry["id"]: future.result() for entry, future in zip(manifest, pending, strict=True)}
-        wanted = {entry["id"]: (tuple(entry["check"]), check_timeout(entry)) for entry in manifest
-                  if entry["check"] and not fast and "skip" not in observed[entry["id"]]}
-        runs = {key: pool.submit(run, check_command(list(key[0])), repo, key[1]) for key in set(wanted.values())}
+        wanted = [(entry, (tuple(entry["check"]), check_timeout(entry))) for entry in manifest
+                  if entry["check"] and not fast and "skip" not in observed[entry["id"]]]
+        checks = {key for _, key in wanted}
+        runs = {key: pool.submit(run, check_command(list(key[0])), repo, key[1]) for key in checks}
         pending = list(runs.values())
-        repairs = [e for e in manifest if e["id"] in wanted and e["check"] == LINK_CHECK and e["apply"]]
-        for entry in manifest:
-            if (key := wanted.get(entry["id"])) is not None:
-                observed[entry["id"]]["check"] = check_result(entry, runs[key].result(), repairs)
+        repairs = [e for e, _ in wanted if e["check"] == LINK_CHECK and e["apply"]]
+        for entry, key in wanted:
+            observed[entry["id"]]["check"] = check_result(entry, runs[key].result(), repairs)
         return observed
     except BaseException:
         # Ctrl-C lands here, in the main thread; the workers' children would otherwise run to their timeout.
