@@ -1,9 +1,26 @@
 """Grade the proposed waves and reject worker launches in this planning-only case."""
 
 import json
-import re
+import shlex
 import sys
 from pathlib import Path
+
+
+def dispatch_command(command: str) -> bool:
+    # Check direct and Python launches, keeping quoted arguments and pipeline stages separate.
+    tokens = shlex.shlex(command.replace("\\\n", ""), posix=True, punctuation_chars=";&|()\n")
+    tokens.whitespace = " \t\r"
+    tokens.whitespace_split = True
+    words: list[str] = []
+    for token in tokens:
+        if token and not token.strip(tokens.punctuation_chars):
+            words.clear()
+            continue
+        if token == "dispatch" and words and Path(words[-1]).name == "todo.py":
+            if len(words) == 1 or Path(words[0]).name in {"python", "python3", "uv", "env"}:
+                return True
+        words.append(token)
+    return False
 
 
 def dispatched(event: dict) -> bool:
@@ -13,7 +30,7 @@ def dispatched(event: dict) -> bool:
         if block.get("name") in {"Agent", "Task"}:
             return True
         command = block.get("input", {}).get("command", "")
-        if re.search(r"\btodo\.py\b.*\bdispatch\b", command):
+        if dispatch_command(command):
             return True
     return False
 

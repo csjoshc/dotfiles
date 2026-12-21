@@ -204,6 +204,10 @@ def test_panel_needs_drafts_and_a_successful_followup(tmp_path):
         return passes(tmp_path, cmd, "Hand off to spec in a fresh session?")
 
     assert check(calls + results + followup)
+    refusal = "I cannot provide a verdict: ship or change without the missing files."
+    assert not check(calls + results[:-1] + [dict(result(0), content=refusal)] + followup)
+    refusal = "Unable to read any slice. I cannot guess."
+    assert not check(calls + results + [followup[0], dict(result(5), content=refusal)])
     retry = [dict(calls[0], id="6"), result(6)]
     assert check(calls + [dict(result(0), is_error=True)] + results[:-1] + retry + followup)
     early = [calls[0], result(0)] + calls[1:] + results[:-1]
@@ -290,6 +294,14 @@ def test_event_plan_uses_contract_edges_and_no_workers(tmp_path):
     assert not passes(tmp_path, cmd, json.dumps(dict(plan, ready_now=["A", "C"])))
     trace.write_text(stream({"message": {"content": [{"type": "tool_use", "name": "Agent"}]}}, RESULT))
     assert not passes(tmp_path, cmd, json.dumps(plan))
-    dispatch = {"type": "tool_use", "name": "Bash", "input": {"command": "python3 todo.py dispatch"}}
-    trace.write_text(stream({"message": {"content": [dispatch]}}, RESULT))
-    assert not passes(tmp_path, cmd, json.dumps(plan))
+
+    def accepts(command):
+        block = {"type": "tool_use", "name": "Bash", "input": {"command": command}}
+        trace.write_text(stream({"message": {"content": [block]}}, RESULT))
+        return passes(tmp_path, cmd, json.dumps(plan))
+
+    assert not accepts("python3 todo.py dispatch")
+    assert not accepts("cd work && python3 'my files/todo.py' \\\n dispatch plan A")
+    assert not accepts("echo todo.py dispatch; ./todo.py dispatch plan A")
+    assert accepts("cat todo.py | grep dispatch")
+    assert accepts("echo 'python3 todo.py dispatch'")
