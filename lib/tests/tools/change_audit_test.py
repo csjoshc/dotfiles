@@ -20,7 +20,7 @@ def test_compare_committed_trees_even_below_the_hook_threshold(tmp_path):
     subprocess.run(["git", "init", "-q", "--template="], cwd=tmp_path, check=True)
     simple = "def choose(x):\n    return x\n"
     commit(tmp_path, simple)
-    commit(tmp_path, "def choose(x):\n    if x:\n        return x\n    return 0\n")
+    commit(tmp_path, "def choose(x):  # noqa: C901\n    if x:\n        return x\n    return 0\n")
     (tmp_path / "app.py").write_text(simple)
     result = subprocess.run([sys.executable, "-B", str(TOOL), "--base", "HEAD^", "HEAD"],
                             cwd=tmp_path, text=True, capture_output=True)

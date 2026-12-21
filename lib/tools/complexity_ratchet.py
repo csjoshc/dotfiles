@@ -47,12 +47,20 @@ def names(source: str) -> dict[int, tuple[str, int]]:
     return result
 
 
-def scores(path: str, source: str, limit: int = COMPLEXITY_LIMIT) -> dict[tuple[str, int], int]:
+def scores(path: str, source: str, *, audit: bool = False) -> dict[tuple[str, int], int]:
+    """The audit measures every function, including those exempted from the hook."""
+    limit = 0 if audit else COMPLEXITY_LIMIT
     if _is_js(path):
         return _js_analyze(path, source, limit)[0]
-    functions = names(source)
     command = ["ruff", "check", "--isolated", "--select", "C901", "--output-format", "json",
                "--config", f"lint.mccabe.max-complexity={limit}", "--stdin-filename", path, "-"]
+    if audit:
+        command.insert(2, "--ignore-noqa")
+    return _ruff_scores(path, source, command)
+
+
+def _ruff_scores(path: str, source: str, command: list[str]) -> dict[tuple[str, int], int]:
+    functions = names(source)
     run = subprocess.run(command, input=source, capture_output=True, text=True, check=False)
     if run.returncode not in (0, 1):
         raise RuntimeError(f"ruff failed for {path}: {run.stderr.strip()}")

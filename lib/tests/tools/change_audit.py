@@ -23,8 +23,8 @@ def complexity(root: Path, base: str, head: str) -> list[str]:
         if current is None:
             continue
         previous = sources.get(f"{base}:{path}") or ""
-        before = complexity_ratchet.scores(path, previous, 0)
-        for key, score in complexity_ratchet.scores(path, current, 0).items():
+        before = complexity_ratchet.scores(path, previous, audit=True)
+        for key, score in complexity_ratchet.scores(path, current, audit=True).items():
             if score > before.get(key, complexity_ratchet.COMPLEXITY_LIMIT):
                 problems.append(f"{path} {key[0]}#{key[1]} complexity {before.get(key, 'new')} -> {score}")
     return problems
