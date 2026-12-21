@@ -578,3 +578,16 @@ def test_budget_rewrites_whole_numbers_and_preserves_unchanged_formatting(tmp_pa
     name = "suite-budget.toml"
     assert merge_queue.resolve_suite_budget(tmp_path, name)
     assert (tmp_path / name).read_bytes() == budget("1000")
+
+
+@pytest.mark.parametrize(("key", "invalid"), [
+    ("max_fast_seconds", 0),
+    ("max_strict_seconds_board", 0.9),
+    ("max_stale_units", 0.5),
+    ("max_smeared_units", 1.0),
+    ("max_disabled_cases", -1),
+])
+def test_invalid_tighter_budget_is_refused(tmp_path, monkeypatch, key, invalid):
+    stages = [f"{key} = {value}\n".encode() for value in (60, 40, invalid)]
+    monkeypatch.setattr(merge_queue, "stage", lambda root, i, path: stages[i-1])
+    assert merge_queue.resolve_suite_budget(tmp_path, "suite-budget.toml") is None

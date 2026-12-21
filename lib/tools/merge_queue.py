@@ -321,16 +321,21 @@ def resolve_hub_budget(worktree: Path, path: str) -> dict[str, Any] | None:
 
 
 def tighter(key: str, values: list[Any], section: str) -> float:
-    """The stricter of the values; a ceiling takes the min, the coverage floor the max, and a
-    base that is not the loosest side or an unknown key is refused."""
+    """Only accept valid bounds that tighten or preserve the base."""
     if any(type(v) not in (int, float) or not isfinite(v) for v in values):
         raise ValueError(key)
-    if section in ("nccd_packages", "nccd_folders") or (not section and key.startswith("max_")):
-        if 0 <= min(values) and max(values) == values[0]:
-            return min(values)
-    elif not section and key == "min_covered_fraction":
-        if 0 < min(values) == values[0] and max(values) <= 1:
-            return max(values)
+    low, high = min(values), max(values)
+    if not section and key == "min_covered_fraction" and 0 < low == values[0] and high <= 1:
+        return high
+    if high != values[0] or low < 0:
+        raise ValueError(key)
+    if section in ("nccd_packages", "nccd_folders"):
+        return low
+    if not section and key in ("max_disabled_cases", "max_stale_units", "max_smeared_units"):
+        if all(type(v) is int for v in values):
+            return low
+    if not section and re.fullmatch(r"max_(fast|strict)_seconds(_board)?", key) and low >= 1:
+        return low
     raise ValueError(key)
 
 
