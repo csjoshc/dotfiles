@@ -37,8 +37,14 @@ to look first), or alone when the question is only "what depends on what here".
 3. **Complexity overlay.** `ruff check --select C901` on the scope (limit 10;
    `radon cc -n C` where ruff is absent). Each function over the limit is a
    hotspot node — name it with its score. In this repo the pre-commit ratchet
-   (`lib/tools/complexity_ratchet.py`) holds every staged function at its
-   prior score, so the list is stable debt, not new growth.
+   (`lib/tools/complexity_ratchet.py`) blocks growth above 10.
+   For committed changes, run `python3 -B lib/tests/tools/change_audit.py --base BASE HEAD` from the repo root.
+   Use the branch point as BASE. More heads sharing that base can follow HEAD.
+   It compares same-path functions by qualified name and occurrence, including scores below 10.
+   Inspect new and renamed functions for moved decisions or duplication.
+   Review new package edges, changed membership and tests reached, including nested suites.
+   Added reads compare top-level units with passing records on both trees.
+   Missing evidence is unknown. Recheck a representative change before treating broad reads as justified.
 
 4. **Test blast radius.** For each hub (or each path the user named), which
    tests read it. In this repo: `python3 -B tests/scope.py --paths <paths>` for

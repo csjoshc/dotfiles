@@ -28,14 +28,22 @@ def problems(root: Path, base: str, candidate: str) -> list[str]:
     return graph_problems(root, candidate, ceiling, caps)
 
 
-def graph_problems(root: Path, candidate: str, ceiling: float, caps: dict[str, float]) -> list[str]:
+def graph(root: Path, candidate: str) -> dict:
+    """Read a committed tree without following symlinks into the checkout."""
     repo = coupling.checkout(root, candidate)
     if not repo.files:
-        return [f"cannot read candidate tree {candidate}"]
+        raise ValueError(f"cannot read candidate tree {candidate}")
     texts = coupling.tree_texts(root, repo, candidate)
     # A tracked symlink has no source text. Never substitute the working copy for it.
     texts.update(dict.fromkeys(repo.files - texts.keys()))
-    report = coupling.package_report(repo, texts)
+    return coupling.package_report(repo, texts)
+
+
+def graph_problems(root: Path, candidate: str, ceiling: float, caps: dict[str, float]) -> list[str]:
+    try:
+        report = graph(root, candidate)
+    except ValueError as error:
+        return [str(error)]
     prod = report["prod"]
     print(f"prod CCD {prod['ccd']}, NCCD {prod['nccd']:.4f}, ceiling {ceiling:g}", file=sys.stderr)
     errors = coupling.package_budget_problems(report, ceiling, caps, Path(BUDGET))

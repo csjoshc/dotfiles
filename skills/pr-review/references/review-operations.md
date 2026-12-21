@@ -163,28 +163,20 @@ omitted, and let that lens report only code evidence needing no plan.
 
 ## Standards Gathering
 
-Load `review-standards.md`, then repo-local standards at the root and under directories
-containing modified files (`CLAUDE.md`, `.cursorrules`, `AGENTS.md`,
-`copilot-instructions.md`). Merge them into one context; repo-local standards override
-the skill's generic guidance.
-
----
+Load `review-standards.md`.
+Root and affected directories’ rules override it (`CLAUDE.md`, `.cursorrules`, `AGENTS.md`, `copilot-instructions.md`).
 
 ## Deterministic Checks
 
-Before model critique, when the repo supports them: build or typecheck, relevant unit
-tests, project lint/static checks, `layer-boundary-critic` if imports changed, and any
-claim-verification artifact the repo uses. Never invent commands. For platform-specific
-code, load the matching `<platform>-pr-context` skill if installed.
-
----
+Before critique, use available project builds/typechecks, tests, lint, claim verification and installed `<platform>-pr-context` skills.
+Run `layer-boundary-critic` for import changes.
+In dotfiles, [compare trees](../../cleanup/TREE.md#steps) and trace ownership through success and failure.
 
 ## Posting Review Comments
 
-Posting happens only when asked; otherwise draft feedback in chat.
-Each unresolved finding selected for posting gets an inline comment anchored to the
-nearest in-diff line; carry off-diff detail in the summary. Do not spend a posting
-attempt probing an out-of-diff anchor (GitHub 422s it).
+Post only on request. Otherwise draft in chat.
+Anchor unresolved comments to the nearest changed line.
+Summarize off-diff details to avoid GitHub 422 errors.
 
 ```bash
 gh api repos/{owner}/{repo}/pulls/{pr_number}/comments \
