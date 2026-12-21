@@ -287,18 +287,17 @@ function reducer(state, action) {
   }
 }
 
-// The reducer the app dispatches to. A snapshot at or below the revision already applied is older
-// news than an event that landed while it was in flight, so it is dropped. Anything applied carries
-// the server's sequence forward.
+// Restart notices can change without a board edit. Only stream snapshots carry this pair.
+function withVisibility(state, { restart, serving, revision = state.revision }) {
+  if (revision !== state.revision || !restart || !serving) return state;
+  return { ...state, restart, serving };
+}
+
 function revisioned(state, action) {
-  switch (action.type) {
-    // The restart notice and the versions serving are not board data: each event replaces both whole.
-    case "restart":
-      return { ...state, restart: action.payload.restart, serving: action.payload.serving };
-  }
+  if (action.type === "restart") return withVisibility(state, action.payload);
   const { revision } = action.payload ?? {};
   if (action.type === "snapshot" && state.revision > 0 && Number.isFinite(revision) && revision <= state.revision) {
-    return state;
+    return withVisibility(state, action.payload);
   }
   const next = reducer(state, action);
   return next !== state && Number.isFinite(revision) && revision > next.revision ? { ...next, revision } : next;

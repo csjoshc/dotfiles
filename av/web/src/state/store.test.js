@@ -85,6 +85,17 @@ describe("server events", () => {
     expect(reducer(kept, store.snapshot(board("r1/a"))).rules).toBe(rules);
   });
 
+  it("a reconnect updates restart information without replacing the same board revision", () => {
+    const current = after(store.snapshot({ ...board("r1/a"), revision: 4 }));
+    const status = { restart: { state: "restarting", version: "2", reason: "update" }, serving: ["1"] };
+    const reconnected = reducer(current, store.snapshot({ ...board("r1/b"), revision: 4, ...status }));
+    expect(reconnected.tasks).toBe(current.tasks);
+    expect(reconnected.restart).toEqual(status.restart);
+    expect(reconnected.serving).toEqual(status.serving);
+    const stale = store.snapshot({ ...board("r1/b"), revision: 3, restart: { state: "idle" }, serving: [] });
+    expect(reducer(reconnected, stale)).toBe(reconnected);
+  });
+
   it("a stale snapshot at or below the applied revision is discarded", () => {
     const first = after(store.snapshot({ ...board("r1/a"), revision: 2 }));
     expect(first.revision).toBe(2);
