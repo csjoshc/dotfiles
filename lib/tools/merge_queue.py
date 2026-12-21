@@ -326,14 +326,12 @@ def tighter(key: str, values: list[Any], section: str) -> float:
     if any(type(v) not in (int, float) or not isfinite(v) for v in values):
         raise ValueError(key)
     if section in ("nccd_packages", "nccd_folders") or (not section and key.startswith("max_")):
-        strict, loose = min, max
+        if 0 <= min(values) and max(values) == values[0]:
+            return min(values)
     elif not section and key == "min_covered_fraction":
-        strict, loose = max, min
-    else:
-        raise ValueError(key)
-    if loose(values) != values[0]:
-        raise ValueError(key)
-    return strict(values)
+        if 0 < min(values) == values[0] and max(values) <= 1:
+            return max(values)
+    raise ValueError(key)
 
 
 def tightened(tables: list[dict[str, Any]], section: str = "") -> dict[str, Any]:

@@ -563,7 +563,7 @@ def test_tightening_preserves_floor_and_scoped_ceilings(tmp_path, monkeypatch):
     name = "suite-budget.toml"
     assert merge_queue.resolve_suite_budget(tmp_path, name)
     assert (tmp_path / name).read_bytes() == budget(0.92, 1.9)
-    for invalid in (budget(0.7, 2), stages[0] + b"new = 1\n", b"invalid"):
+    for invalid in (budget(0.7, 2), budget(1.2, 2), budget(0.9, -1), stages[0] + b"new = 1\n", b"invalid"):
         stages[2] = invalid
         assert merge_queue.resolve_suite_budget(tmp_path, name) is None
         assert (tmp_path / name).read_bytes() == budget(0.92, 1.9)
