@@ -25,7 +25,7 @@ from fake_acp import FakeAgent
 from journey_board_together_test import CLIPBOARD
 from journey_first_visit_test import _tip
 from journey_live_while_busy_test import Gap
-from journey_task_life_test import _buttons, _card, _chip, _filled, _offers, _waits_on, _watched
+from journey_task_life_test import _card, _chip, _filled, _offers, _waits_on, _watched
 
 
 @pytest.fixture(autouse=True)
@@ -289,17 +289,8 @@ def test_done_and_cancelled_are_told_apart(board_at, seeded):
     dot = "getComputedStyle(document.querySelector('#card-{} .card-dot')).backgroundColor"
     assert _js(page, dot.format(done["short"])) != _js(page, dot.format(cancelled["short"]))
 
-    shown = _hover(page, cancelled["short"])
-    _leave(page, cancelled["short"])
-    assert (shown["summary"]["label"], shown["summary"]["verb"], shown["summary"]["words"]) == ("Cancelled", "reopen", "Reopen")
-    shown = _hover(page, done["short"])
-    _leave(page, done["short"])
-    assert (shown["summary"]["label"], shown["summary"]["verb"], shown["summary"]["words"]) == ("Done", "", "")
-    drawer = _open(page, cancelled["short"])
-    assert _chip(page, drawer) == "Cancelled" and _offers(page, drawer) == ["Reopen"]
-    drawer = _open(page, done["short"])
-    assert _chip(page, drawer) == "Done" and _buttons(page, f"#{drawer}") == []
-
+    _shows_its_view(page, cancelled, *SHOWS["cancelled"])
+    _shows_its_view(page, done, *SHOWS["done"])
 
 
 def test_a_handed_off_task_stays_in_working(board_at, seeded, posts):
