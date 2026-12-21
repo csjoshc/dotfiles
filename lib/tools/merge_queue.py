@@ -38,7 +38,7 @@ LOGRUN = re.compile(r"log=\S+")
 HUB_BUDGET = "hub-budget.toml"
 SUITE_BUDGET = "suite-budget.toml"
 SECTION = re.compile(r"^\s*(hub|dirs)\s*=\s*\[")
-NUMBER = re.compile(r"^(\s*[^=#\s][^=#]*=\s*)([-+]?\d+(?:\.\d+)?)(.*)$")
+NUMBER = re.compile(r"^(\s*[^=#\s][^=#]*=\s*)([-+]?\d[\w.+-]*)(?=\s|#|$)")
 
 
 class QueueError(Exception):
@@ -353,18 +353,18 @@ def tightened(tables: list[dict[str, Any]], section: str = "") -> dict[str, Any]
     return result
 
 
-def render_budget(text: str, expected: dict[str, Any]) -> str:
+def render_budget(text: str, base: dict[str, Any], expected: dict[str, Any]) -> str:
     """Rewrite text with expected's values, keeping comments and line endings; the caller
     re-parses the whole result before it is written."""
-    # Retain comments and line endings. The caller checks the entire parsed result.
-    table = expected
+    before, table = base, expected
     out = []
     for line in text.splitlines(keepends=True):
         if line.lstrip().startswith("["):
-            table = expected.get(line.strip().split("]", 1)[0][1:].strip(), {})
+            section = line.strip().split("]", 1)[0][1:].strip()
+            before, table = base.get(section, {}), expected.get(section, {})
         elif match := NUMBER.match(line):
             key = line.partition("=")[0].strip()
-            if isinstance(table, dict) and key in table:
+            if before.get(key) != table.get(key):
                 line = line[:match.start(2)] + str(table[key]) + line[match.end(2):]
         out.append(line)
     return "".join(out)
@@ -376,8 +376,9 @@ def resolve_suite_budget(worktree: Path, path: str) -> dict[str, Any] | None:
         return None
     try:
         texts = [blob.decode() for blob in blobs if blob is not None]
-        expected = tightened([tomllib.loads(text) for text in texts])
-        result = render_budget(texts[0], expected)
+        tables = [tomllib.loads(text) for text in texts]
+        expected = tightened(tables)
+        result = render_budget(texts[0], tables[0], expected)
         if tomllib.loads(result) != expected:
             return None
     except (ValueError, OverflowError):
@@ -800,8 +801,8 @@ def summary(result: dict[str, Any]) -> str:
     if result["commands"]:
         rows.append("the owner runs these, in order; this plan runs none of them:")
         rows += [f"  {command}" for command in result["commands"]]
-    elif result["merged"] or result["aborted"]:
-        rows.append("Resolve failures and commit any local repairs on the source branches, then replan.")
+    else:
+        rows.append("No merge commands. Resolve any failures and commit local repairs before replanning.")
     rows.append(f"worktree: {result['worktree']}")
     return "\n".join(rows)
 

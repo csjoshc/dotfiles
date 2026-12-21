@@ -567,3 +567,14 @@ def test_tightening_preserves_floor_and_scoped_ceilings(tmp_path, monkeypatch):
         stages[2] = invalid
         assert merge_queue.resolve_suite_budget(tmp_path, name) is None
         assert (tmp_path / name).read_bytes() == budget(0.92, 1.9)
+
+
+def test_budget_rewrites_whole_numbers_and_preserves_unchanged_formatting(tmp_path, monkeypatch):
+    def budget(cap):
+        return f"max_fast_seconds = {cap} # loop\nmax_strict_seconds = 2_000\n".encode()
+
+    stages = [budget("1_200"), budget("1_100"), budget("1_000")]
+    monkeypatch.setattr(merge_queue, "stage", lambda root, i, path: stages[i-1])
+    name = "suite-budget.toml"
+    assert merge_queue.resolve_suite_budget(tmp_path, name)
+    assert (tmp_path / name).read_bytes() == budget("1000")
