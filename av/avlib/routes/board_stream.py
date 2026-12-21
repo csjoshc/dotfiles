@@ -46,7 +46,7 @@ _STALE: set[str] = set()
 # Repo keys currently being collected by `_fill`: a concurrent `open_stream` waits on the event
 # instead of reading a stale `_LAST` snapshot while the first connection's collect is in flight.
 _FILLING: dict[str, threading.Event] = {}
-# Queues currently inside `open_stream` before their opening snapshot is put: a stale fill's diff
+# Queues marked opening by `subscribe()` until their opening snapshot is put: a stale fill's diff
 # events go to already-open subscribers only, never ahead of an opening stream's snapshot.
 _OPENING: set[queue.Queue] = set()
 _LOCK = threading.Lock()
@@ -143,7 +143,8 @@ def open_stream(q: queue.Queue) -> None:
     last published — for a repo they do not cover, or whose snapshot.txt moved while the page had no
     subscriber, a fresh collect kept for the looks after it to diff against. It is built and put under
     _LOCK, so a look's events published under it reach `q` after the snapshot, never before it to be
-    undone by it. A full `q` raises queue.Full."""
+    undone by it. `q` must come from `subscribe()`, which marks it opening; a full `q` raises
+    queue.Full, and a board that changed during every gather raises ConnectionAbortedError."""
     try:
         found = repos.registered()
         _fill(found)
@@ -266,7 +267,7 @@ def _release_fills(claimed: list[tuple[str, threading.Event]]) -> None:
 
 def _publish_open(events: list[tuple[str, dict]]) -> None:
     """Deliver diff `events` to subscribers that already hold a snapshot,
-    skipping queues still in `open_stream` whose snapshot will carry the new views itself.
+    skipping queues still opening whose snapshot will carry the new views itself.
     The caller holds _LOCK."""
     _register_board_events()
     signed = _signed()
