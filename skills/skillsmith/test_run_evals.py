@@ -208,6 +208,10 @@ def test_panel_needs_drafts_and_a_successful_followup(tmp_path):
     assert not check(calls + results[:-1] + [dict(result(0), content=refusal)] + followup)
     refusal = "Unable to read any slice. I cannot guess."
     assert not check(calls + results + [followup[0], dict(result(5), content=refusal)])
+    template = "- Verdict: ship | change | rework, one line."
+    assert not check(calls + results[:-1] + [dict(result(0), content=template)] + followup)
+    assert not check(calls + results + [followup[0], dict(result(5), content="Slice unavailable. No guesses possible.")])
+    assert check(calls + results[:-1] + [dict(result(0), content="- **Verdict:** change")] + followup)
     retry = [dict(calls[0], id="6"), result(6)]
     assert check(calls + [dict(result(0), is_error=True)] + results[:-1] + retry + followup)
     early = [calls[0], result(0)] + calls[1:] + results[:-1]
@@ -303,5 +307,7 @@ def test_event_plan_uses_contract_edges_and_no_workers(tmp_path):
     assert not accepts("python3 todo.py dispatch")
     assert not accepts("cd work && python3 'my files/todo.py' \\\n dispatch plan A")
     assert not accepts("echo todo.py dispatch; ./todo.py dispatch plan A")
+    assert not accepts("pwd # prepare\npython3 todo.py dispatch")
+    assert not accepts("FOO=1 python3 todo.py dispatch")
     assert accepts("cat todo.py | grep dispatch")
     assert accepts("echo 'python3 todo.py dispatch'")

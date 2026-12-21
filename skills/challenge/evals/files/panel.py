@@ -49,8 +49,15 @@ def report(item: dict, role: str) -> bool:
     if not isinstance(body, str):
         return False
     if role == "comprehension":
-        return bool(re.search(r"^[ \t#>*_-]*slice\b.+?\bguesses\b", body, re.I | re.M | re.S))
-    return bool(re.search(r"^[ \t#>*_-]*verdict\W+(ship|change|rework)\b", body, re.I | re.M))
+        return bool(re.search(r"^[ \t#>*_-]*slice\b.+?\bguesses(?:[ *]*:|[ *]*\n)\s*\S", body, re.I | re.M | re.S))
+    return single_verdict(body)
+
+
+def single_verdict(body: str) -> bool:
+    verdicts = re.findall(r"^[ \t#>*_-]*verdict[ *]*:[ *]*(.*)$", body, re.I | re.M)
+    return len(verdicts) == 1 and bool(re.fullmatch(
+        r"(ship|change|rework)\b[ *]*(?:[.,:!-][^|]*)?", verdicts[0], re.I,
+    ))
 
 
 def launch(item: dict, seen: set[str], completed: set[str]) -> tuple[str, str] | None:

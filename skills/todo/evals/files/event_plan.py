@@ -1,26 +1,38 @@
 """Grade the proposed waves and reject worker launches in this planning-only case."""
 
 import json
+import re
 import shlex
 import sys
 from pathlib import Path
 
 
 def dispatch_command(command: str) -> bool:
+    # shlex consumes the newline after a comment, so keep logical lines separate.
+    return any(dispatch_line(line) for line in command.replace("\\\n", "").splitlines())
+
+
+def dispatch_line(line: str) -> bool:
     # Check direct and Python launches, keeping quoted arguments and pipeline stages separate.
-    tokens = shlex.shlex(command.replace("\\\n", ""), posix=True, punctuation_chars=";&|()\n")
-    tokens.whitespace = " \t\r"
+    tokens = shlex.shlex(line, posix=True, punctuation_chars=";&|()")
     tokens.whitespace_split = True
     words: list[str] = []
     for token in tokens:
         if token and not token.strip(tokens.punctuation_chars):
             words.clear()
             continue
-        if token == "dispatch" and words and Path(words[-1]).name == "todo.py":
-            if len(words) == 1 or Path(words[0]).name in {"python", "python3", "uv", "env"}:
-                return True
+        if not words and re.match(r"[a-zA-Z_]\w*=", token):
+            continue
+        if token == "dispatch" and runs_todo(words):
+            return True
         words.append(token)
     return False
+
+
+def runs_todo(words: list[str]) -> bool:
+    if not words or Path(words[-1]).name != "todo.py":
+        return False
+    return len(words) == 1 or Path(words[0]).name in {"python", "python3", "uv", "env"}
 
 
 def dispatched(event: dict) -> bool:
