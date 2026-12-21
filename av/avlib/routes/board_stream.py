@@ -63,14 +63,12 @@ def visibility(notice: dict[str, str], serving: list[str]) -> None:
     """The restart notice and the versions serving now, from the server's watch: kept for the next
     opening snapshot, and published to the board page as one `restart` event when it changed."""
     global _VISIBLE
-    _register_board_events()
     now = {"restart": notice, "serving": serving}
-    if now == _VISIBLE:
-        return
-    _VISIBLE = now
-    signed = _signed()
-    if signed:
-        deliver.publish(signed, "restart", now)
+    with _LOCK:
+        if now == _VISIBLE:
+            return
+        _VISIBLE = now
+        _publish_open([("restart", now)])
 
 
 # Reconnect after repeated invalidations instead of labelling a stale gather as current.

@@ -436,3 +436,19 @@ def test_opening_does_not_bypass_event_validation_or_full_queue_removal(opening,
     assert current.get_nowait() == ("task", {"n": 1})
     assert starting.empty()
     assert deliver.SUBSCRIBERS["s"] == [starting]
+
+
+def test_restart_during_opening_is_in_the_snapshot_and_only_sent_live_to_ready_pages(opening, monkeypatch):
+    monkeypatch.setattr(board_stream, "_VISIBLE", {})
+    monkeypatch.setattr(repos_board, "registered", lambda: {})
+    ready = deliver.subscribe("s")
+    starting = board_stream.subscribe("s")
+    notice = {"state": "restarting", "version": "2", "reason": "updated"}
+    board_stream.visibility(notice, ["1"])
+    board_stream.open_stream(starting)
+    assert ready.get_nowait() == ("restart", {"restart": notice, "serving": ["1"]})
+    event, data = starting.get_nowait()
+    assert event == "snapshot" and data["restart"] == notice and data["serving"] == ["1"]
+    assert starting.empty()
+    board_stream.visibility({**notice, "state": "idle"}, ["2"])
+    assert starting.get_nowait()[1]["restart"]["state"] == "idle"
