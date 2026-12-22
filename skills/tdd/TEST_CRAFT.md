@@ -149,6 +149,9 @@ A gate is a test of the suite, so it gets the same treatment as any test: one so
   A ceiling that rises without that sentence is a policy change hiding as bookkeeping.
 - **Prove the failing direction.** Run the gate against a tree that must be refused and check the exit status and the message that names the overshoot.
   Tests of the pass case alone do not show the guard exists.
+- **Push checks must measure one revision.** A push can name a different commit from HEAD.
+  Test with a divergent checkout and read the policy, cases and work report at the pushed SHA.
+  Keep checkout reads for interactive checks.
 - **Test the entry point the gate runs on.** `uv run tdd` resolved to an installed copy from another checkout and printed a stale count, while the hook runs `python -B skills/tdd/scripts/tdd.py --budget suite-budget.toml budget` in the tree.
   A test that shells out starts from the copy under test, or it grades the wrong code.
 - **Keep the gate's own tests in the cheap tier.** Counts and messages over short in-memory texts, with no suite collection and no process start, so the gate's test never needs the tier it guards.

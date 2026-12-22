@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
 import subprocess
 import sys
@@ -90,11 +91,11 @@ def _number(where: str, value: object, *, whole: bool = True, minimum: float = 1
     return value
 
 
-def load_budget(path: Path) -> Budget:
+def load_budget(path: Path, source: str | None = None, label: str | None = None) -> Budget:
     try:
-        data = tomllib.loads(path.read_text())
+        data = tomllib.loads(path.read_text() if source is None else source)
     except (OSError, tomllib.TOMLDecodeError) as exc:
-        raise BudgetError(f"cannot read {path}: {exc}") from exc
+        raise BudgetError(f"cannot read {label or path}: {exc}") from exc
     missing = REQUIRED - data.keys()
     unknown = data.keys() - REQUIRED - OPTIONAL - set(WORK_KEYS)
     if missing:
@@ -379,6 +380,28 @@ def _execute(args: argparse.Namespace, repo: Path, budget: Budget) -> int:
                     command=f"{args.runner} --fast --all", budget_label=str(args.budget))
 
 
+def suite_inputs(repo: Path, args: argparse.Namespace) -> tuple[Budget, int, str | None]:
+    path = repo / args.budget
+    if not getattr(args, "pushed", False):
+        return load_budget(path), disabled_tests(repo), None
+    ref = os.environ.get("PRE_COMMIT_TO_REF") or os.environ.get("PRE_COMMIT_LOCAL_BRANCH") or "HEAD"
+    # A checkout symlink can point at a different policy from the one in the pushed tree.
+    inside, base = Path(os.path.abspath(path)), repo
+    if not inside.is_relative_to(base):
+        raise BudgetError(f"--pushed needs a budget inside the repository, not {path}")
+    resolved = _run(["git", "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"], repo)
+    if resolved.returncode:
+        raise BudgetError(f"cannot resolve pushed revision {ref}")
+    sha = resolved.stdout.strip()
+    source = _run(["git", "show", f"{sha}:{inside.relative_to(base).as_posix()}"], repo)
+    if source.returncode:
+        raise BudgetError(f"cannot read {path} at {sha}")
+    count = base_disabled_tests(repo, sha)
+    if count is None:
+        raise BudgetError(f"cannot count tests at {sha}")
+    return load_budget(path, source.stdout, f"{path} at {sha}"), count, sha
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tdd", description="Check the suite budget, or run the fast tier under it.")
     # Passed in by the caller, before or after the subcommand, and relative to the checkout root:
@@ -399,19 +422,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         child.add_argument("--budget", type=Path, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
         child.add_argument("--runner", type=Path, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
         child.add_argument("--work-cmd", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    sub.choices["budget"].add_argument("--pushed", action="store_true",
+                                       help="read the pushed commit and pass --tree SHA to the work command")
     args = parser.parse_args(argv)
     if (problem := _flag_problem(args)) is not None:
         print(f"tdd: {problem}", file=sys.stderr)
         return 2
     try:
         repo = repo_root()
-        budget = load_budget(args.budget if args.budget.is_absolute() else repo / args.budget)
+        budget, disabled, revision = suite_inputs(repo, args)
         if (problem := _flag_problem(args, budget)) is not None:
             print(f"tdd: {problem}", file=sys.stderr)
             return 2
-        disabled = disabled_tests(repo)
         base = base_disabled_tests(repo)
-        work = (work_violations(run_work_command(args.work_cmd, repo), budget)
+        command = f"{args.work_cmd} --tree {revision}" if revision else args.work_cmd
+        work = (work_violations(run_work_command(command, repo), budget)
                 if args.command == "budget" and has_work_keys(budget) else [])
     except BudgetError as exc:
         print(f"tdd: {exc}", file=sys.stderr)

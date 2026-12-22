@@ -464,3 +464,33 @@ def test_template_kit_output_names_no_repo_path(tmp_path):
     combined += Path(log.group(1)).read_text()
     assert "~/dotfiles" not in combined, combined
     assert "av/" not in combined, combined
+
+
+@pytest.mark.slow
+def test_suite_hook_forwards_the_push_contract_and_honors_wip(tmp_path):
+    tree, env = make_repo(tmp_path)
+    gate_env(tree, env)
+    tools = Path(env["GATE_TOOLS"])
+    tools.mkdir()
+    shutil.copy2(TEMPLATE / "lib/tools/wip_guard.py", tools / "wip_guard.py")
+    # The consuming repo supplies the policy tool. Exercise the template's arguments and exit status.
+    (tools / "tdd.py").write_text(
+        "import os, shlex, sys\n"
+        "args = sys.argv[1:]\n"
+        "assert args[:3] == ['--budget', os.environ['GATE_BUDGET'], '--work-cmd']\n"
+        "assert shlex.split(args[3]) == ['python3', '-B', os.environ['GATE_TOOLS'] + '/impact.py', 'work']\n"
+        "assert args[4:] == ['budget', '--pushed']\n"
+        "print('suite gate invoked', os.environ['PRE_COMMIT_TO_REF'])\n"
+        "sys.exit(1)\n")
+    budget = tree / "suite settings.toml"
+    budget.write_text("max_stale_units = 0\n")
+    env["GATE_BUDGET"] = str(budget)
+    commit(tree, "candidate")
+    sha = run("git", "rev-parse", "HEAD", cwd=tree).stdout.strip()
+    env["PRE_COMMIT_TO_REF"] = sha
+    budget.unlink()
+    result = pre_commit(tree, env, "suite-budget", stage="pre-push")
+    assert result.returncode == 1 and f"suite gate invoked {sha}" in result.stdout, result.stdout + result.stderr
+    env["PRE_COMMIT_REMOTE_BRANCH"] = "refs/heads/wip/example"
+    result = pre_commit(tree, env, "suite-budget", stage="pre-push")
+    assert result.returncode == 0 and "wip" in result.stdout, result.stdout + result.stderr

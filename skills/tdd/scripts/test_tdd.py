@@ -1,6 +1,6 @@
 """tdd.py: the budget file, the commented-out count, the host's fast-tier ceiling and the board.
 
-Short texts and in-memory counts. Nothing here collects a suite or starts a process.
+Use scratch commits for pre-push checks and in-memory counts for threshold decisions.
 """
 
 import subprocess
@@ -297,3 +297,46 @@ def test_a_work_report_with_covered_over_units_is_refused(tmp_path: Path, monkey
     assert tdd.main(["--budget", str(_work_budget(tmp_path / "budget.toml")),
                      "--work-cmd", command, "budget"]) == 2
     assert "covered 11 exceeds units 10" in capsys.readouterr().err
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("variable", ["PRE_COMMIT_TO_REF", "PRE_COMMIT_LOCAL_BRANCH"])
+def test_push_checks_the_same_commit_for_settings_tests_and_work(tmp_path, monkeypatch, capsys, variable):
+    root = _chdir_checkout(tmp_path, monkeypatch)
+    path = _work_budget(root / "budget.toml")
+    (root / "tests").mkdir()
+    case = root / "tests/test_example.py"
+    case.write_text("# def test_parked(): pass\n")
+    subprocess.run(["git", "add", "."], check=True)
+    subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=t@example.org",
+                    "commit", "-qm", "candidate"], check=True)
+    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    path.write_text("broken")
+    case.write_text("")
+    subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=t@example.org", "commit", "-qam", "other"], check=True)
+    monkeypatch.delenv("PRE_COMMIT_TO_REF", raising=False)
+    subprocess.run(["git", "branch", "candidate", sha], check=True)
+    monkeypatch.setenv(variable, sha if variable == "PRE_COMMIT_TO_REF" else "refs/heads/candidate")
+    command = _stub_work(tmp_path, _clean_report(stale=99))
+    stub = tmp_path / "stub_work.py"
+    stub.write_text(f"import sys\nassert sys.argv[1:] == ['--tree', '{sha}']\n" + stub.read_text())
+    assert tdd.main(["--budget", "budget.toml", "--work-cmd", command, "budget", "--pushed"]) == 1
+    err = capsys.readouterr().err
+    assert "1 commented-out tests" in err and "99" in err
+
+
+@pytest.mark.slow
+def test_manual_push_check_ignores_a_checkout_symlink(tmp_path, monkeypatch, capsys):
+    root = _chdir_checkout(tmp_path, monkeypatch)
+    budget = _work_budget(root / "budget.toml")
+    (root / "other.toml").write_text(budget.read_text().replace("max_stale_units = 50", "max_stale_units = 100"))
+    subprocess.run(["git", "add", "."], check=True)
+    subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=t@example.org",
+                    "commit", "-qm", "candidate"], check=True)
+    budget.unlink()
+    budget.symlink_to("other.toml")
+    monkeypatch.delenv("PRE_COMMIT_TO_REF", raising=False)
+    monkeypatch.delenv("PRE_COMMIT_LOCAL_BRANCH", raising=False)
+    command = _stub_work(tmp_path, _clean_report(stale=99))
+    assert tdd.main(["--budget", "budget.toml", "--work-cmd", command, "budget", "--pushed"]) == 1
+    assert "max_stale_units" in capsys.readouterr().err

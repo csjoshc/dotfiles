@@ -86,7 +86,9 @@ If the hook has changed, inspect the differences before removing anything.
 To add the pre-commit checks, merge `work_template/pre-commit.yaml` into your pre-commit configuration and run `pre-commit install --hook-type pre-commit --hook-type pre-push`.
 This delegates hook management to pre-commit.
 Use its uninstall command before undoing a standalone hook installation.
-Set `GATE_BUDGET` for the suite budget and opt in to the full suite separately.
+Set `GATE_BUDGET` to a tracked file in the consuming repo and opt in to the full suite separately.
+Use a version of `tdd.py` with `budget --pushed`. Work keys also require `$GATE_TOOLS/impact.py work --tree REV`.
+The separate coupling hook targets folder mode. Package-mode repos need the package gate instead.
 
 | Gate | Hook | Activates when |
 |---|---|---|
@@ -95,7 +97,7 @@ Set `GATE_BUDGET` for the suite budget and opt in to the full suite separately.
 | import closure | pre-commit | `$GATE_TOOLS/import_closure.py` exists |
 | contention | pre-commit, on `hub-budget.toml` | `$GATE_TOOLS/contention.py` exists |
 | complexity ratchet | pre-commit | `$GATE_TOOLS/complexity_ratchet.py` exists |
-| suite budget | pre-push | `$GATE_TOOLS/tdd.py` and `$GATE_BUDGET` exist |
+| suite budget | pre-push | `$GATE_TOOLS/tdd.py` exists and `GATE_BUDGET` is set |
 | cost guard | git pre-push | `$GATE_TOOLS/cost_guard.sh` and an executable `$GATE_SUITE` exist |
 | push gate | git pre-push | `$GATE_TOOLS/push_gate.py` exists |
 

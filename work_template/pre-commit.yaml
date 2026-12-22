@@ -93,9 +93,10 @@ repos:
         entry: >-
           sh -c 't=$GATE_TOOLS/tdd.py; g=$GATE_TOOLS/wip_guard.py; b=${GATE_BUDGET:-};
           [ -f "$t" ] || { echo "SKIP suite-budget: $t is not in this repo" >&2; exit 0; };
-          [ -n "$b" ] && [ -f "$b" ] || { echo "SKIP suite-budget: GATE_BUDGET is not a file" >&2; exit 0; };
+          [ -n "$b" ] || { echo "SKIP suite-budget: GATE_BUDGET is unset" >&2; exit 0; };
           [ -f "$g" ] || { echo "SKIP suite-budget: $g is not in this repo" >&2; exit 0; };
-          exec python3 -B "$g" -- python3 -B "$t" --budget "$b" budget'
+          exec python3 -B "$g" -- python3 -B "$t" --budget "$b"
+          --work-cmd "python3 -B \"$GATE_TOOLS/impact.py\" work" budget --pushed'
         language: system
         verbose: true
         stages: [pre-push]
