@@ -1,8 +1,8 @@
 diff --git a/cli/src/utils/auth-token-store.ts b/cli/src/utils/auth-token-store.ts
-index e6d00242a..539b7df39 100644
+index 8302bf918..09fe9cc28 100644
 --- a/cli/src/utils/auth-token-store.ts
 +++ b/cli/src/utils/auth-token-store.ts
-@@ -102,6 +102,10 @@ export function resolveSecretStore(params: {
+@@ -101,6 +101,10 @@ export function resolveSecretStore(params: {
    credentialsPath: string
  }): SecretStore | null {
    if (storeOverride !== undefined) return storeOverride
@@ -10,6 +10,6 @@ index e6d00242a..539b7df39 100644
 +  // to the macOS Keychain, and the item of the build before it prompts at
 +  // every start. The token stays in the owner-only credentials file.
 +  return null
-   if (!params.isFreebuff) return null
    if (getCliEnv().NODE_ENV === 'test') return null
    // A locally built binary: macOS ties the Keychain item to each binary's
+   // ad-hoc signature, so every rebuild would ask for the login password.
