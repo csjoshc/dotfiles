@@ -85,6 +85,27 @@ describe("server events", () => {
     expect(reducer(kept, store.snapshot(board("r1/a"))).rules).toBe(rules);
   });
 
+  it("a reconnect updates restart information without replacing the same board revision", () => {
+    const current = after(store.snapshot({ ...board("r1/a"), revision: 4 }));
+    const status = { restart: { state: "restarting", version: "2", reason: "update" }, serving: ["1"] };
+    const reconnected = reducer(current, store.snapshot({ ...board("r1/b"), revision: 4, ...status }));
+    expect(reconnected.tasks).toBe(current.tasks);
+    expect(reconnected.restart).toEqual(status.restart);
+    expect(reconnected.serving).toEqual(status.serving);
+    const stale = store.snapshot({ ...board("r1/b"), revision: 3, restart: { state: "idle" }, serving: [] });
+    expect(reducer(reconnected, stale)).toBe(reconnected);
+  });
+
+  it("a restart event updates both fields", () => {
+    const current = after(store.snapshot({ ...board("r1/a"), revision: 4 }));
+    const status = { restart: { state: "restarting", version: "2", reason: "update" }, serving: ["1"] };
+    const told = reducer(current, { type: "restart", payload: status });
+    expect(told.restart).toEqual(status.restart);
+    expect(told.serving).toEqual(status.serving);
+    // A payload without serving is dropped by the same guard.
+    expect(reducer(told, { type: "restart", payload: { restart: { state: "idle" } } })).toBe(told);
+  });
+
   it("a stale snapshot at or below the applied revision is discarded", () => {
     const first = after(store.snapshot({ ...board("r1/a"), revision: 2 }));
     expect(first.revision).toBe(2);
@@ -94,7 +115,7 @@ describe("server events", () => {
     const stale = reducer(moved, store.snapshot({ ...board("r1/a"), revision: 3 }));
     expect(stale).toBe(moved);
     expect(taskOf(stale, "r1/a").title).toBe("Newer");
-    // At the applied revision is not above it either.
+    // At the applied revision it lands only when it carries restart/serving (this one does not).
     expect(reducer(moved, store.snapshot({ ...board("r1/a"), revision: 4 }))).toBe(moved);
     // Above it lands, and the fetch's sequence takes over.
     const newer = reducer(moved, store.snapshot({ ...board("r1/a"), revision: 5 }));
