@@ -72,7 +72,14 @@ def decrypted(content, path, env):
     return result.stdout
 
 
-def store_script(names, body):
+def store_script(names, source, path, env):
+    # sops keeps names readable and adds its own keys; sops_version marks an encrypted store.
+    content = source.read()
+    source.seek(0)
+    body = f". /dev/fd/{source.fileno()}".encode()
+    if b"\nsops_version=" in b"\n" + content:
+        # A function preserves early returns from a sourced store.
+        body = b"load_store() {\n" + decrypted(content, path, env) + b"\n}\nload_store"
     # Trusted stores need shell expansion. Keep their contents off argv and discard source noise.
     if b"\0" in body:
         raise Failure("invalid credential store")
@@ -96,19 +103,12 @@ def required_values(path, names, env):
             if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
                     or info.st_mode & 0o077 or not info.st_mode & 0o400):
                 raise Failure(f"{path}: private owner-readable file required")
-            # sops keeps names readable and adds its own keys; sops_version marks an encrypted store.
-            content = source.read()
-            source.seek(0)
-            body = f". /dev/fd/{source.fileno()}".encode()
-            if b"\nsops_version=" in b"\n" + content:
-                # A function preserves early returns from a sourced store.
-                body = b"load_store() {\n" + decrypted(content, path, env) + b"\n}\nload_store"
             # macOS Bash can truncate a sourced pipe. Its script reader waits for all input.
             result = subprocess.run(
                 ["/bin/bash", "--noprofile", "--norc", "-s"],
                 check=False,
                 env={k: v for k, v in env.items() if k not in names},
-                pass_fds=(source.fileno(),), input=store_script(names, body),
+                pass_fds=(source.fileno(),), input=store_script(names, source, path, env),
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10,
             )
     except (OSError, subprocess.TimeoutExpired):
