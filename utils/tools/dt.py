@@ -65,6 +65,7 @@ _LIB_TOOLS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.pat
 CHECK_TIMEOUT = 30.0
 # The check dispatcher belongs to no single component; the adapter supplies its path to the pure core.
 SHARED_SCRIPTS = ("utils/lib/check.sh",)
+LINK_CHECK = [SHARED_SCRIPTS[0], "base-links"]
 # Checks are what dt waits on: 19 processes, over 4 s one after another on an idle M4 Max, under 2 s
 # overlapped. Spawn throughput here stops scaling past 8 workers (docs/decisions.md, 2026-11-04).
 CHECK_WORKERS = 8
@@ -283,6 +284,14 @@ def check_timeout(entry: dict[str, Any]) -> float:
     return float(os.environ.get("DT_CHECK_TIMEOUT") or entry.get("check_timeout") or CHECK_TIMEOUT)
 
 
+def check_command(check: list[str]) -> list[str]:
+    return [*check, "--by-source"] if check == LINK_CHECK else check
+
+
+def check_result(entry: dict[str, Any], result: dict[str, Any], repairs: list[dict[str, Any]]) -> dict[str, Any]:
+    return dt_core.link_check(entry, result, repairs) if entry["check"] == LINK_CHECK else result
+
+
 def observe_entry(entry: dict[str, Any], repo: str, fast: bool, list_files: Any) -> dict[str, Any]:
     """Platform, installed probe, owned-file hash and, unless fast, this entry's check run on its own."""
     here = host_platform.current_host()["runtime"]
@@ -309,7 +318,8 @@ def observe_entry(entry: dict[str, Any], repo: str, fast: bool, list_files: Any)
         except (OSError, subprocess.CalledProcessError) as exc:
             obs["error"] = f"cannot hash owned files: {exc}"
     if entry["check"] and not fast:
-        obs["check"] = run(entry["check"], repo, check_timeout(entry))
+        result = run(check_command(entry["check"]), repo, check_timeout(entry))
+        obs["check"] = check_result(entry, result, [])
     return obs
 
 
@@ -330,12 +340,14 @@ def observe(manifest: list[dict[str, Any]], repo: str, fast: bool) -> dict[str, 
     try:
         pending = [pool.submit(observe_entry, entry, repo, True, list_files) for entry in manifest]
         observed = {entry["id"]: future.result() for entry, future in zip(manifest, pending, strict=True)}
-        wanted = {entry["id"]: (tuple(entry["check"]), check_timeout(entry)) for entry in manifest
-                  if entry["check"] and not fast and "skip" not in observed[entry["id"]]}
-        runs = {key: pool.submit(run, list(key[0]), repo, key[1]) for key in set(wanted.values())}
+        wanted = [(entry, (tuple(entry["check"]), check_timeout(entry))) for entry in manifest
+                  if entry["check"] and not fast and "skip" not in observed[entry["id"]]]
+        checks = {key for _, key in wanted}
+        runs = {key: pool.submit(run, check_command(list(key[0])), repo, key[1]) for key in checks}
         pending = list(runs.values())
-        for cid, key in wanted.items():
-            observed[cid]["check"] = runs[key].result()
+        repairs = [e for e, _ in wanted if e["check"] == LINK_CHECK and e["apply"]]
+        for entry, key in wanted:
+            observed[entry["id"]]["check"] = check_result(entry, runs[key].result(), repairs)
         return observed
     except BaseException:
         # Ctrl-C lands here, in the main thread; the workers' children would otherwise run to their timeout.
@@ -574,7 +586,8 @@ def up_main(argv: list[str]) -> int:
         ensure_dt_link_from_primary(repo, dry_run=args.dry_run)
         seen = observe(manifest, repo, False)
         by_id = {c["id"]: c for c in dt_core.plan(manifest, up.ledger, seen, repo)["components"]}
-        for entry in manifest:
+        # A live link can be verified only after its platform's repair has run.
+        for entry in sorted(manifest, key=lambda e: e["check"] == LINK_CHECK and not e["apply"]):
             cid = entry["id"]
             if args.ids and cid not in args.ids:
                 continue

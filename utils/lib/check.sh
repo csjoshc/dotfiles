@@ -51,7 +51,8 @@ case $1 in
   base-links)
     # The Mac rows are installed there alone; elsewhere this check judged the shared rows only.
     if [[ $(uname -s) == Darwin ]]; then links_load shared mac; else links_load shared; fi
-    base_links_status "${LINKS_ROWS[@]}" ;;
+    [[ $# == 1 || ( $# == 2 && $2 == --by-source ) ]] || usage
+    base_links_status "${@:2}" "${LINKS_ROWS[@]}" ;;
   wezterm-shadow) wezterm_shadow_status ;;
   wezterm-build) wezterm_build_status ;;
   omp) omp_status ;;

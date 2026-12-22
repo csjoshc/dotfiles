@@ -74,6 +74,20 @@ class BaseTests(unittest.TestCase):
                   'source "$REPO/lib/shell/common.sh"; source "$REPO/wsl/shell.sh"; ') + action  # link-ok: base package owns the shared shell library
         return subprocess.run(["bash", "-c", script, "test", str(self.repo), str(dry)], env=self.env, text=True, capture_output=True)
 
+    def test_link_discovery_failure_stops_configure_and_status(self):
+        manifest = self.repo / "av/component.json"
+        manifest.write_text(json.dumps(json.loads(manifest.read_text()), indent=2))
+        self.env["BOOTSTRAP_WSL_WINDOWS_HOST"] = "1"
+        result = self.run_base("wsl_configure_base || exit 1")
+        self.assertIn("links_load:", result.stderr)
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse((self.home / "dotfiles").is_symlink())
+        self.assertFalse((self.home / ".gitconfig").exists())
+        self.env["BOOTSTRAP_WSL_WINDOWS_HOST"] = "0"
+        self.assertIn("shared include missing", self.run_base("wsl_shell_status").stdout)
+        result = self.run_base("wsl_git_setup; wsl_shell_status || exit 1")
+        self.assertEqual(result.returncode, 1)
+
     def test_shared_git_setup_does_not_replace_local_identity(self):
         subprocess.run(["git", "config", "--global", "user.email", "local@example.invalid"],
                        env=self.env, check=True)
