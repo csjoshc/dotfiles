@@ -332,6 +332,7 @@ def test_every_text_keeps_its_contrast(board_at, seeded):
     assert step(seed.repos[0].project, "deny", bead, request=str(first)).done
     wait_for(lambda: _in_page(page, f"{drawer}-permission-changed"), "the card to say the request changed")
     view = _view(bead)
+    view["request"]["note"] = "Read the updated request before answering."
     # One drawer that holds every state at once: a filled Start with its select, a button that is
     # off, one that runs, the card with its note, and a toast.
     start = next(action for action in ready["actions"] if action["verb"] == "start")
