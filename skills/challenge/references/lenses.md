@@ -6,6 +6,7 @@ Lenses disagree on purpose; the main agent resolves the disagreement and tells t
 Subagents run in parallel, one round, per `../../shared/SUBAGENTS.md`.
 They get paths, not a summary: `.agent-local/plan/PRD.md`, `task-sequence.md`, `ledger.md`, and the repo.
 They write nothing.
+Wait for every verdict before synthesis. A launch receipt proves only dispatch.
 
 ## Lenses
 
@@ -60,7 +61,7 @@ You did not see how this plan was made.
 Read only the two drafts you are given, the PRD and the task-sequence, and nothing else.
 For each slice, in at most two sentences: what it delivers, the seam it lands on, and the check that says it worked.
 Then list everything you had to guess because the text does not say it, and every sentence you could not restate without inventing a term.
-Return that, in that order. Do not review the plan. Do not suggest improvements.
+Label each restatement “Slice” and end with “Guesses”, even when none. Do not review the plan. Do not suggest improvements.
 ```
 
 A guess that would change what an implementer builds is blocking: the draft is under-written, so fix its text.

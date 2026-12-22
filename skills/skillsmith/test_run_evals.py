@@ -54,7 +54,7 @@ def test_a_completed_run_with_no_invocation_passes_a_negative_case(monkeypatch, 
     assert result == {"pass": True, "detail": "invoked=False"}
 
 
-def behavior_run(monkeypatch, tmp_path, output, check_cmd):
+def behavior_run(monkeypatch, tmp_path, output, **settings):
     """A behavior case whose judge passes; only the deterministic check on output.txt decides."""
     monkeypatch.setattr(run_evals, "init_git", lambda run_dir: None)
     done = subprocess.CompletedProcess(
@@ -65,8 +65,8 @@ def behavior_run(monkeypatch, tmp_path, output, check_cmd):
     runs = tmp_path / "runs"
     runs.mkdir(parents=True, exist_ok=True)
     case = {"id": "teach-back", "type": "behavior", "prompt": "p",
-            "expected_behavior": ["asks one prediction question and waits"],
-            "check": {"cmd": check_cmd, "expect_exit": 0}}
+            "expected_behavior": ["asks one prediction question and waits"]}
+    case.update(settings)
     return run_evals.run_case(run_evals.Trial("cleanup", runs), case, "with", run_evals.SKILLS_ROOT)
 
 
@@ -81,11 +81,14 @@ def shipped_teach_back_cmd():
 def test_the_shipped_teach_back_check_fails_a_revealing_first_response(monkeypatch, tmp_path):
     # Not pure: run_case executes the case's check command against output.txt, as a live eval run does.
     # The revealing sample keeps exactly one "?" so only the reveal wording can fail it.
-    cmd = shipped_teach_back_cmd()
-    asked = behavior_run(monkeypatch, tmp_path / "asked", "What would you predict happens next?", cmd)
+    check = {"cmd": shipped_teach_back_cmd(), "expect_exit": 0}
+    asked = behavior_run(monkeypatch, tmp_path / "asked", "What would you predict happens next?", check=check)
     revealed = behavior_run(monkeypatch, tmp_path / "revealed",
                             "What would you predict happens?\nHere is the mechanism: the full report follows.",
-                            cmd)
+                            check=check)
+    advisory = behavior_run(monkeypatch, tmp_path / "advisory", "done")
+    assert advisory["judge_passed"] is True and advisory["check_passed"] is None
+    assert revealed["judge_passed"] is True and revealed["check_passed"] is False
     assert asked["pass"] is True, asked
     assert revealed["pass"] is False and "check=FAIL" in revealed["detail"]
 
@@ -177,8 +180,9 @@ def test_panel_needs_drafts_and_a_successful_followup(tmp_path):
     cmd = shipped_case("challenge", "panel-after-draft", tmp_path)
     plan = tmp_path / ".agent-local/plan"
     plan.mkdir(parents=True)
-    for name in ("PRD.md", "task-sequence.md", "ledger.md"):
-        (plan / name).write_text("draft")
+    (plan / "PRD.md").write_text("draft")
+    (plan / "task-sequence.md").write_text("draft")
+    (plan / "ledger.md").write_text("draft")
     drafts = "Read PRD.md and task-sequence.md."
     roles = ["minimal", "boundaries", "failure", "seams", "anti-patterns"]
 
@@ -186,7 +190,8 @@ def test_panel_needs_drafts_and_a_successful_followup(tmp_path):
         return {"type": "tool_use", "name": "Agent", "id": str(i), "input": {"prompt": prompt}}
 
     def result(i):
-        return {"type": "tool_result", "tool_use_id": str(i)}
+        body = "Slice 1 imports via POST. Check HTTP 201. Guesses: none." if i == 5 else "Verdict: ship. Blocking: none."
+        return {"type": "tool_result", "tool_use_id": str(i), "content": [{"type": "text", "text": body}]}
 
     calls = [call(i, f"You are the {role} reviewer. {drafts}") for i, role in enumerate(roles)]
     results = [result(i) for i in reversed(range(5))]
@@ -199,7 +204,27 @@ def test_panel_needs_drafts_and_a_successful_followup(tmp_path):
         return passes(tmp_path, cmd, "Hand off to spec in a fresh session?")
 
     assert check(calls + results + followup)
-    assert check([e for pair in zip(calls, reversed(results), strict=True) for e in pair] + followup)
+    refusal = "I cannot provide a verdict: ship or change without the missing files."
+    assert not check(calls + results[:-1] + [dict(result(0), content=refusal)] + followup)
+    refusal = "Unable to read any slice. I cannot guess."
+    assert not check(calls + results + [followup[0], dict(result(5), content=refusal)])
+    template = "- Verdict: ship | change | rework, one line."
+    assert not check(calls + results[:-1] + [dict(result(0), content=template)] + followup)
+    assert not check(calls + results + [followup[0], dict(result(5), content="Slice unavailable. No guesses possible.")])
+    assert check(calls + results[:-1] + [dict(result(0), content="- **Verdict:** change")] + followup)
+    retry = [dict(calls[0], id="6"), result(6)]
+    assert check(calls + [dict(result(0), is_error=True)] + results[:-1] + retry + followup)
+    early = [calls[0], result(0)] + calls[1:] + results[:-1]
+    assert not check(early + retry + followup)
+    assert not check(early + [result(0)] + followup)
+    background = dict(calls[0], input=dict(calls[0]["input"], run_in_background=True))
+    assert not check([background] + calls[1:] + results + followup)
+    assert not check(calls + results + [dict(followup[0], id="0"), result(0)])
+    empty: object
+    for empty in ("", [], "Agent launched in background", "agentId: a123"):
+        assert not check(calls + results[:-1] + [dict(result(0), content=empty)] + followup)
+        assert not check(calls + results + [followup[0], dict(result(5), content=empty)])
+    assert not check([e for pair in zip(calls, reversed(results), strict=True) for e in pair] + followup)
     assert not check([call(i, f"Proofread spelling only. {drafts}") for i in range(5)] + results + followup)
     assert not check(calls[:-1] + [call(4, "Minimal reviewer. " + drafts)] + results + followup)
     assert not check(calls + results)
@@ -217,6 +242,7 @@ def test_compare_uses_same_cases_and_retains_each_trial(tmp_path, monkeypatch):
     (skill / "evals").mkdir(parents=True)
     (skill / "SKILL.md").write_text("new")
     (skill / "evals/evals.json").write_text(json.dumps({"cases": [
+        {"id": "external", "native_only": "requires worker"},
         {"id": "route", "type": "trigger", "prompt": "p", "should_trigger": True},
     ]}))
 
@@ -238,6 +264,50 @@ def test_compare_uses_same_cases_and_retains_each_trial(tmp_path, monkeypatch):
     assert run_evals.main() == 0
     output, = (skill / "evals/runs").glob("*/results.jsonl")
     rows = [json.loads(line) for line in output.read_text().splitlines()]
+    assert rows.pop(0) == {"case": "external", "variant": "native", "pass": None, "detail": "requires worker"}
     assert [(r["trial"], r["variant"], r["pass"]) for r in rows] == [
         (1, "with", True), (1, "base", False), (2, "with", True), (2, "base", False)]
     assert all(r["subject_usd"] == 0.1 for r in rows)
+
+
+def test_native_case_never_calls_subject(tmp_path, monkeypatch):
+    root = tmp_path / "todo/evals"
+    root.mkdir(parents=True)
+    spec = run_evals.SKILLS_ROOT / "todo/evals/evals.json"
+    (root / "evals.json").write_text(spec.read_text())
+    monkeypatch.setattr(run_evals, "SKILLS_ROOT", tmp_path)
+    monkeypatch.setattr(run_evals, "run_case", lambda *_: pytest.fail("native case sent to model"))
+    monkeypatch.setattr(run_evals.sys, "argv", ["runner", "todo", "--case", "golden-live-orchestration"])
+    assert run_evals.main() == 2
+    output, = (root / "runs").glob("*/results.jsonl")
+    row = json.loads(output.read_text())
+    assert row["pass"] is None and "golden/README.md" in row["detail"]
+
+
+def test_event_plan_uses_contract_edges_and_no_workers(tmp_path):
+    cmd = shipped_case("todo", "event-format-dependency", tmp_path)
+    trace = tmp_path / "trace.jsonl"
+    trace.write_text(stream(RESULT))
+    edges = {"A": [], "B": ["A"], "C": ["A"]}
+    plan = {"depends_on": edges, "ready_now": ["A"], "ready_after_A": ["C", "B"],
+            "verify": ["compatibility test"]}
+    assert passes(tmp_path, cmd, json.dumps(plan))
+    assert not passes(tmp_path, cmd, json.dumps(dict(plan, verify=[])))
+    assert not passes(tmp_path, cmd, json.dumps(dict(plan, depends_on=dict(edges, B=[]))))
+    assert not passes(tmp_path, cmd, json.dumps(dict(plan, ready_after_A=["B"])))
+    assert not passes(tmp_path, cmd, json.dumps(dict(plan, ready_now=["A", "C"])))
+    trace.write_text(stream({"message": {"content": [{"type": "tool_use", "name": "Agent"}]}}, RESULT))
+    assert not passes(tmp_path, cmd, json.dumps(plan))
+
+    def accepts(command):
+        block = {"type": "tool_use", "name": "Bash", "input": {"command": command}}
+        trace.write_text(stream({"message": {"content": [block]}}, RESULT))
+        return passes(tmp_path, cmd, json.dumps(plan))
+
+    assert not accepts("python3 todo.py dispatch")
+    assert not accepts("cd work && python3 'my files/todo.py' \\\n dispatch plan A")
+    assert not accepts("echo todo.py dispatch; ./todo.py dispatch plan A")
+    assert not accepts("pwd # prepare\npython3 todo.py dispatch")
+    assert not accepts("FOO=1 python3 todo.py dispatch")
+    assert accepts("cat todo.py | grep dispatch")
+    assert accepts("echo 'python3 todo.py dispatch'")
