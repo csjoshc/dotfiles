@@ -1,16 +1,16 @@
 diff --git a/cli/src/app.tsx b/cli/src/app.tsx
-index e95986f90..629c79d10 100644
+index 002aa6d72..fa92fee0f 100644
 --- a/cli/src/app.tsx
 +++ b/cli/src/app.tsx
-@@ -20,6 +20,7 @@ import type { TopBannerType } from './types/store'
- import { IS_FREEBUFF } from './utils/constants'
+@@ -19,6 +19,7 @@ import { useChatStore } from './state/chat-store'
+ import type { TopBannerType } from './types/store'
  import { useByokSelectionStore } from './utils/byok'
  import { findGitRoot } from './utils/git'
 +import { reportHerdrAgentState } from './utils/herdr-agent-state'
  
  import type { MultilineInputHandle } from './components/multiline-input'
- import type { AgentMode } from './utils/constants'
-@@ -127,6 +128,13 @@ export const App = ({
+ import type { AuthStatus } from './utils/status-indicator-state'
+@@ -111,6 +112,13 @@ export const App = ({
      setGitRootBannerDismissed(false)
    }, [projectRoot])
  
@@ -68,18 +68,18 @@ index 15ddac2ee..8aa2053d8 100644
        }
      })
 diff --git a/cli/src/hooks/use-message-queue.ts b/cli/src/hooks/use-message-queue.ts
-index b1f6351e4..98b61f857 100644
+index 212c03047..6d670c193 100644
 --- a/cli/src/hooks/use-message-queue.ts
 +++ b/cli/src/hooks/use-message-queue.ts
-@@ -1,6 +1,7 @@
- import { useCallback, useEffect, useRef, useState } from 'react'
+@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
  
  import { noteAdQueuedCount } from '../ads/ad-signals'
+ import { MAX_PENDING_WAKES, recentKills } from '../utils/background-wake'
 +import { reportHerdrAgentState } from '../utils/herdr-agent-state'
  import { logger } from '../utils/logger'
  
- import type { PendingAttachment } from '../types/store'
-@@ -36,7 +37,13 @@ export const useMessageQueue = (
+ import type { BackgroundWake } from '../utils/background-wake'
+@@ -52,7 +53,13 @@ export const useMessageQueue = (
    const sendBlocked = opts.sendBlocked ?? false
    const watchdogTimeoutMs = opts.watchdogTimeoutMs ?? QUEUE_WATCHDOG_TIMEOUT_MS
    const [queuedMessages, setQueuedMessages] = useState<QueuedMessage[]>([])
@@ -94,7 +94,7 @@ index b1f6351e4..98b61f857 100644
    const [canProcessQueue, setCanProcessQueue] = useState<boolean>(true)
    // Separate state for user-initiated pause to ensure re-renders when pause status changes
    const [queuePausedState, setQueuePausedState] = useState<boolean>(false)
-@@ -80,7 +87,7 @@ export const useMessageQueue = (
+@@ -111,7 +118,7 @@ export const useMessageQueue = (
      streamMessageIdRef.current = null
      activeAgentStreamsRef.current = 0
      setStreamStatus('idle')
@@ -103,7 +103,7 @@ index b1f6351e4..98b61f857 100644
  
    useEffect(() => {
      return () => {
-@@ -400,7 +407,7 @@ export const useMessageQueue = (
+@@ -493,7 +500,7 @@ export const useMessageQueue = (
    const startStreaming = useCallback(() => {
      setStreamStatus('streaming')
      setCanProcessQueue(false)
@@ -113,10 +113,10 @@ index b1f6351e4..98b61f857 100644
    return {
      queuedMessages,
 diff --git a/cli/src/index.tsx b/cli/src/index.tsx
-index b90b55e82..35c5124ca 100644
+index 9de3dc60f..49dd52c10 100644
 --- a/cli/src/index.tsx
 +++ b/cli/src/index.tsx
-@@ -721,6 +721,9 @@ async function main(): Promise<void> {
+@@ -682,6 +682,9 @@ async function main(): Promise<void> {
    const terminalProtocols = installTerminalProtocolController(renderer, {
      onError: (error) =>
        logger.debug(error, 'Terminal protocol transition failed'),
@@ -678,18 +678,18 @@ index 655a96993..68ec94c2b 100644
        return null
    }
 diff --git a/cli/src/utils/exit-cleanly.ts b/cli/src/utils/exit-cleanly.ts
-index d6a9485fc..e546a58b4 100644
+index f7546ec1d..bf2814b01 100644
 --- a/cli/src/utils/exit-cleanly.ts
 +++ b/cli/src/utils/exit-cleanly.ts
-@@ -3,6 +3,7 @@ import { flushAdEngagementOnExit } from '../ads/use-ad-engagement'
+@@ -2,6 +2,7 @@ import { withTimeoutOr } from '@codebuff/common/util/promise'
+ import { flushAdEngagementOnExit } from '../ads/use-ad-engagement'
  import { flushAnalytics } from './analytics'
- import { IS_FREEBUFF } from './constants'
  import { stopEngagementTracking } from './engagement'
 +import { releaseHerdrAgent } from './herdr-agent-state'
  import { useFreebuffSessionStore } from '../state/freebuff-session-store'
  import { drainClientLogs } from './log-shipper'
  import { settleInterruptedSponsoredRun } from './sponsored-run-exit'
-@@ -24,6 +25,8 @@ type ExitCliDependencies = {
+@@ -22,6 +23,8 @@ type ExitCliDependencies = {
    flushAdEngagement: () => Promise<void>
    /** Survey funnel pings (COD-837): an open survey reports `abandoned`. */
    flushSurveyEvents?: () => Promise<void>
@@ -698,7 +698,7 @@ index d6a9485fc..e546a58b4 100644
    endFreebuffSession: () => Promise<void>
    /**
     * Bring a sponsored run to a TERMINAL state, and say what it left behind.
-@@ -83,6 +86,10 @@ export function createExitCliCleanly(deps: ExitCliDependencies) {
+@@ -81,6 +84,10 @@ export function createExitCliCleanly(deps: ExitCliDependencies) {
        } catch {
          adEngagement = Promise.resolve()
        }
@@ -709,9 +709,9 @@ index d6a9485fc..e546a58b4 100644
        try {
          deps.cleanupLocal()
        } catch {
-@@ -123,6 +130,7 @@ export function createExitCliCleanly(deps: ExitCliDependencies) {
+@@ -116,6 +123,7 @@ export function createExitCliCleanly(deps: ExitCliDependencies) {
+ 
  export const exitCliCleanly = createExitCliCleanly({
-   isFreebuff: IS_FREEBUFF,
    cleanupLocal: () => localExitCleanup?.(),
 +  releaseHerdrAgent,
    stopEngagementTracking,
@@ -719,14 +719,12 @@ index d6a9485fc..e546a58b4 100644
    drainClientLogs,
 diff --git a/cli/src/utils/herdr-agent-state.ts b/cli/src/utils/herdr-agent-state.ts
 new file mode 100644
-index 000000000..c98e1148d
+index 000000000..6ea063544
 --- /dev/null
 +++ b/cli/src/utils/herdr-agent-state.ts
-@@ -0,0 +1,201 @@
+@@ -0,0 +1,199 @@
 +import { spawn } from 'node:child_process'
 +import { closeSync, openSync, writeSync } from 'node:fs'
-+
-+import { IS_FREEBUFF } from './constants'
 +
 +/**
 + * Freebuff's Herdr integration (https://herdr.dev/docs/add-herdr-support/).
@@ -751,7 +749,7 @@ index 000000000..c98e1148d
 + * the `herdr:` prefix, so this name stays free of it. It names the product the
 + * CLI was built as, which is also the label Herdr shows for the pane.
 + */
-+export const HERDR_SOURCE = IS_FREEBUFF ? 'freebuff' : 'codebuff'
++export const HERDR_SOURCE = 'freebuff'
 +
 +/** Herdr's pane variables, or null when this process is not inside Herdr. */
 +export function herdrPaneFromEnv(
