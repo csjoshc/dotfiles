@@ -246,6 +246,24 @@ class EncryptedStore(Launcher):
         self.assertEqual(self.calls.read_text(),
                          f"decrypt --input-type dotenv --output-type dotenv /dev/stdin key={self.home / 'keys.txt'} ")
 
+    def test_a_decrypted_store_is_consumed_through_the_last_assignment(self):
+        # Force multiple pipe writes without depending on which process starts first.
+        self.plain = "#" + "x" * 262144 + '\nSHARED=first\necho hidden\nDERIVED="${SHARED}-last"'
+        self.stub('cat >/dev/null; printf %s "$PLAIN"')
+        result = self.run_helper(["--file", str(self.file), "--var", "DERIVED"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        env = json.loads(result.stdout)["env"]
+        self.assertEqual(env["DERIVED"], "first-last")
+        self.assertNotIn("SHARED", env)
+
+    def test_failed_return_stops_a_decrypted_store(self):
+        self.plain = "SHARED=first\nreturn 1\nSHARED=wrong"
+        self.stub('cat >/dev/null; printf %s "$PLAIN"')
+        result = self.run_helper(["--file", str(self.file), "--var", "SHARED"])
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "")
+
     def test_a_store_that_does_not_decrypt_fails_closed_without_its_ciphertext(self):
         self.stub("cat >/dev/null; echo 'synthetic sops detail' >&2; exit 128")
         r = self.run_helper(["--file", str(self.file), "--var", "SHARED"])

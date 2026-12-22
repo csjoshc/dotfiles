@@ -72,6 +72,22 @@ def decrypted(content, path, env):
     return result.stdout
 
 
+def store_script(names, source, path, env):
+    # sops keeps names readable and adds its own keys; sops_version marks an encrypted store.
+    content = source.read()
+    source.seek(0)
+    body = f". /dev/fd/{source.fileno()}".encode()
+    if b"\nsops_version=" in b"\n" + content:
+        # A function preserves early returns from a sourced store.
+        body = b"load_store() {\n" + decrypted(content, path, env) + b"\n}\nload_store"
+    # Trusted stores need shell expansion. Keep their contents off argv and discard source noise.
+    if b"\0" in body:
+        raise Failure("invalid credential store")
+    unset = "builtin unset -v -- " + " ".join(names) + " || exit 1\n"
+    output = 'builtin printf "%s\\0" ' + " ".join('"${' + name + '-}"' for name in names)
+    return unset.encode() + body + b" </dev/null >/dev/null 2>&1 || exit 1\n" + output.encode()
+
+
 def required_values(path, names, env):
     if not names:
         return {}
@@ -87,22 +103,12 @@ def required_values(path, names, env):
             if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
                     or info.st_mode & 0o077 or not info.st_mode & 0o400):
                 raise Failure(f"{path}: private owner-readable file required")
-            # sops keeps names readable and adds its own keys; sops_version marks an encrypted store.
-            content = source.read()
-            source.seek(0)
-            plain = decrypted(content, path, env) if b"\nsops_version=" in b"\n" + content else None
-            # Bash invents defaults such as PATH; those must not satisfy a missing file assignment.
-            script = (
-                "builtin unset -v -- " + " ".join(names) + " 2>/dev/null || exit 1\n"
-                f'. {"/dev/stdin" if plain is not None else f"/dev/fd/{source.fileno()}"} >/dev/null 2>&1 || exit 1\n'
-                'builtin printf "%s\\0" ' + " ".join('"${' + name + '-}"' for name in names)
-            )
-            # Trusted files need shell expansion; a clean subprocess contains exports and noise.
+            # macOS Bash can truncate a sourced pipe. Its script reader waits for all input.
             result = subprocess.run(
-                ["/bin/bash", "--noprofile", "--norc", "-c", script, "credential-source"],
+                ["/bin/bash", "--noprofile", "--norc", "-s"],
                 check=False,
                 env={k: v for k, v in env.items() if k not in names},
-                pass_fds=(source.fileno(),), input=plain, stdin=None if plain is not None else subprocess.DEVNULL,
+                pass_fds=(source.fileno(),), input=store_script(names, source, path, env),
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10,
             )
     except (OSError, subprocess.TimeoutExpired):
