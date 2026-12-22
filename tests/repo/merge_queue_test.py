@@ -6,6 +6,7 @@ import os
 import shlex
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -132,7 +133,10 @@ def test_a_stack_merges_bottom_up_and_no_merge_command_runs(tmp_path, monkeypatc
     assert [entry["number"] for entry in result["merged"]] == [1, 2]
     assert result["aborted"] == [] and result["exit"] == 0
     assert (Path(result["worktree"]) / "b.txt").read_text() == "b\n"
-    assert result["commands"] == ["gh pr merge --merge 1", "gh pr merge --merge 2"]
+    assert result["commands"] == [
+        f"python3 -B lib/tools/managed_merge.py merge {item['number']} --head {item['head']}"
+        for item in result["merged"]
+    ]
     assert "MERGE" not in log.read_text()  # the planner prints the commands and never runs one
 
 
@@ -148,6 +152,7 @@ def test_a_semantic_conflict_aborts_that_pull_and_continues(tmp_path, monkeypatc
     assert [entry["number"] for entry in result["merged"]] == [1, 3]
     assert [(entry["number"], entry["files"]) for entry in result["aborted"]] == [(2, ["shared.txt"])]
     assert "semantic conflict" in result["aborted"][0]["reason"]
+    assert not result["commands"]
     assert result["exit"] == 2
     assert (Path(result["worktree"]) / "c.txt").read_text() == "c\n"
     assert "MERGE" not in log.read_text()
@@ -280,6 +285,7 @@ def test_a_failed_validation_exits_one(tmp_path, monkeypatch, coupling, run):
     quiet(monkeypatch, coupling=coupling, run=run)
     result = plan(root)
 
+    assert not result["commands"]
     assert result["exit"] == 1
     assert [check["ok"] for check in result["validation"]] == [coupling, run]
 
@@ -321,6 +327,7 @@ def test_a_batch_below_a_ceiling_gets_one_reconciliation_commit(tmp_path, monkey
     quiet(monkeypatch)
     result = plan(root, budget=root / "budget.toml")
 
+    assert not result["commands"]
     assert result["exit"] == 0
     lowered = result["reconcile"]["lowered"]
     assert {"repo", "src"} <= set(lowered)
@@ -524,7 +531,8 @@ def test_a_suite_budget_conflict_takes_the_lower_ceiling(tmp_path, monkeypatch):
 
     assert [entry["number"] for entry in result["merged"]] == [1, 2]
     text = (Path(result["worktree"]) / "suite-budget.toml").read_text()
-    assert "max_fast_seconds = 45" in text
+    assert tomllib.loads(text) == {"max_fast_seconds": 45, "max_disabled_cases": 0}
+    assert not result["commands"]
     assert "# ceiling" in text and "branch" not in text
     assert result["merged"][1]["resolved"][0]["marker"] == \
         "mechanical (derived-file resolver: suite-budget.toml)"
@@ -545,3 +553,41 @@ def test_a_code_conflict_still_aborts(tmp_path, monkeypatch):
     assert [entry["number"] for entry in result["merged"]] == [1]
     assert [(entry["number"], entry["files"]) for entry in result["aborted"]] == [(2, ["module.py"])]
     assert result["exit"] == 2
+
+def test_tightening_preserves_floor_and_scoped_ceilings(tmp_path, monkeypatch):
+    def budget(floor, cap):
+        return f"min_covered_fraction = {floor} # required\n[nccd_packages]\nprod = {cap}\n".encode()
+
+    stages = [budget(0.8, 2), budget(0.85, 1.9), budget(0.92, 1.95)]
+    monkeypatch.setattr(merge_queue, "stage", lambda root, i, path: stages[i-1])
+    name = "suite-budget.toml"
+    assert merge_queue.resolve_suite_budget(tmp_path, name)
+    assert (tmp_path / name).read_bytes() == budget(0.92, 1.9)
+    for invalid in (budget(0.7, 2), budget(1.2, 2), budget(0.9, -1), stages[0] + b"new = 1\n", b"invalid"):
+        stages[2] = invalid
+        assert merge_queue.resolve_suite_budget(tmp_path, name) is None
+        assert (tmp_path / name).read_bytes() == budget(0.92, 1.9)
+
+
+def test_budget_rewrites_whole_numbers_and_preserves_unchanged_formatting(tmp_path, monkeypatch):
+    def budget(cap):
+        return f"max_fast_seconds = {cap} # loop\nmax_strict_seconds = 2_000\n".encode()
+
+    stages = [budget("1_200"), budget("1_100"), budget("1_000")]
+    monkeypatch.setattr(merge_queue, "stage", lambda root, i, path: stages[i-1])
+    name = "suite-budget.toml"
+    assert merge_queue.resolve_suite_budget(tmp_path, name)
+    assert (tmp_path / name).read_bytes() == budget("1000")
+
+
+@pytest.mark.parametrize(("key", "invalid"), [
+    ("max_fast_seconds", 0),
+    ("max_strict_seconds_board", 0.9),
+    ("max_stale_units", 0.5),
+    ("max_smeared_units", 1.0),
+    ("max_disabled_cases", -1),
+])
+def test_invalid_tighter_budget_is_refused(tmp_path, monkeypatch, key, invalid):
+    stages = [f"{key} = {value}\n".encode() for value in (60, 40, invalid)]
+    monkeypatch.setattr(merge_queue, "stage", lambda root, i, path: stages[i-1])
+    assert merge_queue.resolve_suite_budget(tmp_path, "suite-budget.toml") is None

@@ -56,7 +56,7 @@ def merge_problem(root: Path, head: str) -> str:
         if not git(root, "diff", "--name-only", f"HEAD...{head}", "--", SOURCE, GENERATOR, *OUTPUTS):
             return ""
         if any(blob(root, rev, GENERATOR) != Path(generator.__file__).read_bytes() for rev in ("HEAD", head)):
-            return "Impact generator differs from the running tool. Update the branch and regenerate both copies."
+            return "Impact generator differs from the running tool. Review generator changes separately outside the queue."
         verify(root, "HEAD")
         verify(root, head)
         verify(root, projected_tree(root, head))

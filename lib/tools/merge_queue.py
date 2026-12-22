@@ -1,53 +1,8 @@
 #!/usr/bin/env python3
-"""Merge-queue planner: order open pull requests, build one local integration branch, validate it, and
-print the merge commands for the owner.
+"""Validate a stack on a scratch branch. Only print commands for clean, reproducible plans.
 
-It never merges. A merge is the owner's action (AGENTS.md: an agent merges only when the user says
-"merge #N" in that turn), so `plan` prints the ordered `gh pr merge --merge <n>` commands and stops.
-
-Usage:
-  merge_queue.py plan [--include N,...] [--exclude N,...] [--base origin/main]
-                      [--strict] [--strict-runner PATH] [--budget PATH]
-
-Plan up to 1000 pulls in stack order, then by number, on a scratch branch.
-Skip descendants of omitted or aborted pulls. Check impact packet parity before merging.
-Conflict classes:
-
-  mechanical  a plain line merge of both sides (`git merge-file`) is tried and kept only when it
-              merges cleanly, with no markers
-  semantic    that merge conflicts, or a derived-file resolver refuses, so that pull is aborted,
-              its files and the reason are recorded, and the next pull is tried
-
-A derived file has a resolver, keyed by its name, that the queue owns instead of aborting:
-hub-budget.toml keeps the base entries (a cap never rises and a classified count is never stored) and
-re-adds the planned classified entries a side adds for paths that side's tree holds (plan-less ones are
-derived at gate time, not spliced); suite-budget.toml keeps the lower
-numeric value of each ceiling on both sides, and base for everything else. A resolved file is recorded
-as `mechanical (derived-file resolver: <path>)`, distinct from a plain line merge.
-
-A resolution keeps the file a file (a symlink path or a symlink stage is refused) and the ours stage's
-executable bit.
-
-After the merges and before validation, the batch's coupling measures are reconciled against the
-ceilings recorded at its base (folder ceilings, or `[nccd_packages]` prod and internal ceilings
-measured in package mode when the budget carries those instead). A measure BELOW its ceiling gets one commit lowering exactly those
-ceilings to the measured 2dp value, because a ceiling above today's measure blocks every later push;
-a measure ABOVE its ceiling is never raised, and fails validation naming the folder and the pulls whose
-files read there. Each such entry names the pulls that caused the drop, so the owner knows the ceiling
-change belongs with the batch.
-
-The final tree is validated once: `coupling.py --against <base>` (and `--budget PATH` when given),
-or `coupling.py --packages --budget PATH` when the budget carries package ceilings and no folder
-ceilings,
-then `impact.py run` scoped to the units the merged tree reaches. `--strict` also runs the full suite
-through the batch worktree's own runner: the repo rule is that `tests/run.sh --strict` runs at most
-once per PR, before the merge, and only when the user asks for it (AGENTS.md, Tests). The runner is
-injected (`--strict-runner`, or `dt merge-queue` passes the repo's), because lib/ names no other
-folder, and the run goes through longrun.sh with the host-wide `strict` slots.
-
-Exit codes: 0 every pull merged and validated, 1 validation failed, 2 a conflict aborted a pull,
-3 usage or environment. A returned plan keeps its worktree for inspection; one that raises removes
-the worktree and its branch, and the refs/merge-queue scratch refs are always removed.
+Exit codes: 0 validated, 1 failed checks, 2 aborted pulls, 3 usage or environment.
+Returned plans keep their integration worktree for inspection. See skills/tdd/CI_CD.md.
 """
 from __future__ import annotations
 
@@ -59,9 +14,11 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from math import isfinite
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -81,7 +38,7 @@ LOGRUN = re.compile(r"log=\S+")
 HUB_BUDGET = "hub-budget.toml"
 SUITE_BUDGET = "suite-budget.toml"
 SECTION = re.compile(r"^\s*(hub|dirs)\s*=\s*\[")
-NUMBER = re.compile(r"^(\s*[^=#\s][^=#]*=\s*)([-+]?\d+(?:\.\d+)?)(.*)$")
+NUMBER = re.compile(r"^(\s*[^=#\s][^=#]*=\s*)([-+]?\d[\w.+-]*)(?=\s|#|$)")
 
 
 class QueueError(Exception):
@@ -363,47 +320,75 @@ def resolve_hub_budget(worktree: Path, path: str) -> dict[str, Any] | None:
                       f"skipped {skipped} cap change(s); {note}"}
 
 
-def numeric_keys(text: str) -> dict[str, float]:
-    """Each key assigned a number in a budget text; a comment or a non-numeric value is left out."""
-    found = {}
-    for line in text.splitlines():
-        name, sep, tail = line.partition("=")
-        if not sep or line.lstrip().startswith("#"):
-            continue
-        try:
-            found[name.strip()] = float(tail.split("#", 1)[0].strip())
-        except ValueError:
-            continue
-    return found
+def tighter(key: str, values: list[Any], section: str) -> float:
+    """Only accept valid bounds that tighten or preserve the base."""
+    if any(type(v) not in (int, float) or not isfinite(v) for v in values):
+        raise ValueError(key)
+    low, high = min(values), max(values)
+    if not section and key == "min_covered_fraction" and 0 < low == values[0] and high <= 1:
+        return high
+    if high != values[0] or low < 0:
+        raise ValueError(key)
+    if section in ("nccd_packages", "nccd_folders"):
+        return low
+    if not section and key in ("max_disabled_cases", "max_stale_units", "max_smeared_units"):
+        if all(type(v) is int for v in values):
+            return low
+    if not section and re.fullmatch(r"max_(fast|strict)_seconds(_board)?", key) and low >= 1:
+        return low
+    raise ValueError(key)
+
+
+def tightened(tables: list[dict[str, Any]], section: str = "") -> dict[str, Any]:
+    """Three budget tables merged to the strictest setting, section by section."""
+    base, ours, theirs = tables
+    if not base.keys() == ours.keys() == theirs.keys():
+        raise ValueError("incompatible suite settings")
+    result = {}
+    for key, value in base.items():
+        values = [value, ours[key], theirs[key]]
+        if all(type(v) is type(value) and v == value for v in values):
+            result[key] = value
+        elif not section and all(isinstance(v, dict) for v in values):
+            result[key] = tightened(values, key)
+        else:
+            result[key] = tighter(key, values, section)
+    return result
+
+
+def render_budget(text: str, base: dict[str, Any], expected: dict[str, Any]) -> str:
+    """Rewrite text with expected's values, keeping comments and line endings; the caller
+    re-parses the whole result before it is written."""
+    before, table = base, expected
+    out = []
+    for line in text.splitlines(keepends=True):
+        if line.lstrip().startswith("["):
+            section = line.strip().split("]", 1)[0][1:].strip()
+            before, table = base.get(section, {}), expected.get(section, {})
+        elif match := NUMBER.match(line):
+            key = line.partition("=")[0].strip()
+            if before.get(key) != table.get(key):
+                line = line[:match.start(2)] + str(table[key]) + line[match.end(2):]
+        out.append(line)
+    return "".join(out)
 
 
 def resolve_suite_budget(worktree: Path, path: str) -> dict[str, Any] | None:
-    """Resolve a conflicted suite-budget.toml: per key, the lower number either side carries (a ceiling
-    only falls); every non-numeric line, and a key only a side has, stays as the base wrote it."""
-    base, ours, theirs = (stage(worktree, number, path) for number in (1, 2, 3))
-    if base is None or ours is None or theirs is None:
+    blobs = [stage(worktree, number, path) for number in (1, 2, 3)]
+    if None in blobs:
         return None
     try:
-        text = base.decode()
-        sides = [numeric_keys(blob.decode()) for blob in (ours, theirs)]
-    except UnicodeDecodeError:
+        texts = [blob.decode() for blob in blobs if blob is not None]
+        tables = [tomllib.loads(text) for text in texts]
+        expected = tightened(tables)
+        result = render_budget(texts[0], tables[0], expected)
+        if tomllib.loads(result) != expected:
+            return None
+    except (ValueError, OverflowError):
         return None
-    known = numeric_keys(text)
-    lowered = 0
-    out = []
-    for line in text.splitlines(keepends=True):
-        match = NUMBER.match(line)
-        key = line.partition("=")[0].strip()
-        if match and key in known:
-            values = [side[key] for side in sides if key in side]
-            low = min(values) if values else known[key]
-            if low < known[key]:
-                lowered += 1
-            line = f"{match[1]}{low:g}{match[3]}"
-        out.append(line)
-    (worktree / path).write_text("".join(out))
+    (worktree / path).write_bytes(result.encode())
     return {"path": path, "marker": f"mechanical (derived-file resolver: {path})",
-            "detail": f"per key the lower side; {lowered} ceiling(s) lowered; non-numeric lines kept from base"}
+            "detail": "kept the strictest ceilings and coverage floor"}
 
 
 # Checked by file name, in this order. A resolver returns the resolution record, or None to abort.
@@ -748,6 +733,13 @@ def validate_batch(root: Path, worktree: Path, base: str, merged: list[dict[str,
     return reconciled, validation
 
 
+def owner_commands(merged: list[dict[str, Any]], reconciled: dict[str, Any], code: int) -> list[str]:
+    """The pinned merge commands, or none when the tested tree may differ from the pull heads."""
+    if code or reconciled["commit"] or any(p.get("resolved") or p.get("mechanical") for p in merged):
+        return []
+    return [f"python3 -B lib/tools/managed_merge.py merge {p['number']} --head {p['head']}" for p in merged]
+
+
 def plan(root: Path, request: Request | None = None) -> dict[str, Any]:
     """The whole plan as data: what merged, what aborted, the validation, and the owner's merge commands."""
     root = Path(root)
@@ -776,7 +768,7 @@ def plan(root: Path, request: Request | None = None) -> dict[str, Any]:
         result = {"base": request.base, "base_commit": base_sha, "branch": branch, "worktree": str(worktree),
                   "merged": merged, "aborted": aborted, "left_out": left, "reconcile": reconciled,
                   "validation": validation,
-                  "commands": [f"gh pr merge --merge {pull['number']}" for pull in merged], "exit": code}
+                  "commands": owner_commands(merged, reconciled, code), "exit": code}
     except BaseException:
         git(root, "worktree", "remove", "--force", str(worktree), check=False)
         git(root, "branch", "-D", branch, check=False)
@@ -812,6 +804,8 @@ def summary(result: dict[str, Any]) -> str:
     if result["commands"]:
         rows.append("the owner runs these, in order; this plan runs none of them:")
         rows += [f"  {command}" for command in result["commands"]]
+    else:
+        rows.append("No merge commands. Resolve any failures and commit local repairs before replanning.")
     rows.append(f"worktree: {result['worktree']}")
     return "\n".join(rows)
 
