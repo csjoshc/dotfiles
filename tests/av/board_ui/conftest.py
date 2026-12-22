@@ -6,14 +6,15 @@ This file has this one writer; a test that needs another seed passes its argumen
 
 import json
 import shutil
+import socket
 import sys
 import threading
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import core, pulls, registry
-from avlib.board import paths
+from avlib import core, deliver, pulls, registry, views
+from avlib.board import paths, repos
 from avlib.routes import shell
 
 HERE = Path(__file__).resolve().parent
@@ -35,6 +36,46 @@ def pytest_collection_modifyitems(items):
         if HERE in item.path.parents:
             item.add_marker(pytest.mark.e2e)
             item.add_marker(pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser"))
+
+
+@pytest.fixture()
+def publish_board():
+    """Synthetic events bypass the registration a real board publisher performs."""
+    def publish(event, payload):
+        hub = repos.hub_page()
+        assert hub is not None
+        deliver.register_board_events(views.EVENTS)
+        deliver.publish(core.sign(hub), event, payload)
+
+    return publish
+
+
+@pytest.fixture()
+def streams(monkeypatch):
+    """`streams()` cuts every event stream the test's server has open, as the server's process
+    ending does. The listeners answer in this process and keep a stream's connection for as long as
+    its page holds it, so a stream ends here only when its connection is cut."""
+    opened: list[socket.socket] = []
+    real = shell.Page._sse
+
+    def sse(handler, *args, **kwargs):
+        opened.append(handler.connection)
+        real(handler, *args, **kwargs)
+
+    monkeypatch.setattr(shell.Page, "_sse", sse)
+
+    def cut() -> None:
+        for connection in opened:
+            try:
+                connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass  # its page closed it first
+        opened.clear()
+        # No page is subscribed any more; each stream's own loop leaves at its next write.
+        with deliver.LOCK:
+            deliver.SUBSCRIBERS.clear()
+
+    return cut
 
 
 @pytest.fixture()

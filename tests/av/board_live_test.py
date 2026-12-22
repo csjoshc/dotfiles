@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 import pytest
-from avlib import pulls, views
+from avlib import deliver, pulls, views
 from avlib.acp import client, supervisor
 from avlib.board import joined, live, paths
 from avlib.board import repos as repos_board
@@ -237,6 +237,7 @@ def test_refetch_on_stream_open(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(board_stream, "_STALE", set())
     monkeypatch.setattr(board_stream, "_FILLING", {})
     monkeypatch.setattr(board_stream, "_OPENING", set())
+    monkeypatch.setattr(deliver, "_BOARD_EVENTS", ())
     titles = iter(["first name", "second name"])
     monkeypatch.setattr(joined, "collected", lambda project: ("text", _shape([_issue("aa-1", title=next(titles))])))
 
@@ -296,7 +297,10 @@ def test_watcher_staleness_shown_in_header(monkeypatch):
 
     assert set(board_stream._VISIBLE) == {"restart", "serving"}
     assert set(board_stream._VISIBLE["restart"]) == {"state", "version", "reason"}
-    assert set(board_stream._opening_snapshot({})) == {
+    monkeypatch.setattr(repos_board, "registered", lambda: {})
+    monkeypatch.setattr(board_stream, "_LAST", {})
+    monkeypatch.setattr(board_stream, "_STALE", set())
+    assert set(_opened()) == {
         "version", "repos", "tasks", "epics", "rules", "revision", "restart", "serving",
     }
 

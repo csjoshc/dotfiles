@@ -6,13 +6,12 @@ packages or the file skips."""
 
 import json
 import shutil
-import socket
 import threading
 
 import board_seed
 import pytest
-from avlib import core, deliver, views
-from avlib.board import joined, live, paths, repos
+from avlib import core, views
+from avlib.board import joined, live, paths
 from avlib.routes import board_stream, shell
 from board_ui_support import dispatch as _dispatch
 from board_ui_support import in_page as _there
@@ -79,34 +78,6 @@ def _loaded(page, tasks: list[dict]) -> None:
         return all(card in shown for card in [*want, *firsts.values()])
 
     wait_for(ready, "a card for every task")
-
-
-@pytest.fixture()
-def streams(monkeypatch):
-    """`streams()` cuts every event stream the test's server has open, as the server's process
-    ending does. The listeners answer in this process and keep a stream's connection for as long as
-    its page holds it, so a stream ends here only when its connection is cut."""
-    opened: list[socket.socket] = []
-    real = shell.Page._sse
-
-    def sse(handler, signed, subject):
-        opened.append(handler.connection)
-        real(handler, signed, subject)
-
-    monkeypatch.setattr(shell.Page, "_sse", sse)
-
-    def cut() -> None:
-        for connection in opened:
-            try:
-                connection.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass  # its page closed it first
-        opened.clear()
-        # No page is subscribed any more; each stream's own loop leaves at its next write.
-        with deliver.LOCK:
-            deliver.SUBSCRIBERS.clear()
-
-    return cut
 
 
 def _restart(listeners, streams, away=lambda: None) -> None:
@@ -420,14 +391,12 @@ def test_typing_adds_no_history_entries(board_at):
 
 
 
-def test_a_view_the_client_cannot_draw_never_blanks_the_page(board_at):
+def test_a_view_the_client_cannot_draw_never_blanks_the_page(board_at, publish_board):
     page, seed = board_at()
     broken = _view(seed, "ready")
     _loaded(page, _tasks())
     title = "A view with no actions"
-    hub = repos.hub_page()
-    assert hub is not None
-    deliver.publish(core.sign(hub), "task", {"task": {**broken, "title": title, "actions": None}})
+    publish_board("task", {"task": {**broken, "title": title, "actions": None}})
 
     def drawn():
         if _there(page, "board-error"):
