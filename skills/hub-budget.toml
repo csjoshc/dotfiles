@@ -8,8 +8,8 @@
 # from impact.dir_reader_counts, both over newest records for the pushed tree. One entry per line.
 
 hub = [
-{ path = "skills/hooks/merge-gate.py", kind = "classified", plan = "split the package import so units read only the module they test when the package init stops pulling every sibling; until then classified", reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
-{ path = "skills/hooks/worktree-guard.py", kind = "classified", plan = "split the package import so units read only the module they test when the package init stops pulling every sibling; until then classified", reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
-{ path = "skills/todo/scripts/plan_io.py", kind = "classified", plan = "split the package import so units read only the module they test when the package init stops pulling every sibling; until then classified", reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
+{ path = "skills/hooks/merge-gate.py", kind = "classified", plan = "invoke the hook only from its own contract tests and integration checks", reason = "hook test setup" }, # link-ok: entry names the hub file it caps
+{ path = "skills/hooks/worktree-guard.py", kind = "classified", plan = "invoke the hook only from its own contract tests and integration checks", reason = "hook test setup" }, # link-ok: entry names the hub file it caps
+{ path = "skills/todo/scripts/plan_io.py", kind = "classified", plan = "pass parsed plans to pure checks and isolate file access", reason = "plan persistence" }, # link-ok: entry names the hub file it caps
 ]
 

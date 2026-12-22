@@ -9,7 +9,7 @@
 
 hub = [
 { path = "herdr/bindings.json", kind = "cap", readers = 92, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/herdr_backend.py", kind = "classified", plan = "split the package import so units read only the module they test when the package init stops pulling every sibling; until then classified", reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/herdr_worktree.py", kind = "classified", plan = "split the package import so units read only the module they test when the package init stops pulling every sibling; until then classified", reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/herdr_backend.py", kind = "classified", plan = "inject the worktree backend in tests that need no git state", reason = "worktree setup" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/herdr_worktree.py", kind = "classified", plan = "inject the worktree backend in tests that need no git state", reason = "worktree setup" }, # link-ok: entry names the hub file it caps
 ]
 

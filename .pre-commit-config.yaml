@@ -92,9 +92,10 @@ repos:
         language: python
         pass_filenames: false
       - id: contention
-        name: contention (no new shared interface or loosened cap without a split plan)
-        # Judges the committed hub budget against HEAD: a new file or listing entry needs a
-        # stated split plan, a cap's ceiling may only fall. Deterministic, no access times.
+        name: contention (a new shared interface needs a split plan; caps and plans are kept)
+        # Compares staged hub policy with the branch base: a new file or listing entry needs a
+        # stated split plan, a cap's ceiling may only fall, and a plan stays until its entry is
+        # capped or retired. Deterministic, no access times.
         entry: python -B lib/tools/contention.py --staged
         language: python
         files: hub-budget\.toml$
