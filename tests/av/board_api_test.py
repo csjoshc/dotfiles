@@ -8,6 +8,7 @@ ticket goes through cmark. A test that uses the seed ends its agents itself befo
 """
 
 import json
+import os
 
 import pytest
 from avlib import kinds, registry
@@ -70,6 +71,27 @@ def test_board_json_holds_every_registered_repo(servers, tmp_path, monkeypatch):
     doc.write_text("# Doc\n")
     other = open_page(doc)
     assert page("GET", f"/p/{other}/board.json")[0] == 404
+
+
+def test_board_json_carries_each_boards_last_change(servers, tmp_path, monkeypatch):
+    """Each repo's entry says when its board last changed: the snapshot's mtime, which the refresh
+    moves. A board whose snapshot was never written says 0."""
+    seed = build(tmp_path, monkeypatch)
+    signed = _the_board()
+    stamps = {}
+    for index, repo in enumerate(seed.repos):
+        snapshot = paths.snapshot_path(paths.page_path(repo.project))
+        snapshot.parent.mkdir(parents=True, exist_ok=True)
+        if not snapshot.exists():
+            snapshot.write_text("")
+        stamp = 1_700_000_000.0 + index
+        os.utime(snapshot, (stamp, stamp))
+        stamps[repo.key] = stamp
+
+    status, _, body = page("GET", f"/p/{signed}/board.json", host=own_host(signed))
+
+    assert status == 200
+    assert {entry["key"]: entry["at"] for entry in json.loads(body)["repos"]} == stamps
 
 
 def test_a_second_board_json_costs_no_tracker_read(servers, tmp_path, monkeypatch):
