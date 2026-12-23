@@ -368,12 +368,20 @@ def answer(session: str, request: Any, option_id: str) -> Refusal | None:
     return None
 
 
-def release(session: str) -> int | Refusal:
+def release(session: str, *, expected: Agent | None = None) -> int | Refusal:
     """End a held session's process as `stop` does: the pid that ended."""
     agent = holding(session)
     if agent is None:
         return Refusal(f"no agent of this server holds {session}")
+    return _end_owner(agent, expected)
+
+
+def _end_owner(agent: Agent, expected: Agent | None) -> int | Refusal:
+    if expected is not None and agent is not expected:
+        return Refusal("the session owner changed")
     pid = agent.end()
+    if not agent.ended.is_set():
+        return Refusal("the agent has not exited")
     _forget(agent)
     agent._call(agent.on_change)
     return pid

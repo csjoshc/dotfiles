@@ -237,6 +237,7 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
     # from a linked worktree `project` would name another journal and the held count would read none.
     handed_issues = [i for i in data["issues"] if handed(i)]
     subject_home = _tracker_home(project) if handed_issues else project
+    data["project"] = str(project)
     data["delivery"] = {
         i["id"]: {"harness": harness(i), "subject": task_subject(subject_home, i["id"])}
         for i in handed_issues

@@ -1,7 +1,5 @@
-"""A task's session handed to a terminal: `hand_off` (Copy attach command) and `open_in_terminal` (Open)
-share one hand-off - record it, release the server's agent - and differ only in what they answer once it
-lands: the command `_attach` builds, which the panel puts on the clipboard, or what the caller's render
-makes of the run (landing's dispatch supplies the av-attach link, which the panel launches at once).
+"""The browser copies a run reference before confirming the handoff. The CLI resolves it only
+after release. Direct callers and Open get the resume command or link after the same release.
 Open answers no link where the hand-off could not be recorded or its agent not released: a link launched
 then would open a second writer on a held session.
 `reclaim` forgets a hand-off that was never pasted, once it is older than `runs.HANDOFF_AGED`.
@@ -17,13 +15,14 @@ from __future__ import annotations
 
 import re
 import shlex
+import weakref
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
 from avlib import procs, runs
 from avlib.acp import harnesses, supervisor
-from avlib.act.press import Answer, Press, Refused, bring_back, run_of
+from avlib.act.press import Answer, Press, Refused, beads, bring_back, claim, named, offered, release, run_of, show
 from avlib.board import state
 
 # A session id an attach command may name: the ids the harnesses give (UUIDs, `thread-...`), never a word a shell reads.
@@ -70,7 +69,16 @@ def _attach(run: runs.Run, row: harnesses.Harness, prompt: str = "") -> str:
     return "(cd '" + run.worktree.replace("'", "'\\''") + "' && " + resume + ")"
 
 
-def _release(project: Path, issue: dict, session: str) -> supervisor.Refusal | None:
+def _end_copy(session, owner):
+    if owner is None:
+        return supervisor.release(session)
+    expected = owner()
+    if expected is None:
+        return supervisor.Refusal("the session owner changed")
+    return supervisor.release(session, expected=expected)
+
+
+def _release(project: Path, issue: dict, session: str, owner=None) -> supervisor.Refusal | None:
     """Release the agent this server holds on `session`, and note which agent the hand-off released
     (`_RELEASED`): after the hand-off is recorded, so a look between the two finds the record with no
     released agent and marks nothing attached (a delay, never a false take-back). A
@@ -79,20 +87,13 @@ def _release(project: Path, issue: dict, session: str) -> supervisor.Refusal | N
     None, or why the agent was not released."""
     key = (str(project), issue["id"])
     if supervisor.holds(session):
-        pid = supervisor.release(session)
+        pid = _end_copy(session, owner)
         if isinstance(pid, supervisor.Refusal):
             return pid
         _RELEASED[key] = pid
     elif not state.handed(issue):
         _RELEASED.setdefault(key, 0)
     return None
-
-
-def _recorded(project: Path, bead: str) -> None:
-    """The marker outlives a restart: when it was written is kept beside it, so an aged hand-off can
-    be named. A failure here changes nothing the press did."""
-    if late := runs.hand_off(project, bead, datetime.now(UTC).isoformat()):
-        print(f"av: {bead}: when it was handed off was not kept ({late.said})", flush=True)
 
 
 def _aged(issue: dict, now: datetime | None = None) -> bool:
@@ -125,21 +126,35 @@ def reclaim(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     return Answer(True, f"The hand-off on {bead} was reclaimed: the board holds it again.")
 
 
-def _record_then_release(project: Path, issue: dict, run: runs.Run, cut: bool, word: str = "copied") -> Answer | None:
+def _begin(project: Path, issue: dict, cut: bool):
+    bead = issue["id"]
+    if runs.marks(issue).get(runs.HANDOFF_AT):
+        if failed := runs.forget(project, bead, [runs.HANDOFF_AT]):
+            return failed
+    return runs.mark(project, bead, runs.TERMINAL, CUT if cut else COPIED)
+
+
+def _publish(project: Path, bead: str, at: str) -> Answer | None:
+    # Publish the clipboard reference only after the session has no writer.
+    if runs.hand_off(project, bead, at or datetime.now(UTC).isoformat()):
+        return Answer(False, "Could not enable the attach command. Resume from the board.")
+    return None
+
+
+def _record_then_release(project: Path, issue: dict, run: runs.Run, cut: bool, word: str = "copied", *, at="", owner=None) -> Answer | None:
     """Record the hand-off, then release the agent it is of; an Answer says what stopped it, in `word`'s
     terms (copied, opened). The record comes first: a command bd would not record
     is one the panel may never copy, so its agent stays held."""
     bead = issue["id"]
     written = not state.handed(issue)
     if written:
-        refused = runs.mark(project, bead, runs.TERMINAL, CUT if cut else COPIED)
+        refused = _begin(project, issue, cut)
         if refused:
             # An unrecorded hand-off would leave the task Stopped while a TUI may write the session: a Resume would add a second writer.
             return Answer(False, f"The hand-off could not be recorded ({refused.said}), so nothing was {word} and its agent is still held.")
-        _recorded(project, bead)
-    held = _release(project, issue, run.session)
+    held = _release(project, issue, run.session, owner)
     if held is None:
-        return None
+        return _publish(project, bead, at) if written else None
     if written and (kept := runs.forget(project, bead, [runs.TERMINAL, runs.HANDOFF_AT])):
         # The task would read handed with its agent still running: two writers on one session.
         print(f"av: {bead}: its agent was not released and its hand-off could not be forgotten ({kept.said})", flush=True)
@@ -162,9 +177,7 @@ def _hand_off(project: Path, issue: dict, data: dict, press: Press,
     by neither: its marker says whether its turn was cut (`cut` carries the continue prompt/word), and
     an agent still held is released before either answer, so neither answer can open a second writer.
 
-    A hand-off that could not be recorded or released leaves its agent held. Copy attach command then
-    answers the command to copy by hand once no agent is held; Open refuses with the reason instead:
-    in doubt, no link."""
+    A hand-off that could not be recorded or released leaves its agent held. Neither action returns a launch command on failure."""
     bead = press.bead
     why = state.no_terminal(issue, data)
     if why:
@@ -189,9 +202,7 @@ def _hand_off(project: Path, issue: dict, data: dict, press: Press,
         return restored
     stopped = _record_then_release(project, issue, run, cut, "opened" if opened else "copied")
     if stopped:
-        if opened or supervisor.holds(run.session):
-            return stopped
-        return Answer(False, f"{stopped.said} The command, to copy by hand: {rendered}")
+        return stopped
     return Answer(True, rendered)
 
 
@@ -207,3 +218,86 @@ def open_in_terminal(project: Path, issue: dict, data: dict, press: Press,
     by landing's dispatch so this module reads no attach module), so the terminal it opens is the only
     writer. Where the hand-off cannot land, no link is answered."""
     return _hand_off(project, issue, data, press, render, opened=True)
+
+
+# One outstanding copy per task. A newer prepare supersedes a lost clipboard response.
+_COPIES: dict[tuple[Path, str], tuple] = {}
+
+
+def clipboard(project: Path, task: object, copy: object) -> dict:
+    bead = named(task)
+    if not claim(project, bead, "terminal"):
+        raise Refused("Another copy is in progress.")
+    try:
+        issue, data = offered(project, bead, "terminal")
+        return _copy(project, issue, data, copy)
+    finally:
+        release(project, bead, "terminal")
+
+
+def _resumable(issue: dict, data: dict) -> runs.Run:
+    run = runs.read(issue)
+    if not run or not _SESSION_ID.fullmatch(run.session) or state.no_terminal(issue, data):
+        raise Refused("No resumable session. Refresh the card.")
+    return run
+
+
+def _identity(agent, session):
+    if agent:
+        return weakref.ref(agent)
+    return None if supervisor.holds(session) else _no_owner
+
+
+def _copy(project: Path, issue: dict, data: dict, copy: object) -> dict:
+    bead = issue["id"]
+    run = _resumable(issue, data)
+    key = project, bead
+    owner = _identity(supervisor.holding(run.session), run.session)
+    if state.handed(issue):
+        return _recopy(project, issue, copy, run)
+    if copy == "prepare":
+        at = datetime.now(UTC).isoformat()
+        _COPIES[key] = (at, run, owner)
+        return {"done": True, "said": runs.attach_command(str(project), bead, run, at), "confirm": at}
+    if _COPIES.get(key) != (copy, run, owner):
+        raise Refused("The session changed. Retry Copy.")
+    del _COPIES[key]
+    try:
+        return _confirm(project, issue, run, copy, owner)
+    finally:
+        show(project)
+
+
+def _recopy(project: Path, issue: dict, copy: object, run: runs.Run) -> dict:
+    at = runs.marks(issue).get(runs.HANDOFF_AT)
+    if copy != "prepare" or not at or supervisor.holds(run.session) or runs.marker(issue) not in (COPIED, CUT):
+        raise Refused("Check the existing handoff before copying again.")
+    return {"done": True, "said": runs.attach_command(str(project), issue["id"], run, at)}
+
+
+def _no_owner():
+    return None
+
+
+def _confirm(project, issue, run, at, owner):
+    restored = bring_back(project, run)
+    if isinstance(restored, Answer):
+        raise Refused(restored.said)
+    cut = (supervisor.status(run.session) or {}).get("status") in _TURN
+    stopped = _record_then_release(project, issue, run, cut, at=at, owner=owner)
+    return {"done": stopped is None, "said": stopped.said if stopped else ""}
+
+
+def pasted_command(project: Path, bead: str, ticket: str) -> tuple[Path, str] | None:
+    """Resolve only the confirmed run. Reclaim, resume and a new run invalidate the command."""
+    issue = beads(project).get(named(bead), {})
+    marker = runs.marker(issue)
+    at = runs.marks(issue).get(runs.HANDOFF_AT)
+    run = runs.read(issue)
+    if not run or not at or marker not in (CUT, COPIED) or runs.attach_id(run, at) != ticket:
+        return None
+    row = harnesses.HARNESSES.get(state.harness(issue))
+    if not row or not row.resume:
+        return None
+    command = _attach(run, row, CONTINUE_TEXT if marker == CUT else "")
+    return (Path(run.worktree), command) if command else None

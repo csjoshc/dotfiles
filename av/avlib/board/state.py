@@ -333,7 +333,7 @@ ACTIONS = {
     "terminal": (
         "Copy attach command",
         "Copies the command that continues this conversation in the agent's own TUI, in its worktree: paste it in "
-        "any terminal. The board lets go of the conversation first, so only that terminal writes it, and the task "
+        "a terminal on the board host after Copy succeeds. The board then releases its agent and the task "
         "shows Handed to a terminal until Resume takes it back.",
     ),
     "stop": ("Stop", "Interrupts the agent's turn and ends it. The worktree, branch and any PR stay. The task shows Stopped."),

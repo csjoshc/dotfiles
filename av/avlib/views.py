@@ -131,7 +131,7 @@ def line(agent: dict | None) -> str:
     return _cut(f"{verb} {text}".rstrip() if verb else text)
 
 
-def _handoff(i: dict) -> dict | None:
+def _handoff(i: dict, data: dict) -> dict | None:
     """The hand-off a task carries for the drawer: when it was recorded, how many seconds ago (None
     when no time was kept), and whether it is aged, meaning old enough to reclaim and not yet seen
     taken up by a terminal. None for a task not handed off."""
@@ -140,8 +140,11 @@ def _handoff(i: dict) -> dict | None:
         return None
     age = runs.handoff_age(i)
     unpasted = marks[runs.TERMINAL] in (runs.COPIED, runs.CUT)
-    return {"at": marks.get(runs.HANDOFF_AT, ""), "age": age,
-            "aged": unpasted and (age is None or age >= runs.HANDOFF_AGED)}
+    at = marks.get(runs.HANDOFF_AT, "")
+    hand = {"at": at, "age": age, "aged": unpasted and (age is None or age >= runs.HANDOFF_AGED)}
+    if unpasted and at and data.get("project") and (run := runs.read(i)):
+        hand["command"] = runs.attach_command(data["project"], i["id"], run, at)
+    return hand
 
 
 def task_view(i: dict, data: dict, repo_key: str) -> dict:
@@ -149,7 +152,7 @@ def task_view(i: dict, data: dict, repo_key: str) -> dict:
     bead = i["id"]
     name = state.task_state(i, data)
     column = "working" if name == "stopped" and state.handed(i) else COLUMNS[name]
-    hand = _handoff(i)
+    hand = _handoff(i, data)
     if hand and (sent := data.get("delivery", {}).get(bead)):
         via = sent.get("harness", "")
         hand = hand | {"channel": _CHANNELS.get(via, via)}
