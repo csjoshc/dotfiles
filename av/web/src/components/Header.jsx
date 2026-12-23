@@ -83,6 +83,16 @@ function useFolded(row) {
   return folded;
 }
 
+// How old the board is: each repo's snapshot mtime is when its board last changed, and the oldest
+// one is shown, so one repo left behind is not hidden by a fresher one. Quiet text, not a warning:
+// a healthy board with nothing to say is old too.
+const ageSaid = (seconds) => {
+  if (seconds < 90) return "just now";
+  if (seconds < 3600) return `${Math.round(seconds / 60)}m ago`;
+  if (seconds < 86400) return `${Math.round(seconds / 3600)}h ago`;
+  return `${Math.round(seconds / 86400)}d ago`;
+};
+
 // What the attention count says as it changes, for the live region: the badge is a mark, this is
 // the sentence a screen reader hears when findings arrive or leave.
 const attentionSaid = (count, urgent) => {
@@ -91,7 +101,7 @@ const attentionSaid = (count, urgent) => {
   return urgent ? `${findings}, ${urgent} now` : findings;
 };
 
-export function Header({ state, dispatch, down = false, stale = false }) {
+export function Header({ state, dispatch, down = false, stale = false, now = Date.now() }) {
   const nowhere = state.repos.length === 0;
   const row = useRef(null);
   const folded = useFolded(row);
@@ -99,6 +109,7 @@ export function Header({ state, dispatch, down = false, stale = false }) {
   const ungrouped = state.view !== "board";
   const attention = attentionCount(state);
   const urgent = urgentCount(state);
+  const written = state.repos.map((repo) => repo.at).filter(Boolean);
   const secondary = (
     <>
       <AlertsTool state={state} dispatch={dispatch} />
@@ -109,6 +120,11 @@ export function Header({ state, dispatch, down = false, stale = false }) {
     <div id="app-header" ref={row} data-folded={folded || undefined}>
       <RestartNotices restart={state.restart} serving={state.serving} />
       <StalenessNotices down={down} stale={stale} />
+      {written.length > 0 && (
+        <span id="board-age" className="header-notice" title="When the board last changed">
+          updated {ageSaid(Math.max(0, now / 1000 - Math.min(...written)))}
+        </span>
+      )}
       <div className="seg" role="group" aria-label="View">
         {VIEWS.map(([view, label, tip]) => (
           <Tool
