@@ -14,9 +14,9 @@ const board = (findings = [], error = "") => ({
   epics: [],
   rules,
 });
-const draw = (actions) => {
+const draw = (actions, now = 0) => {
   const state = actions.reduce(reducer, initialState());
-  return render(<Header state={state} dispatch={vi.fn()} tasks={state.tasks} now={0} />);
+  return render(<Header state={state} dispatch={vi.fn()} tasks={state.tasks} now={now} />);
 };
 const groups = (container) =>
   ["none", "epic"].map((group) => container.querySelector(`#group-switch-${group}`));
@@ -126,6 +126,20 @@ describe("Header", () => {
     ]));
     expect(container.querySelector("#restart-pending")).toBeNull();
     expect(container.querySelector("#restart-failed").textContent).toContain("it did not start");
+  });
+
+  it("says how old the oldest board is, and nothing when no board has been written", () => {
+    const at = 1_700_000_000;
+    const repos = [
+      { key: "r1", name: "fresh", error: "", findings: [], at: at + 600 },
+      { key: "r2", name: "old", error: "", findings: [], at },
+    ];
+    const { container, unmount } = draw([snapshot({ ...board(), repos })], (at + 3 * 3600) * 1000);
+    // The oldest board is the one shown: a fresher repo must not hide a stale one.
+    expect(container.querySelector("#board-age").textContent).toBe("updated 3h ago");
+    unmount();
+    const plain = draw([snapshot(board())]);
+    expect(plain.container.querySelector("#board-age")).toBeNull();
   });
 
   it("creates ResizeObserver once and does not recreate it across store re-renders", () => {
