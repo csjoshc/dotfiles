@@ -248,3 +248,32 @@ def test_stale_confirmation_and_failed_release_cannot_enable_paste(tracker, host
     assert not answer["done"] and supervisor.holds(session)
     assert "av_terminal" not in meta(tracker, bead)
     assert handoff.pasted_command(project, bead, shlex.split(next_copy["said"])[-1]) is None
+
+
+def test_attach_checks_ownership_and_excludes_a_second_paste(tracker, host, monkeypatch):
+    import av
+
+    project = tracker.project
+    bead = tracker.bd.create("one task")
+    assert step(project, "start", bead).done
+    plan = handoff.clipboard(project, bead, "prepare")
+    assert handoff.clipboard(project, bead, plan["confirm"])["done"]
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(av.sys, "argv", shlex.split(plan["said"]))
+    monkeypatch.setattr(av, "api_get", lambda path: {bead: {"status": "working"}})
+    with pytest.raises(SystemExit) as refusal:
+        av.main()
+    assert refusal.value.code == 1
+    monkeypatch.setattr(av, "api_get", lambda path: {})
+
+    def launch(argv):
+        with pytest.raises(SystemExit) as busy:
+            av.main()
+        assert busy.value.code == 1
+        assert meta(tracker, bead)["av_session"] in argv[-1]
+        return 0
+
+    monkeypatch.setattr(av.subprocess, "call", launch)
+    with pytest.raises(SystemExit) as attached:
+        av.main()
+    assert attached.value.code == 0

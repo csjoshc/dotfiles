@@ -753,13 +753,16 @@ def _tb_attach(args: argparse.Namespace) -> None:
             die("Handoff unavailable. Check the board and retry Copy attach command.")
         worktree, command = ready
         # Be visible to Resume before the final check. Hold the lock throughout the terminal.
-        os.chdir(worktree)
-        with (core.state_dir() / f"attach-{args.ticket}.lock").open("a") as lock:
+        lock = os.open(worktree, os.O_RDONLY | os.O_DIRECTORY)
+        try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            os.fchdir(lock)
             agents = api_get("/api/tasks?" + urllib.parse.urlencode({"project": str(project)}))
             if args.id in agents or ready != pasted_command(project, args.id, args.ticket):
                 die("The session changed. Check the board before attaching.")
             raise SystemExit(subprocess.call(["/bin/sh", "-c", command]))
+        finally:
+            os.close(lock)
     except (OSError, ValueError, RuntimeError) as error:
         die(f"Cannot attach. Check the board and retry Copy attach command ({error}).")
 

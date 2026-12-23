@@ -142,9 +142,13 @@ def _handoff(i: dict, data: dict) -> dict | None:
     unpasted = marks[runs.TERMINAL] in (runs.COPIED, runs.CUT)
     at = marks.get(runs.HANDOFF_AT, "")
     hand = {"at": at, "age": age, "aged": unpasted and (age is None or age >= runs.HANDOFF_AGED)}
-    if unpasted and at and data.get("project") and (run := runs.read(i)):
-        hand["command"] = runs.attach_command(data["project"], i["id"], run, at)
-    return hand
+    return hand | _attach_field(i, data.get("project"), at, unpasted)
+
+
+def _attach_field(issue: dict, project: str | None, at: str, unpasted: bool) -> dict:
+    if unpasted and at and project and (run := runs.read(issue)):
+        return {"command": runs.attach_command(project, issue["id"], run, at)}
+    return {}
 
 
 def task_view(i: dict, data: dict, repo_key: str) -> dict:
