@@ -503,3 +503,17 @@ def test_server_stop_signals_av_symlink_server_pid(monkeypatch, capsys):
     assert not pidfile.exists()
     assert capsys.readouterr().out == "stopped\n"
 
+
+
+def test_threads_names_the_versions_serving_at_once(monkeypatch, capsys):
+    """A handover leaves two versions serving: the listing says so once, before any row."""
+    monkeypatch.setattr(av, "ensure", lambda: None)
+    monkeypatch.setattr(av, "api_get", lambda path: {"threads": [], "serving": ["aaaa1111", "bbbb2222"]})
+    av.cmd_threads(Namespace(action=None, page=None))
+    assert capsys.readouterr().out == (
+        "pages are served by 2 versions (aaaa1111, bbbb2222); reload them before acting\n"
+    )
+    # One version serving is the ordinary case, and says nothing.
+    monkeypatch.setattr(av, "api_get", lambda path: {"threads": [], "serving": ["aaaa1111"]})
+    av.cmd_threads(Namespace(action=None, page=None))
+    assert capsys.readouterr().out == ""
