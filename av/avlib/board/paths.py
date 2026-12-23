@@ -50,6 +50,11 @@ def lock_path(top: Path) -> Path:
     return top.joinpath(*DIR, "watch.lock")
 
 
+def watch_log_path(top: Path) -> Path:
+    """The watcher process's output, beside its lock: status names it so a stuck board can be read."""
+    return top.joinpath(*DIR, "watch.log")
+
+
 def snapshot_path(path: Path) -> Path:
     return path.with_name("snapshot.txt")
 
