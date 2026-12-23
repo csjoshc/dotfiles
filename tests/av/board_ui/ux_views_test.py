@@ -342,3 +342,15 @@ def test_a_graph_that_fits_nearly_whole_is_fitted_without_asking(board_at):
     assert _js(page, f"{head}.innerText") == "Not linked to another task"
     assert _js(page, f"getComputedStyle({head}).textTransform") == "none"
 
+
+
+def test_the_list_is_a_grid_and_a_space_press_opens_the_row(board_at):
+    """The table is a grid with a name, and a row, which is the tab stop, opens on Space as on Enter."""
+    page, _seed = _list(board_at)
+    assert _js(page, "document.querySelector('#list-table').getAttribute('role')") == "grid"
+    assert _js(page, "document.querySelector('#list-table').getAttribute('aria-label')") == "Tasks"
+    task = _tasks()[0]
+    wait_for(lambda: _in_page(page, f"row-{task['short']}"), "the row")
+    _js(page, f"document.getElementById('row-{task['short']}').focus()")
+    page("press", "Space")
+    wait_for(lambda: _in_page(page, f"drawer-{task['short']}"), "the drawer")

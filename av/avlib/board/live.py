@@ -20,7 +20,7 @@ from typing import IO
 from avlib import atomic, sweep
 from avlib.board import inputs
 from avlib.board.inputs import collect
-from avlib.board.paths import DIR, lock_path, page_path, snapshot_path
+from avlib.board.paths import lock_path, page_path, snapshot_path, watch_log_path
 from avlib.board.repos import RECORD
 from avlib.board.state import handed
 
@@ -160,7 +160,7 @@ def ensure_watcher(top: Path) -> None:
         return
     import runtime  # av/runtime.py, beside av.py, which put av/ on the path
 
-    with (top.joinpath(*DIR) / "watch.log").open("a") as log:
+    with watch_log_path(top).open("a") as log:
         # On the server's interpreter (runtime.interpreter), so its bd and gh reads match the server's.
         subprocess.Popen(
             [runtime.interpreter(), str(Path(__file__).resolve().parents[2] / "av.py"), "board", "--watch", str(top)],

@@ -59,6 +59,9 @@ const ago = (value, now) => {
 const Table = ({ context, style, ...props }) => (
   <table
     id="list-table"
+    // A grid, because its rows are the tab stops and take keys; its name is what the view shows.
+    role="grid"
+    aria-label="Tasks"
     aria-rowcount={context.count + 1}
     style={{ ...style, "--list-id": context.idWidth, "--list-state": context.stateWidth && `${context.stateWidth}px` }}
     {...props}
@@ -121,13 +124,18 @@ const Row = ({ item: entry, context: { dispatch, selected, heads, fold }, ...pro
     dispatch(openDrawer(task.uid));
   };
   const keyed = (event) => {
-    if (event.key === "Enter") open();
+    // A row is the tab stop, so it takes what a button takes: Space must not scroll the page instead.
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      open();
+    }
   };
   return (
     <tr
       id={`row-${task.short}`}
       className="list-row"
       data-selected={selected === task.uid || undefined}
+      aria-selected={selected === task.uid || undefined}
       aria-rowindex={Number(props["data-index"]) + 2}
       tabIndex={0}
       onClick={open}

@@ -416,8 +416,12 @@ def test_a_question_being_typed_on_a_passage_is_still_on_it_after_the_page_loads
     call(riddle, "Ask")
     riddle.page("type", FIELD, "Half a question")
     riddle.wait(f'{KEPT_TEXT} === "Half a question"', "the typed text to be kept")
+    # The caret is put mid-word, so only a kept place brings the field back focused on it.
+    riddle.js(f'(() => {{ const field = document.querySelector("{FIELD}"); field.focus(); field.setSelectionRange(4, 4); }})()')
     reload(riddle)
     assert typed(riddle) == "Half a question"
+    wait_for(lambda: riddle.js(f'document.activeElement === document.querySelector("{FIELD}")') is True, "the field to hold the focus")
+    assert riddle.js(f'document.querySelector("{FIELD}").selectionStart') == 4
     assert riddle.js('document.querySelector("#rd-bar-about").textContent') == "On: “p50 latency dropped”"
 
 
