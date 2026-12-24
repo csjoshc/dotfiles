@@ -88,7 +88,7 @@
   text-align: left;
   cursor: pointer;
 }
-.graph-node[aria-pressed="true"] {
+.graph-node[aria-selected="true"] {
   outline: 2px solid var(--accent);
 }
 /* Dimming takes the border and the fill down, never the words: a dimmed node's text keeps its

@@ -295,6 +295,8 @@ export function GraphView({ state, dispatch, tasks: all }) {
         <div className="graph-canvas" style={{ width: canvas.width * scale, height: canvas.height * scale }}>
           <div
             className="graph-plane"
+            role="grid"
+            aria-label="Task graph"
             style={{ width: canvas.width, height: canvas.height, transform: scale < 1 ? `scale(${scale})` : undefined }}
           >
             <svg
@@ -336,9 +338,10 @@ export function GraphView({ state, dispatch, tasks: all }) {
                   key={node.task.uid}
                   type="button"
                   id={`node-${node.task.short}`}
+                  role="gridcell"
                   className={spot && spot !== node.task.uid ? "graph-node graph-dim" : "graph-node"}
                   data-state={node.task.state}
-                  aria-pressed={selected === node.task.uid}
+                  aria-selected={selected === node.task.uid}
                   aria-describedby={said ? `waits-${node.task.short}` : undefined}
                   style={{ left: where.x, top: where.y, width: where.w, height: NODE_H }}
                   title={node.task.title}

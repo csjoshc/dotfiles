@@ -354,3 +354,24 @@ def test_the_list_is_a_grid_and_a_space_press_opens_the_row(board_at):
     _js(page, f"document.getElementById('row-{task['short']}').focus()")
     page("press", "Space")
     wait_for(lambda: _in_page(page, f"drawer-{task['short']}"), "the drawer")
+
+
+def test_a_board_card_and_a_graph_node_open_on_space(board_at):
+    """A board card is a button and a graph node a gridcell; Space opens either, as Enter does."""
+    page, _seed = board_at()
+    task = _tasks()[0]
+    wait_for(lambda: _in_page(page, f"card-{task['short']}"), "the card")
+    assert _js(page, f"document.getElementById('card-{task['short']}').getAttribute('role')") == "button"
+    _js(page, f"document.getElementById('card-{task['short']}').focus()")
+    page("press", "Space")
+    wait_for(lambda: _in_page(page, f"drawer-{task['short']}"), "the drawer's card")
+    page("press", "Escape")
+    page("click", "#view-switch-graph")
+    wait_for(lambda: _js(page, "document.querySelector('.graph-node') !== null"), "a graph node")
+    assert _js(page, "document.querySelector('.graph-plane').getAttribute('role')") == "grid"
+    assert _js(page, "document.querySelector('.graph-plane').getAttribute('aria-label')") == "Task graph"
+    assert _js(page, "document.querySelector('.graph-node').getAttribute('role')") == "gridcell"
+    short = _js(page, "document.querySelector('.graph-node').id.slice('node-'.length)")
+    _js(page, f"document.getElementById('node-' + {json.dumps(short)}).focus()")
+    page("press", "Space")
+    wait_for(lambda: _in_page(page, f"drawer-{short}"), "the node's drawer")
