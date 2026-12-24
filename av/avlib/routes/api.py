@@ -44,6 +44,22 @@ def _query(qs: dict[str, list[str]], name: str) -> str:
     return qs[name][0]
 
 
+def _pending(subject: str) -> list[dict[str, Any]]:
+    """A thread's unfinished requests, with its note's waiting thoughts reconciled to them first.
+
+    A note's waiting thoughts are the other half of this list: put back a wait the thread still
+    has, and clear one whose request ended, here rather than only at a restart. A subject that is
+    no file on disk, or has no thoughts file, is left as it stands."""
+    requests = deliver.pending(subject)
+    note = Path(subject)
+    if note.is_file():
+        try:
+            riddle.acts.reconcile(note, {request["id"] for request in requests})
+        except (core.Refused, OSError) as refused:
+            print(f"av: could not reconcile the thoughts of {note.name}: {refused}", flush=True)
+    return requests
+
+
 class Api(Handler):
     def _ok(self, data: Any) -> None:
         self.send_response(200)
@@ -70,7 +86,7 @@ class Api(Handler):
         if parsed.path == "/health":
             return self._ok({"ok": True, "version": VERSION})
         if parsed.path == "/api/pending":
-            return self._ok({"requests": deliver.pending(deliver.thread_of({name: values[0] for name, values in qs.items()}))})
+            return self._ok({"requests": _pending(deliver.thread_of({name: values[0] for name, values in qs.items()}))})
         if parsed.path == "/api/agents":
             block = qs.get("block", [""])[0]
             data = registry.load()
