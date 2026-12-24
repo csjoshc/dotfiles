@@ -70,7 +70,8 @@ class Api(Handler):
         if parsed.path == "/health":
             return self._ok({"ok": True, "version": VERSION})
         if parsed.path == "/api/pending":
-            return self._ok({"requests": deliver.pending(deliver.thread_of({name: values[0] for name, values in qs.items()}))})
+            subject = deliver.thread_of({name: values[0] for name, values in qs.items()})
+            return self._ok({"requests": riddle.pending(subject)})
         if parsed.path == "/api/agents":
             block = qs.get("block", [""])[0]
             data = registry.load()

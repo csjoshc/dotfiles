@@ -24,9 +24,9 @@ thoughts a page is sent, in an answer or an event, hold the addresses of images 
 `thought` answers the agent's command keeps the SVG.
 
 Every write that worked is told to the note's open pages: a `thoughts` event that holds what `show`
-answers, as a page is sent it. The note's lock is held only by the write itself and by the check and
-send of an event: the render, the quote search, the reads of av's registry and a turn's delivery are
-done outside it, so a slow one holds no other writer. An event is sent only while the thoughts file
+answers, as a page is sent it. A filing and a pending read each hold the note lock across both
+stores. Rendering, quote search and delivery to the session run outside it, so a slow one holds
+no other writer. An event is sent only while the thoughts file
 is still at the revision it shows (`_tell`), so two writes cannot reach a page in the other order: a
 newer write tells its own. A riddle note's `doc` event is checked the same way, so the thoughts it
 brings are never older than the ones a page already has. A plain doc's event brings none, and takes
@@ -130,6 +130,56 @@ def replay(row: str, q: queue.Queue) -> None:
             # Marked, so a page that has not dropped yet keeps to its own read: this is a resync for
             # one that reconnected, not a second source on the first load (shell.js drops it there).
             q.put_nowait(("thoughts", {**sent, "replay": True}))
+
+
+def _requests(subject: str, spellings: list[str]) -> list[dict[str, Any]]:
+    # Every spelling has a journal. Only the Riddle calls share the note's thoughts.
+    rows = {row["id"]: row for row in deliver.pending(subject)}
+    for other in spellings:
+        if other != subject:
+            for row in deliver.pending(other):
+                if row["kind"] == "riddle":
+                    rows.setdefault(row["id"], row)
+    return list(rows.values())
+
+
+def _reconcile(note: Path) -> tuple[list[dict[str, Any]], bool]:
+    with store.locked(note):
+        # Even during the startup sweep, a new page may have filed under another spelling.
+        spellings = riddle_subject.spellings(str(note), riddle_subject.Known.now())
+        requests = _requests(str(note), spellings)
+        changed, settled = acts.reconcile(note, (row["id"] for row in requests))
+    return [row for row in requests if row["kind"] != "riddle" or row["id"] not in settled], changed
+
+
+def reconcile_at_start(note: Path) -> None:
+    """Repair the same waits at startup without rendering or sending an event."""
+    try:
+        if note.name and store.path(note).is_file():
+            _reconcile(note)
+    except (core.Refused, OSError) as refused:
+        print(f"av: could not reconcile the thoughts of {note.name}: {refused}")
+
+
+def pending(subject: str) -> list[dict[str, Any]]:
+    """List the thread's unfinished requests and repair the waits that guard a thought's actions."""
+    note = Path(subject)
+    if not note.is_absolute() or not note.name or not store.path(note).is_file():
+        return deliver.pending(subject)
+    try:
+        raw = acts.read_note(note)
+        if riddle_sent.layout(raw) != "riddle":
+            return deliver.pending(subject)
+        requests, changed = _reconcile(note)
+    except (core.Refused, OSError) as refused:
+        print(f"av: could not reconcile the thoughts of {note.name}: {refused}")
+        return deliver.pending(subject)
+    if changed:
+        try:
+            _tell(note, subject, acts.show(note, raw=raw))
+        except (core.Refused, OSError) as refused:
+            print(f"av: could not show the repaired thoughts of {note.name}: {refused}")
+    return requests
 
 
 def _close(subject: str, request: str) -> None:
@@ -295,8 +345,12 @@ def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:
     requests = [_request(call) for call in body["calls"]]
     kinds.check(requests)
     try:
-        shown = acts.file_turn(note, [_asked(call) for call in body["calls"]])
-        filed = deliver.submit_requests(subject, requests)
+        write = acts.prepare_turn(note, [_asked(call) for call in body["calls"]])
+        # Pending must never see a new wait before its request reaches the journal.
+        with store.locked(note):
+            shown = write()
+            entries = deliver.file_requests(subject, requests)
+        filed = deliver.send_filed(subject, entries)
         # Delivery's receipt predates the flush, so read the status after posting.
         now = threads.Thread(subject).requests
         filed["requests"] = [
