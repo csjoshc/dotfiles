@@ -6,7 +6,7 @@
 // own bead heads its lane and is in no column, so it is counted nowhere. Clear, shown while something is
 // filtered, empties the text and every select at once; Restore, shown while Needs you has layered on
 // them, puts back the filters and text from before that press.
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Select } from "@base-ui/react/select";
 import { columnsOf } from "../rules.js";
 import { parseQuery } from "../state/query.js";
@@ -118,8 +118,20 @@ export function FilterBar({ state, dispatch, tasks, facets: given, now }) {
       ([field, value]) => value && !(field === "repo" && state.repos.length === 1 && state.repos[0].key === value),
     ) || Boolean(state.query);
   const { facets, count } = useCards(state, tasks, given, now);
+  // At a phone's width the bar is a sheet behind this press (FilterBar.css); wider, it stands open.
+  const [sheet, setSheet] = useState(false);
   return (
-    <div id="filter-row">
+    <div id="filter-row" className={sheet ? "sheet-open" : undefined}>
+      <button
+        type="button"
+        id="filter-sheet-toggle"
+        className="filter-sheet-toggle"
+        aria-expanded={sheet}
+        aria-controls="filter-bar"
+        onClick={() => setSheet((was) => !was)}
+      >
+        Filters{filtered ? " on" : ""}
+      </button>
       <div id="filter-bar">
         <input
           ref={input}
@@ -151,6 +163,14 @@ export function FilterBar({ state, dispatch, tasks, facets: given, now }) {
             Restore
           </button>
         )}
+        <button
+          type="button"
+          id="filter-sheet-close"
+          className="filter-sheet-close"
+          onClick={() => setSheet(false)}
+        >
+          Done
+        </button>
         {filtered && (
           <button
             type="button"

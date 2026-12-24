@@ -159,7 +159,7 @@ function Column({ col, dispatch, chain, linked, selected, relating, scrollParent
     </p>
   );
   return (
-    <div className={`col-wrap${rail ? " rail" : ""}`}>
+    <div className={`col-wrap${rail ? " rail" : ""}`} data-col={key}>
       {headed && <ColumnHead colKey={key} colId={colId} count={count} rail={rail} />}
       <div className={`col${key === "done" && !unfolded ? " folded" : ""}`} id={colId} data-col={key} ref={own}>
         {(addTask || caption) && (

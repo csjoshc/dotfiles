@@ -235,6 +235,10 @@ function Cells(_index, entry, { repos, epics, now, several, dispatch, allByUid }
       </td>
       <td className="list-title" title={task.title}>
         {task.title}
+        {/* A phone's second line (ListView.css): the epic, agent and age the hidden cells hold. */}
+        <span className="list-sub">
+          {epics.get(task.epic) ?? "No epic"} · {task.agent?.harness ?? "no agent"} · {ago(task.updated, now)}
+        </span>
       </td>
       <LabelsCell task={task} />
       {several && <td>{repos.get(task.repo) ?? task.repo}</td>}
