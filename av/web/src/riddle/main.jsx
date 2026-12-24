@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 import { api, areThoughts, inTurn } from "../../../client/riddle/api.js";
-import { kept, migrate, noteKey } from "../../../client/riddle/drafts.js";
+import { kept, migrate, noteKey, prune } from "../../../client/riddle/drafts.js";
 import { initial, reduce, store } from "../../../client/riddle/state.js";
 import * as words from "../../../client/riddle/words.js";
 import { Bar } from "./Bar.jsx";
@@ -128,9 +128,9 @@ function start() {
   const storage = heldStorage();
   if (storage) {
     migrate(storage, `av-riddle:${base}`, key);
-    // Nothing is pruned: no persisted note list exists, and open pages or bound sessions would
-    // lose the drafts of an existing note with neither. A resolve endpoint or note-id registry
-    // would make pruning safe; until then every note-keyed entry is kept.
+    // The caps carry every note av keeps (open pages and bound sessions, plus this one): keys of
+    // notes not among them are orphans. An older server sends no list, and nothing is pruned then.
+    if (Array.isArray(limits.notes) && limits.notes.length) prune(storage, limits.notes);
   }
   const held = store(reduce, initial());
   // One request of the page's own at a time, each answer saying the `gen` it went out at.
