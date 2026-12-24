@@ -278,7 +278,14 @@ def none(note: Path, request: str) -> dict[str, Any]:
 
 
 def file_turn(note: Path, calls: list[Any], *, at: str | None = None) -> dict[str, Any]:
-    """A turn of mine, sent at `at`, None or "" for now. A quote that is in the note is filed as the note
+    """Write the turn immediately when there is no journal to update alongside it."""
+    return prepare_turn(note, calls, at=at)()
+
+
+def prepare_turn(note: Path, calls: list[Any], *, at: str | None = None) -> Callable[[], dict[str, Any]]:
+    """Render and locate quotes now so the returned write can run inside the journal transaction.
+
+    A turn of mine, sent at `at`, None or "" for now. A quote that is in the note is filed as the note
     has it, with its lines there: where its words stand more than once, as they are at the place the
     call's prefix stands before. One that is not is filed with the quote and lines the call came
     with, and so is one whose words in the note are more than a stored quote holds: the turn is not
@@ -296,7 +303,11 @@ def file_turn(note: Path, calls: list[Any], *, at: str | None = None) -> dict[st
 
     searched = isinstance(calls, list) and len(calls) <= kinds.TURN_CAP
     found = [place(call) for call in calls] if searched else None
-    return _write(note, blocks, lambda data: thoughts.filed(data, calls, found, at=_when(at)))
+
+    def write() -> dict[str, Any]:
+        return _write(note, blocks, lambda data: thoughts.filed(data, calls, found, at=_when(at)))
+
+    return write
 
 
 def press(note: Path, thought_id: int, act: str, rev: str | None = None) -> dict[str, Any]:
@@ -333,19 +344,29 @@ def reconciled(data: dict[str, Any], unfinished: Iterable[str]) -> dict[str, Any
     return data
 
 
-def reconcile(note: Path, unfinished: Iterable[str]) -> bool:
+def _settled(data: dict[str, Any]) -> set[str]:
+    # After reconciliation, a live request without a wait was answered or declined before the journal closed.
+    return {
+        message["request"]
+        for thought in data["thoughts"]
+        for message in thought["messages"]
+        if message["by"] == "you" and "request" in message and not message.get("waiting")
+    }
+
+
+def reconcile(note: Path, unfinished: Iterable[str]) -> tuple[bool, set[str]]:
     """Clear each wait the note's thread no longer has under way, or put back one it lost, and answer
-    whether the thoughts file changed.
+    whether the file changed and which requests no longer wait.
 
     Nothing is shown, so the note's words are not read: only its thoughts and the thread's request ids
     matter. A note with no thoughts file is left as it is, and so is one whose file av cannot take:
     that refusal is the caller's to say.
     """
     if not store.path(note).exists():
-        return False
+        return False, set()
     before = store.revision(note)
-    _, rev = store.write(note, lambda held: reconciled(_kept(note, held), unfinished))
-    return rev != before
+    data, rev = store.write(note, lambda held: reconciled(_kept(note, held), unfinished))
+    return rev != before, _settled(data)
 
 
 def exported(note: Path, with_thoughts: bool) -> str:

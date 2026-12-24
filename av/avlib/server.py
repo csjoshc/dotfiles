@@ -46,8 +46,7 @@ from avlib.acp import client, supervisor
 from avlib.act import hooks, refresher
 from avlib.act.lifecycle import reattach
 from avlib.board import paths, repos
-from avlib.riddle import acts
-from avlib.routes import api, board_stream, common, doc_edit, frame, shell
+from avlib.routes import api, board_stream, common, doc_edit, frame, riddle, shell
 from avlib.routes.common import VERSION
 
 # Stale state is reaped after this: a page of a removed file can never render again, and
@@ -199,14 +198,6 @@ def board_loop() -> None:
             _logged("the live boards read", live_round)
 
 
-def _reconciled(note: Path, thread: threads.Thread) -> None:
-    """Reconcile one note's thoughts, and say it in the log if it cannot: one file must not stop the sweep."""
-    try:
-        acts.reconcile(note, {request.id for request in thread.unfinished()})
-    except (core.Refused, OSError) as refused:
-        print(f"av: could not reconcile the thoughts of {note.name}: {refused}")
-
-
 def sweep_interrupted() -> int:
     """Mark requests left `working` by a crashed server as interrupted, and reconcile each riddle
     note's thoughts with what its thread still has under way: a thought waiting on a request that
@@ -220,11 +211,10 @@ def sweep_interrupted() -> int:
         except (core.Refused, OSError):
             continue  # one unreadable journal must not stop the sweep
     interrupted = sum(thread.interrupt_working() for thread in held.values())
-    for row in rows:
-        subject = subjects.read(row)
-        thread = held.get(deliver.thread_key(row))
-        if isinstance(subject, subjects.File) and thread is not None:
-            _reconciled(Path(subject.path), thread)
+    for key in held:
+        subject = subjects.read(key)
+        if isinstance(subject, subjects.File):
+            riddle.reconcile_at_start(Path(subject.path))
     return interrupted
 
 

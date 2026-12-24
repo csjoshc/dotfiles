@@ -16,12 +16,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from avlib import deliver, doc_css, render, threads
-from avlib.riddle import acts
+from avlib import deliver, doc_css, render, server, threads
+from avlib.riddle import acts, store
 from avlib.routes import riddle, riddle_read
 from riddle_acts_support import ASKS, SHOWN
 from riddle_image_routes_test import DRAWN, got
 from riddle_routes_test import FIRST, PRESS, SECOND, TURN, WAITING, asked
+from routes_api_app_test import listed_as_pending
 from server_support import call, show
 from sim_support2 import shows
 
@@ -202,18 +203,17 @@ def test_an_error_out_of_the_thoughts_files_write_is_said_of_that_file(error, wh
 
 def test_a_turn_whose_thread_is_read_back_without_its_request_is_answered_and_told(note, its_page, monkeypatch):
     servers, signed, told = its_page
-    filing = deliver.submit_requests
+    flush = deliver.try_flush
 
-    def torn(subject: str, items: list[dict[str, Any]]) -> dict[str, Any]:
+    def torn(subject: str) -> bool:
         """Files the turn, then the line of its first request is cut short in the journal: what a second
         server that writes during a restart can leave. A read skips such a line."""
-        filed = filing(subject, items)
         journal = threads.journal_path(subject)
         first, rest = journal.read_bytes().split(b"\n", 1)
         journal.write_bytes(first[: len(first) // 2] + b"\n" + rest)
-        return filed
+        return flush(subject)
 
-    monkeypatch.setattr(deliver, "submit_requests", torn)
+    monkeypatch.setattr(deliver, "try_flush", torn)
     status, answer = asked(signed, "POST", "turn", TURN)
 
     # The thoughts were written by then: the turn is answered, with each request as the delivery filed it
@@ -223,4 +223,70 @@ def test_a_turn_whose_thread_is_read_back_without_its_request_is_answered_and_to
     assert (answer["ok"], answer["requests"], answer["thoughts"]) == (True, held, shows(*WAITING))
     assert list(told.queue)[-1] == ("thoughts", {"thoughts": answer["thoughts"], "rev": answer["rev"]})
     assert list(threads.Thread(str(note)).requests) == [SECOND]
+    assert [req["id"] for req in listed_as_pending(servers, path=str(note))] == [SECOND]
+    assert [thought["waiting"] for thought in acts.show(note)["thoughts"]] == [False, True]
 
+
+
+def test_pending_repairs_lost_and_stale_waits_before_restart(note, its_page):
+    port, signed, told = its_page
+    assert asked(signed, "POST", "turn", TURN)[0] == 200
+    deliver.respond(str(note), "done", [SECOND], None)
+
+    def lose_wait(data):
+        del data["thoughts"][0]["messages"][0]["waiting"]
+        return data
+
+    store.write(note, lose_wait)
+    assert [req["id"] for req in listed_as_pending(port, path=str(note))] == [FIRST]
+    repaired = acts.show(note)
+    assert [thought["waiting"] for thought in repaired["thoughts"]] == [True, False]
+    assert told.queue[-1] == ("thoughts", repaired)
+    for act in ("resolve", "dismiss"):
+        assert asked(signed, "POST", "thought", {"id": 1, "act": act})[0] == 400
+
+    count = told.qsize()
+    assert [req["id"] for req in listed_as_pending(port, path=str(note))] == [FIRST]
+    assert told.qsize() == count
+    server.sweep_interrupted()
+    assert acts.show(note) == repaired
+
+
+def test_pending_omits_answers_and_declines_even_if_their_journal_close_was_lost(note, its_page):
+    port, signed, _ = its_page
+    assert asked(signed, "POST", "turn", TURN)[0] == 200
+    acts.none(note, FIRST)
+    acts.say(note, {"text": "The answer."}, SECOND)
+    before = acts.show(note)
+
+    assert listed_as_pending(port, path=str(note)) == []
+    assert acts.show(note) == before
+    assert [msg["by"] for msg in before["thoughts"][1]["messages"]] == ["you", "riddle"]
+    assert before["thoughts"][0]["messages"][0]["none"]
+
+
+def test_pending_under_a_second_spelling_preserves_the_first_pages_waits(note, its_page):
+    port, signed, _ = its_page
+    alias = note.with_name(note.name.upper())
+    if not alias.exists():
+        pytest.skip("this volume tells the two spellings apart")
+    show(port, alias)
+    assert asked(signed, "POST", "turn", TURN)[0] == 200
+
+    assert [req["id"] for req in listed_as_pending(port, path=str(alias))] == [FIRST, SECOND]
+    server.sweep_interrupted()
+    assert [thought["waiting"] for thought in acts.show(note)["thoughts"]] == [True, True]
+
+
+def test_pending_still_lists_live_calls_when_the_repair_cannot_render(note, its_page, monkeypatch):
+    port, signed, _ = its_page
+    assert asked(signed, "POST", "turn", TURN)[0] == 200
+    acts.none(note, FIRST)
+    deliver.respond(str(note), "done", [SECOND], None)
+    deliver.submit_request(str(note), "chat", "Still due.")
+
+    def unavailable(raw):
+        raise OSError(errno.EMFILE, "Too many open files")
+
+    monkeypatch.setattr(render, "render_bytes", unavailable)
+    assert [req["text"] for req in listed_as_pending(port, path=str(note))] == ["Still due."]
