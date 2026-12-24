@@ -315,7 +315,7 @@ class _Unrecorded(supervisor.Refusal):
     """A new session bd would not record: its agent was stopped, and the task shows Stopped."""
 
 
-def _bound(project: Path, run: runs.Run, bead: str, session: str | None) -> supervisor.Refusal | None:
+def _bound(project: Path, run: runs.Run, bead: str, session: str | None, on_bound: Callable[[], None] | None) -> supervisor.Refusal | None:
     """A start or a resume of a task's agent is over: `session` is the one it has, or None when it was refused.
     A session is recorded, and the task's subject bound to it, so av requests on the task reach the agent. A task
     cancelled while its agent was starting has its agent stopped instead; a start that was refused leaves no
@@ -340,6 +340,8 @@ def _bound(project: Path, run: runs.Run, bead: str, session: str | None) -> supe
         return _Unrecorded(refused.said)
     registry.note_session(registry.SessionIdentity(session, harnesses.HARNESSES[run.harness].binary, cwd=run.worktree))
     registry.bind(paths.task_subject(project, bead), session)
+    if on_bound:
+        on_bound()
     return None
 
 
@@ -384,15 +386,9 @@ def _launch(launch: _Launch) -> Answer:
     sent.keep(launch.project, bead, launch.brief)
     calls = _callbacks(launch.project, launch.changed)
 
-    def bound(session: str | None) -> supervisor.Refusal | None:
-        refused = _bound(launch.project, run, bead, session)
-        if session and refused is None and launch.on_bound:
-            launch.on_bound()
-        return refused
-
     got = background(
         lambda: supervisor.start(client.AgentSpec(launch.project, bead, Path(run.worktree), run.harness, calls), launch.brief, launch.trust),
-        bound,
+        lambda session: _bound(launch.project, run, bead, session, launch.on_bound),
         wait=press.ANSWER_WAIT,
     )
     if got is None:
@@ -440,14 +436,23 @@ def after(text: str, update: str) -> str:
     return f"{text}\n\n{update}" if text else update
 
 
+def _resume_blocker(project: Path, issue: dict, run: runs.Run) -> str:
+    # Only another session writer blocks Resume. A shell or editor can stay.
+    users = procs.users(Path(run.worktree))
+    if isinstance(users, str):
+        return f"{users}."
+    if blocking := _uncovered(project, issue, users):
+        return (f"{teardown.still(blocking, run.worktree)}: quit it there, "
+                f"then Resume.{_override_hint(blocking)}")
+    return ""
+
+
 def continue_session(project: Path, issue: dict, run: runs.Run, text: str, changed: Callable[[Path], None]) -> Answer:
-    """Continue the task's session in its own harness with `text`; when the conversation is gone, a
-    fresh agent briefed from the task's notes and its changes. While a process outside this server
-    works in the worktree, or the resume is refused and the conversation kept, nothing new starts.
-    The worktree is brought back first when it is gone. A task a merge left behind main is sent what
-    it is owed (`owed`) after `text`, or alone when there is none, and in a fresh agent's brief;
-    once its session is back the mark goes (`_caught_up`), so it is told once. When the update could
-    not be read, `owed`'s second part is the sentence this answer joins."""
+    """Restore the worktree and resume its session, starting fresh only for a missing conversation.
+
+    Include any update owed after a merge. Only a bound session can clear the handoff,
+    even when the press returns while the harness is still starting.
+    """
     bead = issue["id"]
     row, why = harness_row(run.harness or state.harness(issue))
     if row is None:
@@ -456,17 +461,19 @@ def continue_session(project: Path, issue: dict, run: runs.Run, text: str, chang
     restored = bring_back(project, run)
     if isinstance(restored, Answer):
         return restored
-    # A TUI the task was handed to, or one a take runs, writes the session in the worktree while the
-    # board holds no agent: a second process on it would write the same conversation. A shell or an
-    # editor there writes no session (`procs.blockers`), and a confirmed override (`override_blocker`)
-    # names the pids allowed to stay.
-    users = procs.users(Path(run.worktree))
-    if isinstance(users, str):
-        return Answer(False, f"{restored}Nothing resumed: {users}.")
-    if blocking := _uncovered(project, issue, users):
-        return Answer(False, f"{restored}Nothing resumed: {teardown.still(blocking, run.worktree)}: quit it there, "
-                             f"then Resume.{_override_hint(blocking)}")
+    if reason := _resume_blocker(project, issue, run):
+        return Answer(False, f"{restored}Nothing resumed: {reason}")
     update, unread = owed(project, issue)
+
+    def on_bound() -> None:
+        # The press can time out before the agent answers. Only its callback knows it succeeded.
+        nonlocal unread
+        unread += _after_resume(project, issue)
+
+    def continued(session: str | None) -> supervisor.Refusal | None:
+        refused = _bound(project, run, bead, session, on_bound)
+        return _caught_up(project, bead, update, session, refused)
+
     text = after(text, update)
     said = "the task has no session yet"
     if run.session:
@@ -474,7 +481,7 @@ def continue_session(project: Path, issue: dict, run: runs.Run, text: str, chang
         calls = _callbacks(project, changed)
         got = background(
             lambda: supervisor.resume(client.AgentSpec(project, bead, Path(run.worktree), run.harness, calls), run.session, text),
-            lambda session: _continued(project, issue, run, update, session),
+            continued,
             wait=press.ANSWER_WAIT,
         )
         if got is None:
@@ -489,19 +496,20 @@ def continue_session(project: Path, issue: dict, run: runs.Run, text: str, chang
         said = got.said
     # A run exists only from a start the user pressed, trust included, so the fresh agent is trusted too.
     fresh = _launch(_Launch(project, bead, run, _fresh_brief(project, issue, run, update), True, changed,
-                            on_bound=lambda: _clear_reattach(project, issue)))
+                            on_bound=on_bound))
     _caught_up(project, bead, update, fresh.done, None)
     lost = f"The conversation could not be continued ({said}), so a fresh agent was briefed from the task's notes and changes instead. "
     return Answer(fresh.done, restored + lost + fresh.said + unread)
 
 
-def _continued(project: Path, issue: dict, run: runs.Run, update: str, session: str | None) -> supervisor.Refusal | None:
-    """The session a resume answered: bound to the task, and only a recorded one clears the reattach
-    failure. It is the callback a slow resume finishes in, so nothing clears at the press's return."""
-    refused = _bound(project, run, issue["id"], session)
-    if session and refused is None:
-        _clear_reattach(project, issue)
-    return _caught_up(project, issue["id"], update, session, refused)
+def _after_resume(project: Path, issue: dict) -> str:
+    _clear_reattach(project, issue)
+    bead = issue["id"]
+    if state.handed(issue) and (kept := runs.forget(project, bead, [runs.TERMINAL, runs.HANDOFF_AT])):
+        warning = f"Its hand-off to a terminal could not be forgotten ({kept.said}). Resume clears it once it stops."
+        print(f"av: {bead}: {warning}", flush=True)
+        return " " + warning
+    return ""
 
 
 def _clear_reattach(project: Path, issue: dict) -> None:
@@ -535,15 +543,7 @@ def resume(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     run = run_of(issue)
     if isinstance(run, Answer):
         return run
-    return _resume_handoff(project, issue, run, RESUME_TEXT, press)
-
-
-def _resume_handoff(project: Path, issue: dict, run: runs.Run, text: str, press: Press) -> Answer:
-    back = continue_session(project, issue, run, text, press.changed)
-    if back.done and state.handed(issue) and (refused := runs.forget(project, press.bead, [runs.TERMINAL, runs.HANDOFF_AT])):
-        kept = f"Its hand-off to a terminal could not be forgotten ({refused.said}), so it reads Handed to a terminal again once it stops; a Resume then forgets it."
-        return Answer(True, f"{back.said} {kept}")
-    return back
+    return continue_session(project, issue, run, RESUME_TEXT, press.changed)
 
 
 def try_again(project: Path, issue: dict, data: dict, press: Press) -> Answer:
@@ -582,7 +582,7 @@ def try_again(project: Path, issue: dict, data: dict, press: Press) -> Answer:
             runs.clear_ops(project, press.bead, [runs.RETRY])
             return Answer(False, f"Nothing sent: {refused.said}")
         return Answer(True, "The message that failed was sent again.")
-    return _resume_handoff(project, issue, run, text, press)
+    return continue_session(project, issue, run, text, press.changed)
 
 
 def start_plan(project: Path, bead: Any) -> dict:

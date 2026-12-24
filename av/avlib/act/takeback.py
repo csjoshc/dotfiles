@@ -7,8 +7,8 @@ board offers Resume on it: the task is live, and no agent of this server holds i
 - A process has its working directory in the task's worktree (`procs.users`, the check Resume and the
   clean-up make), and it is not one the agent the hand-off released left running: the command was pasted
   there, and the marker becomes `attached`, in one write.
-- The marker is `attached` and no process is there: the terminal's agent ended. The marker is forgotten, then
-  the conversation is continued as a Resume press continues it, with `TERMINAL_ENDED_TEXT`.
+- The marker is `attached` and no process is there: the terminal's agent ended. Once
+  the conversation is continued as a Resume press continues it, with `TERMINAL_ENDED_TEXT`, the marker is forgotten.
 
 What the released agent left running is no terminal: a child of it that outlives it is in the worktree at the
 press, before anything is pasted, and its end would read as a terminal's. The hand-off knows which agent it
@@ -53,7 +53,7 @@ _COPIED = (runs.COPIED, runs.CUT)
 _LOCK = threading.Lock()
 # (project, bead) of each take-back that runs now: a second one for the task stops at once.
 _TAKING: set[tuple[str, str]] = set()
-# Take-backs a refused resume settled, by (project, bead, when handed off): kept in this process alone,
+# Take-backs already attempted, by (project, bead, when handed off): kept in this process alone,
 # so a look does not ask again every round. A new hand-off has a new time, and asks once more.
 _SETTLED: set[tuple[str, str, str]] = set()
 
@@ -127,17 +127,10 @@ def _take_back(project: Path, bead: str, changed: Callable[[Path], None]) -> Non
         with _LOCK:
             if settled in _SETTLED:
                 return
+            _SETTLED.add(settled)
         try:
             answer = lifecycle.continue_session(project, issue, run, TERMINAL_ENDED_TEXT, changed)
-            if not answer.done:
-                print(f"av: {bead}: its terminal ended, but its conversation was not continued: {answer.said}", flush=True)
-                with _LOCK:
-                    _SETTLED.add(settled)
-            else:
-                print(f"av: {bead}: its terminal ended, so the board took its conversation back. {answer.said}", flush=True)
-                if refused := runs.forget(project, bead, [runs.TERMINAL, runs.HANDOFF_AT]):
-                    print(f"av: {bead}: it was continued, but its hand-off could not be forgotten ({refused.said}): "
-                          "a Resume forgets it once it runs", flush=True)
+            print(f"av: {bead}: its terminal ended. {answer.said}", flush=True)
         finally:
             changed(project)
     finally:
