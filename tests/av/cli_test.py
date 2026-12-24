@@ -364,6 +364,35 @@ def test_server_stop_signals_genuine_av_server_pid(monkeypatch, capsys, line):
     assert seen_kwargs[0]["timeout"] == 5
 
 
+def test_server_stop_boots_the_supervisor_out_before_signalling(monkeypatch, capsys):
+    """Under launchd the job goes first, so it cannot restart the server the stop just ended."""
+    pidfile = core.state_dir() / "server.pid"
+    pidfile.write_text("54321\n")
+    events: list[object] = []
+
+    def fake_run(cmd, **kwargs):
+        return Namespace(returncode=0, stdout="/usr/local/bin/av server run\n")
+
+    monkeypatch.setattr(av.subprocess, "run", fake_run)
+    monkeypatch.setattr(av.runtime, "supervised", lambda: True)
+    monkeypatch.setattr(av.runtime, "bootout", lambda: events.append("bootout"))
+    monkeypatch.setattr(av.os, "kill", lambda pid, sig: events.append((pid, sig)))
+    av.cmd_server(Namespace(action="stop"))
+    assert events == ["bootout", (54321, 15)]
+    assert not pidfile.exists()
+    assert capsys.readouterr().out == "stopped\n"
+
+    # A bootout that fails stops nothing: no signal, and the pidfile stays for the next try.
+    pidfile.write_text("54321\n")
+    monkeypatch.setattr(av.runtime, "bootout", lambda: "launchctl would not")
+    with pytest.raises(SystemExit) as stopped:
+        av.cmd_server(Namespace(action="stop"))
+    assert stopped.value.code == 1
+    assert events == ["bootout", (54321, 15)]
+    assert pidfile.exists()
+    assert "launchctl would not" in capsys.readouterr().err
+
+
 def test_server_stop_keeps_pidfile_when_ps_times_out(monkeypatch, capsys):
     pidfile = core.state_dir() / "server.pid"
     pidfile.write_text("54321\n")
