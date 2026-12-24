@@ -315,7 +315,7 @@ class _Unrecorded(supervisor.Refusal):
     """A new session bd would not record: its agent was stopped, and the task shows Stopped."""
 
 
-def _bound(project: Path, run: runs.Run, bead: str, session: str | None, on_bound: Callable[[], None] | None) -> supervisor.Refusal | None:
+def _bound(project: Path, run: runs.Run, bead: str, session: str | None, on_bound: Callable[[], None]) -> supervisor.Refusal | None:
     """A start or a resume of a task's agent is over: `session` is the one it has, or None when it was refused.
     A session is recorded, and the task's subject bound to it, so av requests on the task reach the agent. A task
     cancelled while its agent was starting has its agent stopped instead; a start that was refused leaves no
@@ -340,8 +340,7 @@ def _bound(project: Path, run: runs.Run, bead: str, session: str | None, on_boun
         return _Unrecorded(refused.said)
     registry.note_session(registry.SessionIdentity(session, harnesses.HARNESSES[run.harness].binary, cwd=run.worktree))
     registry.bind(paths.task_subject(project, bead), session)
-    if on_bound:
-        on_bound()
+    on_bound()
     return None
 
 
@@ -374,7 +373,7 @@ class _Launch:
     brief: str
     trust: bool
     changed: Callable[[Path], None]
-    on_bound: Callable[[], None] | None = None
+    on_bound: Callable[[], None] = lambda: None
 
 
 def _launch(launch: _Launch) -> Answer:
@@ -436,15 +435,18 @@ def after(text: str, update: str) -> str:
     return f"{text}\n\n{update}" if text else update
 
 
-def _resume_blocker(project: Path, issue: dict, run: runs.Run) -> str:
+def _resume_worktree(project: Path, issue: dict, run: runs.Run) -> str | Answer:
+    restored = bring_back(project, run)
+    if isinstance(restored, Answer):
+        return restored
     # Only another session writer blocks Resume. A shell or editor can stay.
     users = procs.users(Path(run.worktree))
     if isinstance(users, str):
-        return f"{users}."
+        return Answer(False, f"{restored}Nothing resumed: {users}.")
     if blocking := _uncovered(project, issue, users):
-        return (f"{teardown.still(blocking, run.worktree)}: quit it there, "
-                f"then Resume.{_override_hint(blocking)}")
-    return ""
+        return Answer(False, f"{restored}Nothing resumed: {teardown.still(blocking, run.worktree)}: quit it there, "
+                             f"then Resume.{_override_hint(blocking)}")
+    return restored
 
 
 def continue_session(project: Path, issue: dict, run: runs.Run, text: str, changed: Callable[[Path], None]) -> Answer:
@@ -458,11 +460,9 @@ def continue_session(project: Path, issue: dict, run: runs.Run, text: str, chang
     if row is None:
         return Answer(False, f"Nothing resumed: {why}.")
     run = replace(run, harness=row.name)
-    restored = bring_back(project, run)
+    restored = _resume_worktree(project, issue, run)
     if isinstance(restored, Answer):
         return restored
-    if reason := _resume_blocker(project, issue, run):
-        return Answer(False, f"{restored}Nothing resumed: {reason}")
     update, unread = owed(project, issue)
 
     def on_bound() -> None:
