@@ -741,6 +741,32 @@ def cmd_tb(args: argparse.Namespace) -> None:
         print(f"{t['id']}\t{t['state']}\t{_tb_agent(t['agent'])}\t{t['title']}")
 
 
+def _tb_attach(args: argparse.Namespace) -> None:
+    import fcntl
+
+    from avlib.act.handoff import pasted_command, still_handed
+
+    project = Path(args.project).resolve()
+    try:
+        ready = pasted_command(project, args.id, args.ticket)
+        if not ready:
+            die("Handoff unavailable. Check the board and retry Copy attach command.")
+        worktree, command = ready
+        # Be visible to Resume before the final check. Hold the lock throughout the terminal.
+        lock = os.open(worktree, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            os.fchdir(lock)
+            agents = api_get("/api/tasks?" + urllib.parse.urlencode({"project": str(project)}))
+            if args.id in agents or not still_handed(project, args.id, args.ticket):
+                die("The session changed. Check the board before attaching.")
+            raise SystemExit(subprocess.call(["/bin/sh", "-c", command]))
+        finally:
+            os.close(lock)
+    except (OSError, ValueError, RuntimeError) as error:
+        die(f"Cannot attach. Check the board and retry Copy attach command ({error}).")
+
+
 def _tb_take(args: argparse.Namespace) -> None:
     env = session_env()
     if not env.get("harness") or not env.get("session_id"):
@@ -1358,6 +1384,11 @@ def main() -> None:
     tb = sub.add_parser("tb", help="list the repo's live tasks; `av tb take <id>` binds this session to one")
     tb.add_argument("--json", action="store_true", help="one JSON object on stdout")
     tsub = tb.add_subparsers(dest="action")
+    attach = tsub.add_parser("attach", help="run a confirmed board handoff")
+    attach.add_argument("project")
+    attach.add_argument("id")
+    attach.add_argument("ticket")
+    attach.set_defaults(fn=_tb_attach)
     take = tsub.add_parser("take", help="bind this session to a task, printing its worktree")
     take.add_argument("id")
     # SUPPRESS so `--json` before `take` (parsed on tb) is not reset by the subparser's default.

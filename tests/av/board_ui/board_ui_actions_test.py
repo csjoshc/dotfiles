@@ -95,12 +95,6 @@ def posts():
         shell._POSTS.update(routes)
 
 
-def _attach(repo, bead: str) -> str:
-    """The attach command of a codex task, written from its run record."""
-    run = repo.tracker.bd.beads[bead]["metadata"]
-    return f"(cd '{run['av_worktree']}' && codex resume {run['av_session']})"
-
-
 def _stale_start(seed, board_at):
     """The Ready task's drawer, with the task closed behind the page's back: a Start is refused."""
     bead, repo = seed.task("ready"), seed.repos[0]
@@ -347,7 +341,7 @@ def test_release_returns_a_claim_to_ready(board_at, seeded, posts):
 
 def test_copy_attach_command_fills_the_clipboard(board_at, seeded):
     seed = seeded()
-    bead, repo = seed.task("working"), seed.repos[0]
+    bead = seed.task("working")
     page, _, drawer = _open(board_at, bead)
     copy = f"{drawer}-action-terminal"
     wait_for(lambda: _in_page(page, copy), "Copy attach command")
@@ -355,12 +349,14 @@ def test_copy_attach_command_fills_the_clipboard(board_at, seeded):
 
     page("click", f"#{copy}")
     wait_for(lambda: _js(page, "window.avCopied"), "the command to reach the clipboard")
-    assert _js(page, "window.avCopied") == _attach(repo, bead)
+    command = _js(page, "window.avCopied")
+    assert command.startswith("av tb attach ") and bead in command
+    wait_for(lambda: command in _js(page, "document.body.innerText"), "the inline command")
     wait_for(lambda: "Copied" in _text(page, f"{drawer}-actions"), "Copied to show")
     assert not _toasts(page)
 
 
-def test_a_refused_clipboard_shows_the_command(board_at, seeded):
+def test_a_refused_clipboard_keeps_the_agent(board_at, seeded):
     seed = seeded()
     bead, repo = seed.task("working"), seed.repos[0]
     page, _, drawer = _open(board_at, bead)
@@ -370,7 +366,8 @@ def test_a_refused_clipboard_shows_the_command(board_at, seeded):
 
     page("click", f"#{copy}")
     [said] = wait_for(lambda: _toasts(page), "the toast")
-    assert _attach(repo, bead) in said
+    assert "av_terminal" not in repo.tracker.bd.beads[bead]["metadata"]
+    assert "clipboard" in said and "resume" not in said
     assert "Copied" not in _text(page, f"{drawer}-actions")
 
 

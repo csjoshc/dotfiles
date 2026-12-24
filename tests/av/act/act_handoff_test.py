@@ -9,6 +9,7 @@ from act_support import _REAL_HARNESSES, Agents, Host, Tracker, meta, shown_view
 from avlib import runs
 from avlib import tracker as avlib_tracker
 from avlib.acp import supervisor
+from avlib.act import handoff
 from avlib.act.landing import step
 from fake_bd import is_record
 
@@ -210,3 +211,74 @@ def test_open_refuses_without_a_link_when_its_agent_cannot_be_released(
     # Written, then forgotten: no marker or hand-off time survives the refused release.
     assert "av_terminal" not in meta(tracker, bead) and "av_handoff_at" not in meta(tracker, bead)
     assert supervisor.holds(session)
+
+
+def test_copy_reference_only_works_for_the_confirmed_run(tracker, host, agents):
+    project = tracker.project
+    bead = tracker.bd.create("WAIT on tests")
+    assert step(project, "start", bead).done
+    session = meta(tracker, bead)["av_session"]
+    plan = handoff.clipboard(project, bead, "prepare")
+    ticket = shlex.split(plan["said"])[-1]
+    assert supervisor.holds(session)
+    assert handoff.pasted_command(project, bead, ticket) is None
+    assert handoff.clipboard(project, bead, plan["confirm"])["done"]
+    assert not supervisor.holds(session)
+    ready = handoff.pasted_command(project, bead, ticket)
+    assert ready and session in ready[1]
+    assert handoff.clipboard(project, bead, "prepare")["said"] == plan["said"]
+    with pytest.raises(handoff.Refused):
+        handoff.clipboard(project, bead, plan["confirm"])
+    tracker.bd.beads[bead]["metadata"]["av_session"] = "replacement"
+    assert handoff.pasted_command(project, bead, ticket) is None
+
+
+def test_stale_confirmation_and_failed_release_cannot_enable_paste(tracker, host, agents, monkeypatch):
+    project = tracker.project
+    bead = tracker.bd.create("WAIT on tests")
+    assert step(project, "start", bead).done
+    first = handoff.clipboard(project, bead, "prepare")
+    next_copy = handoff.clipboard(project, bead, "prepare")
+    with pytest.raises(handoff.Refused):
+        handoff.clipboard(project, bead, first["confirm"])
+    session = meta(tracker, bead)["av_session"]
+    owner = supervisor.holding(session)
+    monkeypatch.setattr(owner, "end", lambda: 123)
+    answer = handoff.clipboard(project, bead, next_copy["confirm"])
+    assert not answer["done"] and supervisor.holds(session)
+    assert "av_terminal" not in meta(tracker, bead)
+    assert handoff.pasted_command(project, bead, shlex.split(next_copy["said"])[-1]) is None
+
+
+def test_attach_checks_ownership_and_excludes_a_second_paste(tracker, host, agents, monkeypatch):
+    import av
+
+    project = tracker.project
+    bead = tracker.bd.create("one task")
+    assert step(project, "start", bead).done
+    plan = handoff.clipboard(project, bead, "prepare")
+    assert handoff.clipboard(project, bead, plan["confirm"])["done"]
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(av.sys, "argv", shlex.split(plan["said"]))
+    monkeypatch.setattr(av, "api_get", lambda path: {bead: {"status": "working"}})
+    with pytest.raises(SystemExit) as refusal:
+        av.main()
+    assert refusal.value.code == 1
+    def watcher_tick(path):
+        tracker.bd.beads[bead]["metadata"]["av_terminal"] = "attached"
+        return {}
+
+    monkeypatch.setattr(av, "api_get", watcher_tick)
+
+    def launch(argv):
+        tracker.bd.beads[bead]["metadata"]["av_terminal"] = "copied"
+        with pytest.raises(SystemExit) as busy:
+            av.main()
+        assert busy.value.code == 1
+        assert meta(tracker, bead)["av_session"] in argv[-1]
+        return 0
+
+    monkeypatch.setattr(av.subprocess, "call", launch)
+    with pytest.raises(SystemExit) as attached:
+        av.main()
+    assert attached.value.code == 0

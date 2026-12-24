@@ -22,7 +22,7 @@ from typing import Any
 from avlib import core, tasks
 from avlib.act import refresher
 from avlib.act.cancelling import cancel_plan
-from avlib.act.landing import create_plan, merge, merge_plan, register_passkey, step
+from avlib.act.landing import clipboard, create_plan, merge, merge_plan, register_passkey, step
 from avlib.act.lifecycle import start_plan
 from avlib.act.messages import create, reply, view_changes
 from avlib.act.press import enrolled, named, task
@@ -45,6 +45,12 @@ def _step(row: str, body: dict[str, Any]) -> dict[str, Any]:
     project = _board_project(row, body)
     if project is None:
         raise core.Refused("only a board page runs a step")
+    return _press(project, body)
+
+
+def _press(project: Path, body: dict) -> dict:
+    if body.get("verb") == "terminal":
+        return clipboard(project, body.get("bead"), body.get("copy"))
     if body.get("verb") in ("start", "trust_start"):
         enrolled()
     answer = step(project, body.get("verb"), body.get("bead"), body.get("harness"), body.get("folder"), refresher.changed,
