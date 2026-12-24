@@ -183,7 +183,8 @@ def test_a_request_the_board_cannot_show_whole_is_denied(monkeypatch, task, caps
 
         until("the agent is answered", lambda: answers(fake))
         assert answers(fake) == [{"outcome": {"outcome": "selected", "optionId": "no"}}]
-        until("the turn ends", lambda: status(task) == {"status": "idle"})
+        until("the turn ends", lambda: (status(task) or {}).get("status") == "idle")
+        assert why in status(task)["denied"]["reason"]
         assert seen and all(s.get("status") != "waiting" for s in seen if s)
         log = capsys.readouterr().out
         assert "p-1" in log and "denied" in log and why in log
@@ -193,17 +194,21 @@ def test_a_request_the_board_cannot_show_whole_is_denied(monkeypatch, task, caps
 
 @pytest.mark.slow
 def test_unshown_request_renders_with_reason(monkeypatch, task):
-    """A request the board cannot draw is denied at once, and the task's activity says why: the owner reads
-    the reason in the drawer, not only in the server's log."""
+    """A request the board cannot draw is denied at once, and the task carries why: the owner reads
+    the reason on the drawer's permission card, not only in the server's log or the activity."""
     fake = FakeAgent(tool={"toolCallId": "t9", "title": "Look at it", "kind": "fetch",
                            "content": [{"type": "image"}]})
     monkeypatch.setattr(supervisor, "_spawn", fake.spawn)
     try:
         start(task, "ASK to look")
         until("the agent is answered", lambda: answers(fake))
-        until("the turn ends", lambda: status(task) == {"status": "idle"})
+        until("the turn ends", lambda: (status(task) or {}).get("status") == "idle")
         said = [entry["text"] for entry in supervisor.activity(task["project"], "p-1") if entry["kind"] == "permission"]
         assert said == ["Look at it", "denied unshown: its content holds a block of type image, which the board cannot draw as text"]
+        denied = {"title": "Look at it", "reason": "its content holds a block of type image, which the board cannot draw as text",
+                  "at": supervisor.activity(task["project"], "p-1")[-2]["at"]}
+        assert status(task)["denied"] == denied
+        assert detail(task)[1]["denied"] == denied
     finally:
         supervisor.end_all(0.5)
 

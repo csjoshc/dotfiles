@@ -178,6 +178,7 @@ def task_view(i: dict, data: dict, repo_key: str) -> dict:
         "actions": [_action(i, data, name, verb, primary) for verb in offered],
         "primary": primary,
         "request": request,
+        "denied": _denied(data["agents"].get(bead)),
         "epic": _epic(bead, data),
         "is_epic": bead in data["children"],
         "priority": i.get("priority"),
@@ -252,6 +253,18 @@ def _summary(i: dict) -> str:
         out.append(row)
         total += added
     return "\n".join(out)
+
+
+def _denied(agent: dict | None) -> dict | None:
+    """The request this turn denied unshown, as the drawer draws it; None when the agent denied none."""
+    denied = agent.get("denied") if agent else None
+    if not isinstance(denied, dict):
+        return None
+    return {
+        "title": str(denied.get("title") or ""),
+        "reason": str(denied.get("reason") or ""),
+        "at": denied.get("at"),
+    }
 
 
 def _card(agent: dict | None) -> dict | None:

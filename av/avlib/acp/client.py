@@ -105,6 +105,7 @@ class Agent:
         self.model = ""  # the model the session runs on, when the agent offers a choice and its row reads one
         self.note = ""  # what a failure's cause starts with: the row's model was not found
         self.requests: dict[Any, dict[str, Any]] = {}  # open permission requests by id: {card, options}
+        self._denied_unshown: dict[str, Any] | None = None  # the turn's latest request denied unshown, for the drawer
         self.calls: dict[str, dict[str, Any]] = {}  # the turn's tool calls by id, as its updates left them
         self._current_call: str | None = None
         self.kind = ""  # the current tool call's ACP ToolKind, carried on a working status beside detail
@@ -302,6 +303,9 @@ class Agent:
 
     def _set(self, state: dict[str, Any]) -> None:
         with self._lock:
+            # The denied-unshown notice rides every status until the next turn starts one clean.
+            if self._denied_unshown and "denied" not in state:
+                state = {**state, "denied": self._denied_unshown}
             if state == self.state:
                 return
             self.state = state
@@ -409,6 +413,7 @@ class Agent:
         while (text := self.texts.get()) is not None:
             with self._lock:
                 self.turn, self._current_call, self.detail, self.kind = True, None, "", ""
+                self._denied_unshown = None
                 self._heard_at = time.monotonic()
                 turn_count = self._turn_count = self._turn_count + 1
                 self.between.clear()
@@ -477,7 +482,8 @@ class Agent:
                     tool = next((e["text"] for e in reversed(self.log) if e.get("kind") == "tool" and e.get("text")), "")
                     said = f"No word from the agent for {minutes} minutes"
                     self.state = {"status": "waiting", "silent": minutes,
-                                  "detail": f"{said} (last: {tool})" if tool else said}
+                                  "detail": f"{said} (last: {tool})" if tool else said,
+                                  **({"denied": self._denied_unshown} if self._denied_unshown else {})}
                     changed, left = True, min(SILENT, 0.25)
             if changed:
                 self._call(self.on_change)
