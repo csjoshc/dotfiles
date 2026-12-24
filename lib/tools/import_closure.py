@@ -26,13 +26,11 @@ Exit 1 when a closure grew, 2 when the checkout cannot be read. When the base co
 (offline, or a shallow clone without it) the check prints a warning and passes: a hook that cannot
 see the baseline must not block a commit, as coupling's gate does.
 
-The hook at commit judges the index against HEAD, the way coupling --staged does, so a commit may not
-grow a closure. There is deliberately no pre-push hook: the measure is an absolute per-tree count, so
-a stack whose parent refactors grew closures is red against origin/main until it merges, and a gate
-that blocks its own introduction cannot land. --base origin/main stays available for a manual run,
-and the backstop can be wired once the stack lands. The parsed imports of each file text are cached
-in the git directory, keyed by content, so a later run parses only what changed: the first run of
-this repo takes about two seconds, the runs after it well under one.
+The hook at commit judges the index against the merge-base of origin/main and HEAD, so a branch may
+not grow a closure in any of its commits, including an earlier one a later commit leaves untouched.
+The parsed imports of each file text are cached in the git directory, keyed by content, so a later
+run parses only what changed: the first run of this repo takes about two seconds, the runs after it
+well under one.
 """
 from __future__ import annotations
 
@@ -320,7 +318,10 @@ def check(root: Path, base_ref: str, staged: bool = False) -> int:
     write_cache(path, cached)
     only = None
     if staged:
-        changed = (coupling.git(root, "diff", "--cached", "--no-renames", "--name-only", "-z") or "").split("\0")
+        # Against the base, not HEAD, so growth an earlier commit on this branch brought is still
+        # judged when the staged commit itself touches nothing near it.
+        changed = (coupling.git(root, "diff", "--cached", "--no-renames", "--name-only", "-z", base_commit)
+                   or "").split("\0")
         only = moved(now, base, [name for name in changed if name], now_repo.files, base_repo.files)
     problems = findings(now, base, only)
     where = f"{base_ref} ({base_commit[:8]})" + (f" and its other parent ({other_commit[:8]})" if other_repo else "")
