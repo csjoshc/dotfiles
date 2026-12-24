@@ -38,8 +38,8 @@ def test_strict_xfails_tracked_with_reason():
 
 
 def test_riddle_smoke_unit_selected_by_scope():
-    """The riddle journeys' marker is registered, and the pytest unit already selects every riddle
-    test file a change reaches; the runner that will carry the marker joins the gate with the tests."""
+    """The riddle journeys' marker is registered, and the push gate's smoke command selects it
+    beside the board's: a failing riddle journey therefore blocks a client push."""
     markers = tomllib.loads((REPO / "pyproject.toml").read_text())["tool"]["pytest"]["ini_options"]["markers"]
     assert any(marker.startswith("riddle_smoke:") for marker in markers), "the marker pytest runs is registered"
     impact_config = tomllib.loads((REPO / "tests/test-impact.toml").read_text())
@@ -59,7 +59,9 @@ def test_riddle_smoke_unit_selected_by_scope():
     batched = set(impact.batch_templates(impact_config, solo))
     assert not batched, "the server-starting riddle files run solo, outside the batch unit"
     assert (REPO / "tests/av/riddle").is_dir()
-    assert "riddle_smoke" in (REPO / "tests/test-impact.toml").read_text(), "the gate's intent is recorded where it is wired"
+    gate = impact_config["extra_gates"]
+    assert gate["source"] == "av/web/src/"
+    assert gate["smoke"][-1] == "board_smoke or riddle_smoke", "both smoke tiers gate a client change"
 
 
 def test_it_names_the_test_files_that_read_a_path_by_kind(monkeypatch, capsys):
