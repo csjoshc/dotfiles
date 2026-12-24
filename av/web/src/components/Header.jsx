@@ -110,6 +110,9 @@ export function Header({ state, dispatch, down = false, stale = false, now = Dat
   const attention = attentionCount(state);
   const urgent = urgentCount(state);
   const written = state.repos.map((repo) => repo.at).filter(Boolean);
+  // A server older than the field sends no watcher: then nothing is said of one.
+  const watchers = state.repos.map((repo) => repo.watcher).filter((watcher) => watcher !== undefined);
+  const noWatcher = watchers.length > 0 && !watchers.some(Boolean);
   const secondary = (
     <>
       <AlertsTool state={state} dispatch={dispatch} />
@@ -121,8 +124,17 @@ export function Header({ state, dispatch, down = false, stale = false, now = Dat
       <RestartNotices restart={state.restart} serving={state.serving} />
       <StalenessNotices down={down} stale={stale} />
       {written.length > 0 && (
-        <span id="board-age" className="header-notice" title="When the board last changed">
+        <span
+          id="board-age"
+          className="header-notice"
+          title={
+            noWatcher
+              ? "When the board last changed; with no watcher, the server refreshes boards with agents"
+              : "When the board last changed"
+          }
+        >
           updated {ageSaid(Math.max(0, now / 1000 - Math.min(...written)))}
+          {noWatcher ? " · no watcher" : ""}
         </span>
       )}
       <div className="seg" role="group" aria-label="View">

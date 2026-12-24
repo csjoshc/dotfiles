@@ -138,6 +138,12 @@ describe("Header", () => {
     // The oldest board is the one shown: a fresher repo must not hide a stale one.
     expect(container.querySelector("#board-age").textContent).toBe("updated 3h ago");
     unmount();
+    const stopped = draw(
+      [snapshot({ ...board(), repos: repos.map((repo) => ({ ...repo, watcher: false })) })],
+      (at + 3 * 3600) * 1000,
+    );
+    expect(stopped.container.querySelector("#board-age").textContent).toBe("updated 3h ago · no watcher");
+    stopped.unmount();
     const plain = draw([snapshot(board())]);
     expect(plain.container.querySelector("#board-age")).toBeNull();
   });

@@ -43,12 +43,14 @@ def board_json(handler: Handler, signed: str, row: str, rest: str) -> None:
         if data is not None:
             deliver.fill_delivery(data)
     snapshot = {**views.snapshot(rows), "rules": views.rules()}
-    # When each repo's board last changed: the refresh writes the snapshot whole, so its mtime is the
-    # age the header shows, and a watcher that stopped leaves it behind for the reader to see.
+    # When each repo's board last changed, and whether its watcher keeps it current: the refresh
+    # writes the snapshot whole, so its mtime is the age the header shows, and a stopped watcher
+    # leaves both behind for the reader to see. The lock check lives in paths, already read here.
     registered = {page_id: project for project, page_id in repos.registered().items()}
     for entry in snapshot["repos"]:
         project = registered.get(entry["key"])
         entry["at"] = _mtime(paths.snapshot_path(paths.page_path(project))) if project else 0.0
+        entry["watcher"] = bool(project and paths.watcher_running(project))
     # The sequence of the views last published: a fetch older than an event already applied is dropped.
     return _answer(handler, {**snapshot, "revision": views.revision()})
 

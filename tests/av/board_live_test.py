@@ -95,7 +95,7 @@ def test_a_look_at_the_lock_never_turns_away_a_watcher_that_is_starting(tmp_path
     _answers(monkeypatch, _issue("p-1"))
     page = live.refresh(tmp_path)
     assert page is not None
-    real, held = live._locked, threading.Event()
+    real, held = paths.locked, threading.Event()
 
     def slow(handle):
         got = real(handle)
@@ -104,7 +104,7 @@ def test_a_look_at_the_lock_never_turns_away_a_watcher_that_is_starting(tmp_path
             time.sleep(0.3)  # the look holds the lock while the watcher starts
         return got
 
-    monkeypatch.setattr(live, "_locked", slow)
+    monkeypatch.setattr(paths, "locked", slow)
     look = threading.Thread(target=live.watch_running, args=(tmp_path,), name="look")
     look.start()
     assert held.wait(5)
