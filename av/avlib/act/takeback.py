@@ -12,9 +12,8 @@ board offers Resume on it: the task is live, and no agent of this server holds i
 
 What the released agent left running is no terminal: a child of it that outlives it is in the worktree at the
 press, before anything is pasted, and its end would read as a terminal's. The hand-off knows which agent it
-released, and the processes of the group or the session that agent led mark nothing (`handoff.pasted`). That
-is kept in the server's memory alone, so a hand-off made before a restart is marked by no process and is not
-taken back: the board shows it handed to a terminal until a Resume press.
+released, and the processes of the group or the session that agent led mark nothing (`handoff.pasted`). The tracker
+binds that group to the run, handoff and boot. Unknown identities require manual Resume.
 
 A command never pasted changes nothing, however long. A task taken through `av tb` (`taken`) is left alone:
 its session's process need not work in the worktree, so its end is not seen. Processes that cannot be listed
@@ -75,10 +74,18 @@ def looked(project: Path, data: dict, changed: Callable[[Path], None]) -> None:
                 # What the released agent left running there is no terminal (`handoff.pasted`). The processes
                 # were listed before the task is read again: an agent a Resume started since is found on that
                 # read, and its process is not taken for a terminal.
-                if handoff.pasted(project, bead, users) and _handed(project, bead, _COPIED):
+                if _same_paste(project, issue, users):
                     runs.mark(project, bead, runs.TERMINAL, runs.ATTACHED)
             elif not users:
                 threading.Thread(target=_take_back, args=(project, bead, changed), daemon=True).start()
+
+
+def _same_paste(project: Path, issue: dict, users: list[tuple[str, int]]) -> bool:
+    if not handoff.pasted(issue, users):
+        return False
+    latest = _handed(project, issue["id"], _COPIED)
+    return bool(latest and latest[1] == runs.read(issue)
+                and runs.marks(latest[0]).get(runs.HANDOFF_AT) == runs.marks(issue).get(runs.HANDOFF_AT))
 
 
 def _users(issue: dict, data: dict) -> list[tuple[str, int]] | None:

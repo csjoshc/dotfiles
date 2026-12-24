@@ -319,32 +319,59 @@ def test_what_the_released_agent_left_is_not_the_terminal(tracker: Tracker, host
     assert resumes == [TEXT] and "av_terminal" not in meta(tracker, bead)
 
 
-def test_a_hand_off_an_earlier_server_made_is_marked_by_no_process(tracker: Tracker, host: Host, writes: list[list[str]],
-                                                                   resumes: list[str], monkeypatch: pytest.MonkeyPatch):
+def test_a_restarted_server_recognises_the_terminal_and_takes_back_once(tracker, host, resumes):
     bead, worktree = handed(tracker, host)
-    writes.clear()
-    # The server restarts before any look: the next one holds the tracker's record of the hand-off, and not
-    # which agent it released.
-    monkeypatch.setattr(handoff, "_RELEASED", {}, raising=False)
+    assert runs.RELEASED in press.beads(tracker.project)[bead]["metadata"]
+    host.users[worktree] = [left("node", 7001)]
+    look(tracker)
+    assert meta(tracker, bead)["av_terminal"] == "copied"
     host.users[worktree] = [TUI]
-
-    for _ in range(2):
-        with finished():
-            look(tracker)
-
-    # What works there may be what that agent left: it cannot be told from a terminal, so nothing is marked.
-    assert writes == [] and meta(tracker, bead)["av_terminal"] == "copied"
-    # The command copied again releases no agent, and tells nothing of the one the first press released.
-    assert step(tracker.project, "terminal", bead).done
-    with finished():
-        look(tracker)
-    assert writes == [] and meta(tracker, bead)["av_terminal"] == "copied"
-    # Its end is not seen either: Resume is the user's, once nothing works there.
+    look(tracker)
+    assert meta(tracker, bead)["av_terminal"] == "attached"
     host.users[worktree] = []
     with finished():
         look(tracker)
-    assert resumes == [] and host.agents == {}
-    assert step(tracker.project, "resume", bead).done and "av_terminal" not in meta(tracker, bead)
+        look(tracker)
+    assert resumes == [TEXT]
+    assert "av_terminal" not in meta(tracker, bead)
+    assert runs.RELEASED not in meta(tracker, bead)
+
+
+@pytest.mark.parametrize("change", ["reboot", "unknown", "missing", "new-run", "bad-record"])
+def test_unrelated_release_cannot_identify_a_terminal(tracker, host, monkeypatch, change):
+    bead, worktree = handed(tracker, host)
+    record = tracker.bd.beads[bead]["metadata"]
+    if change in ("reboot", "unknown"):
+        monkeypatch.setattr(handoff, "_boot", lambda: "boot-b" if change == "reboot" else "")
+    elif change == "missing":
+        del record[runs.RELEASED]
+    elif change == "new-run":
+        record["av_session"] = "replacement"
+    else:
+        record[runs.RELEASED] = "4242"
+    host.users[worktree] = [TUI]
+    look(tracker)
+    assert meta(tracker, bead)["av_terminal"] == "copied"
+
+
+def test_open_cannot_replace_a_copy_in_progress(tracker, host):
+    bead = tracker.bd.create("one task")
+    assert step(tracker.project, "start", bead).done
+    assert press.claim(tracker.project, bead, "terminal")
+    try:
+        with pytest.raises(press.Refused, match="handoff"):
+            step(tracker.project, "open", bead)
+    finally:
+        press.release(tracker.project, bead, "terminal")
+    assert host.agents and "av_terminal" not in meta(tracker, bead)
+
+
+def test_stale_marker_cannot_release_a_replacement_agent(tracker, host):
+    bead = tracker.bd.create("one task")
+    assert step(tracker.project, "start", bead).done
+    tracker.bd.beads[bead]["metadata"]["av_terminal"] = "copied"
+    answer = step(tracker.project, "terminal", bead)
+    assert not answer.done and host.agents
 
 
 def test_a_hand_off_the_record_refused_is_released_at_the_next_press_and_named(
