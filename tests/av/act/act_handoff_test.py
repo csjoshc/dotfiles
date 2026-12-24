@@ -250,7 +250,7 @@ def test_stale_confirmation_and_failed_release_cannot_enable_paste(tracker, host
     assert handoff.pasted_command(project, bead, shlex.split(next_copy["said"])[-1]) is None
 
 
-def test_attach_checks_ownership_and_excludes_a_second_paste(tracker, host, monkeypatch):
+def test_attach_checks_ownership_and_excludes_a_second_paste(tracker, host, agents, monkeypatch):
     import av
 
     project = tracker.project
@@ -264,9 +264,14 @@ def test_attach_checks_ownership_and_excludes_a_second_paste(tracker, host, monk
     with pytest.raises(SystemExit) as refusal:
         av.main()
     assert refusal.value.code == 1
-    monkeypatch.setattr(av, "api_get", lambda path: {})
+    def watcher_tick(path):
+        tracker.bd.beads[bead]["metadata"]["av_terminal"] = "attached"
+        return {}
+
+    monkeypatch.setattr(av, "api_get", watcher_tick)
 
     def launch(argv):
+        tracker.bd.beads[bead]["metadata"]["av_terminal"] = "copied"
         with pytest.raises(SystemExit) as busy:
             av.main()
         assert busy.value.code == 1

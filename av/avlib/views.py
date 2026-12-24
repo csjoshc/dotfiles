@@ -142,7 +142,7 @@ def _handoff(i: dict, data: dict) -> dict | None:
     unpasted = marks[runs.TERMINAL] in (runs.COPIED, runs.CUT)
     at = marks.get(runs.HANDOFF_AT, "")
     hand = {"at": at, "age": age, "aged": unpasted and (age is None or age >= runs.HANDOFF_AGED)}
-    return hand | _attach_field(i, data.get("project"), at, unpasted)
+    return hand | _attach_field(i, data.get("delivery", {}).get(i["id"], {}).get("project"), at, unpasted)
 
 
 def _attach_field(issue: dict, project: str | None, at: str, unpasted: bool) -> dict:

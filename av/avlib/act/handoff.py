@@ -242,17 +242,16 @@ def _resumable(issue: dict, data: dict) -> runs.Run:
     return run
 
 
-def _identity(agent, session):
-    if agent:
-        return weakref.ref(agent)
-    return None if supervisor.holds(session) else _no_owner
+def _identity(session):
+    agent = supervisor.holding(session)
+    return weakref.ref(agent) if agent else _no_owner
 
 
 def _copy(project: Path, issue: dict, data: dict, copy: object) -> dict:
     bead = issue["id"]
     run = _resumable(issue, data)
     key = project, bead
-    owner = _identity(supervisor.holding(run.session), run.session)
+    owner = _identity(run.session)
     if state.handed(issue):
         return _recopy(project, issue, copy, run)
     if copy == "prepare":
@@ -288,13 +287,24 @@ def _confirm(project, issue, run, at, owner):
     return {"done": stopped is None, "said": stopped.said if stopped else ""}
 
 
+def _ticket_run(issue: dict, ticket: str) -> runs.Run | None:
+    at = runs.marks(issue).get(runs.HANDOFF_AT)
+    run = runs.read(issue)
+    return run if run and at and runs.attach_id(run, at) == ticket else None
+
+
+def still_handed(project: Path, bead: str, ticket: str) -> bool:
+    # Entering the worktree can make the watcher mark this very paste attached.
+    issue = beads(project).get(named(bead), {})
+    return runs.marker(issue) in (COPIED, CUT, runs.ATTACHED) and _ticket_run(issue, ticket) is not None
+
+
 def pasted_command(project: Path, bead: str, ticket: str) -> tuple[Path, str] | None:
     """Resolve only the confirmed run. Reclaim, resume and a new run invalidate the command."""
     issue = beads(project).get(named(bead), {})
     marker = runs.marker(issue)
-    at = runs.marks(issue).get(runs.HANDOFF_AT)
-    run = runs.read(issue)
-    if not run or not at or marker not in (CUT, COPIED) or runs.attach_id(run, at) != ticket:
+    run = _ticket_run(issue, ticket)
+    if not run or marker not in (CUT, COPIED):
         return None
     row = harnesses.HARNESSES.get(state.harness(issue))
     if not row or not row.resume:

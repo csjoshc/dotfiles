@@ -744,7 +744,7 @@ def cmd_tb(args: argparse.Namespace) -> None:
 def _tb_attach(args: argparse.Namespace) -> None:
     import fcntl
 
-    from avlib.act.handoff import pasted_command
+    from avlib.act.handoff import pasted_command, still_handed
 
     project = Path(args.project).resolve()
     try:
@@ -758,7 +758,7 @@ def _tb_attach(args: argparse.Namespace) -> None:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             os.fchdir(lock)
             agents = api_get("/api/tasks?" + urllib.parse.urlencode({"project": str(project)}))
-            if args.id in agents or ready != pasted_command(project, args.id, args.ticket):
+            if args.id in agents or not still_handed(project, args.id, args.ticket):
                 die("The session changed. Check the board before attaching.")
             raise SystemExit(subprocess.call(["/bin/sh", "-c", command]))
         finally:
