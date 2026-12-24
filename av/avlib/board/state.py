@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 
 from avlib import runs, sweep
 from avlib.acp import harnesses
@@ -24,9 +25,59 @@ CANCEL_REASON = "Cancelled from the board"
 # The close reasons a merged pull writes (the sweep's merged rule, todo's sync): the durable record
 # that a done task merged, where the shaped pull may no longer be listed.
 _MERGED_CLOSE = re.compile(r"(?:PR #[1-9][0-9]* merged|Merged pull request #[1-9][0-9]*)")
-# How many days the board keeps a closed task before its history is trimmed away (`inputs.trim_closed`).
+# How many days the board keeps a closed task before its history is trimmed away (`trim_closed`).
 # `views.DONE_DAYS` is the same window the client folds its Done column by.
 DONE_DAYS = 7
+
+
+def _closed_before(issue: dict, cutoff: datetime) -> bool:
+    """Whether `issue` is closed and was closed before `cutoff`. One closed with no date is kept:
+    nothing says it is old, and dropping it would hide a task the tracker still holds."""
+    if issue.get("status") in sweep.LIVE:
+        return False
+    try:
+        closed = datetime.fromisoformat(str(issue.get("closed_at") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if closed.tzinfo is None:
+        closed = closed.replace(tzinfo=UTC)
+    return closed < cutoff
+
+
+def trim_closed(data: dict, now: datetime | None = None, days: int = DONE_DAYS) -> dict:
+    """The shaped `data` with the closed beads older than `days` dropped, and every lookup that names
+    a bead filtered with them, so a card cannot point at a task the payload no longer holds. Open
+    beads, and closed ones inside the window, keep their objects and values. Nothing to trim returns
+    `data` itself, so a caller can run this on every read without copying a board it keeps whole."""
+    cutoff = (now or datetime.now(UTC)) - timedelta(days=days)
+    keep = {i["id"] for i in data["issues"] if not _closed_before(i, cutoff)}
+    if len(keep) == len(data["issues"]):
+        return data
+
+    def only(mapping: dict) -> dict:
+        return {key: value for key, value in mapping.items() if key in keep}
+
+    def links(mapping: dict) -> dict:
+        return {key: [each for each in linked if each in keep] for key, linked in mapping.items() if key in keep}
+
+    return {
+        **data,
+        "issues": [i for i in data["issues"] if i["id"] in keep],
+        "by_id": only(data["by_id"]),
+        "children": links(data["children"]),
+        "parents": only(data["parents"]),
+        "prerequisites": links(data["prerequisites"]),
+        "dependents": links(data["dependents"]),
+        "blocked": links(data["blocked"]),
+        "runs": only(data["runs"]),
+        "agents": only(data["agents"]),
+        "delivery": only(data.get("delivery", {})),
+        "reviews": only(data["reviews"]),
+        "pulls": only(data["pulls"]),
+        "layers": only(data["layers"]),
+        "edges": [edge for edge in data["edges"] if edge[0] in keep and edge[1] in keep],
+        "findings": [f for f in data["findings"] if not f.get("bead") or f["bead"] in keep],
+    }
 
 
 def run_record(i: dict) -> dict | None:

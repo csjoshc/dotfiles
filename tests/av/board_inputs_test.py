@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from avlib import deliver, pulls, threads
 from avlib.board import inputs
+from avlib.board import state as board_state
 from avlib.board.paths import task_subject
 from board_support import _NOON, _collected, _issue, _pull, _started, _tracked
 from fake_bd import answer_reads
@@ -239,7 +240,7 @@ def test_trim_closed_hook(tmp_path: Path, monkeypatch):
     ]
     _, data = _collected(tmp_path, monkeypatch, issues, _NOON)
     data["delivery"] = {"p-open": {"held": 1}, "p-old": {"held": 2}}
-    trimmed = inputs.trim_closed(data, _NOON)
+    trimmed = board_state.trim_closed(data, _NOON)
     assert [i["id"] for i in trimmed["issues"]] == ["p-open", "p-recent"]
     # The bead-keyed delivery lookup is filtered with the rest; the handed-in dict keeps its copy.
     assert set(trimmed["delivery"]) == {"p-open"} and set(data["delivery"]) == {"p-open", "p-old"}
@@ -248,7 +249,7 @@ def test_trim_closed_hook(tmp_path: Path, monkeypatch):
     assert trimmed["by_id"]["p-open"] is data["by_id"]["p-open"]
     assert [i["id"] for i in data["issues"]] == ["p-open", "p-recent", "p-old"]
     # Nothing older than the window: the dict comes back itself, so a read can trim every time.
-    assert inputs.trim_closed(trimmed, _NOON) is trimmed
+    assert board_state.trim_closed(trimmed, _NOON) is trimmed
 
 
 def test_a_finding_that_time_creates_moves_the_snapshot(tmp_path: Path, monkeypatch):

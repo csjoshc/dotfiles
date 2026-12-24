@@ -54,8 +54,9 @@ COLUMNS = {
     "cancelled": "done",
 }
 
-# How many days the Done column keeps a closed task; it folds older ones away. The client reads it in
-# `rules`, and the shaped board trims to the same window (`board.trim_closed`).
+# How many days the Done column keeps a closed task; it folds older ones away (the List still
+# shows them). The client reads it in `rules`; the payload itself trims closed history only at
+# the sweep's prune horizon (`snapshot`), past which a bead is slated for deletion anyway.
 DONE_DAYS = state.DONE_DAYS
 
 
@@ -384,6 +385,10 @@ def snapshot(repos: list[tuple[str, str, dict | None]]) -> dict:
             for f in data["findings"]
         ]
         out["repos"].append({"key": key, "name": name, "error": "", "findings": findings})
+        # Past the prune horizon a closed bead is only payload weight: the snapshot drops it (its
+        # prune finding above stands, built from the untrimmed data), so the stream's diffs remove
+        # it like any other gone task.
+        data = state.trim_closed(data, days=sweep.OLD.days)
         views.extend(task_view(i, data, key) for i in data["issues"])
     shorts(views)
     out["tasks"] = views

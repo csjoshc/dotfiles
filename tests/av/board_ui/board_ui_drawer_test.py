@@ -5,7 +5,7 @@ selection, so the view's ids stay stable between checks (each test holds its own
 """
 
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from avlib import core
@@ -403,7 +403,7 @@ def test_a_task_with_no_card_is_not_called_removed(board_at):
     # ago. Opening it from the address and closing is no removal either.
     repo = seed.repos[1]
     bead = seed.task("done", 1)
-    repo.tracker.bd.beads[bead]["closed_at"] = "2020-01-01T00:00:00Z"
+    repo.tracker.bd.beads[bead]["closed_at"] = (repo.tracker.bd.now - timedelta(days=10)).isoformat()
     _refresh(repo)
     page("click", "#view-switch-board")
     done = _view(seed, "done", 1)
