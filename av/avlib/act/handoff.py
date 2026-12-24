@@ -6,7 +6,7 @@ then would open a second writer on a held session.
 
 It tells the take-back (takeback.py) what the released agent left running from a terminal a pasted command
 started (`pasted`): that agent led a process group and a session, each hand-off keeps which agent it released
-(`_RELEASED`), and a listing of a worktree's processes says who leads each (`procs.Process`).
+(bound to the run and host boot), and a listing of a worktree's processes says who leads each (`procs.Process`).
 
 Of the act modules it imports only press.
 """
@@ -15,9 +15,12 @@ from __future__ import annotations
 
 import re
 import shlex
+import subprocess
+import sys
 import weakref
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
 
 from avlib import procs, runs
@@ -35,19 +38,34 @@ CUT = runs.CUT
 CONTINUE_TEXT = "Continue where you left off."
 # The statuses of a held agent whose turn a release would cut; an idle, starting or failed agent has none.
 _TURN = ("working", "waiting")
-# The agent each hand-off released, by (project, bead): the pid supervisor.release answered, which led a process group
-# and a session (supervisor._spawn), so what that agent left running is told from a terminal by them. 0 for a
-# hand-off that released none. Kept in this process alone: a hand-off an earlier server made names none here.
-_RELEASED: dict[tuple[str, str], int] = {}
 
 
-def pasted(project: Path, bead: str, users: list[tuple[str, int]]) -> bool:
-    """Whether one of `users`, the processes that work in the worktree of the handed-off `bead`, may be what a
-    pasted command started. What the agent the hand-off released left running is not: a process of the group
-    or the session that agent led, or one that ended before the system said who leads it, which the next look
-    asks again. And none is one when this server does not know which agent was released, the hand-off being
-    an earlier server's: what that agent left cannot be told from a terminal then."""
-    agent = _RELEASED.get((str(project), bead))
+@cache
+def _boot() -> str:
+    """A server restart preserves group identity. A host reboot does not."""
+    try:
+        if sys.platform == "darwin":
+            return subprocess.check_output(["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"],
+                                           text=True, stderr=subprocess.DEVNULL, timeout=2).strip()
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _released(issue: dict) -> int | None:
+    run = runs.read(issue)
+    at = runs.marks(issue).get(runs.HANDOFF_AT)
+    if not run or not at or not _boot():
+        return None
+    proof, _, group = str(issue["metadata"].get(runs.RELEASED, "")).partition(":")
+    if proof != runs.attach_id(run, at + _boot()) or not group.isdecimal() or len(group) > 10:
+        return None
+    return int(group)
+
+
+def pasted(issue: dict, users: list[tuple[str, int]]) -> bool:
+    """Unknown release history cannot distinguish a terminal from a surviving child."""
+    agent = _released(issue)
     if agent is None:
         return False
     return any(not isinstance(user, procs.Process) or (user.leaders is not None and agent not in user.leaders) for user in users)
@@ -78,22 +96,9 @@ def _end_copy(session, owner):
     return supervisor.release(session, expected=expected)
 
 
-def _release(project: Path, issue: dict, session: str, owner=None) -> supervisor.Refusal | None:
-    """Release the agent this server holds on `session`, and note which agent the hand-off released
-    (`_RELEASED`): after the hand-off is recorded, so a look between the two finds the record with no
-    released agent and marks nothing attached (a delay, never a false take-back). A
-    press that makes the hand-off and holds no agent notes that it released none, unless an earlier press of
-    the same hand-off released one; one that copies the command of an earlier hand-off again notes nothing.
-    None, or why the agent was not released."""
-    key = (str(project), issue["id"])
-    if supervisor.holds(session):
-        pid = _end_copy(session, owner)
-        if isinstance(pid, supervisor.Refusal):
-            return pid
-        _RELEASED[key] = pid
-    elif not state.handed(issue):
-        _RELEASED.setdefault(key, 0)
-    return None
+def _release(session: str, owner) -> int | supervisor.Refusal:
+    # Zero records a known absence of an agent, distinct from an older handoff with no evidence.
+    return _end_copy(session, owner) if supervisor.holds(session) else 0
 
 
 def _aged(issue: dict, now: datetime | None = None) -> bool:
@@ -134,10 +139,18 @@ def _begin(project: Path, issue: dict, cut: bool):
     return runs.mark(project, bead, runs.TERMINAL, CUT if cut else COPIED)
 
 
-def _publish(project: Path, bead: str, at: str) -> Answer | None:
+def _publish(project: Path, bead: str, at: str, run: runs.Run, group: int) -> Answer | None:
     # Publish the clipboard reference only after the session has no writer.
-    if runs.hand_off(project, bead, at or datetime.now(UTC).isoformat()):
+    at = at or datetime.now(UTC).isoformat()
+    identity = f"{runs.attach_id(run, at + _boot())}:{group}"
+    if runs.hand_off(project, bead, at, identity):
         return Answer(False, "Could not enable the attach command. Resume from the board.")
+    return None
+
+
+def _existing(session: str) -> Answer | None:
+    if supervisor.holds(session):
+        return Answer(False, "The board still holds this session. Refresh before handing off again.")
     return None
 
 
@@ -146,16 +159,14 @@ def _record_then_release(project: Path, issue: dict, run: runs.Run, cut: bool, w
     terms (copied, opened). The record comes first: a command bd would not record
     is one the panel may never copy, so its agent stays held."""
     bead = issue["id"]
-    written = not state.handed(issue)
-    if written:
-        refused = _begin(project, issue, cut)
-        if refused:
-            # An unrecorded hand-off would leave the task Stopped while a TUI may write the session: a Resume would add a second writer.
-            return Answer(False, f"The hand-off could not be recorded ({refused.said}), so nothing was {word} and its agent is still held.")
-    held = _release(project, issue, run.session, owner)
-    if held is None:
-        return _publish(project, bead, at) if written else None
-    if written and (kept := runs.forget(project, bead, [runs.TERMINAL, runs.HANDOFF_AT])):
+    if state.handed(issue):
+        return _existing(run.session)
+    if refused := _begin(project, issue, cut):
+        return Answer(False, f"The hand-off could not be recorded ({refused.said}), so nothing was {word} and its agent is still held.")
+    held = _release(run.session, owner)
+    if isinstance(held, int):
+        return _publish(project, bead, at, run, held)
+    if kept := runs.forget(project, bead, [runs.TERMINAL, runs.HANDOFF_AT]):
         # The task would read handed with its agent still running: two writers on one session.
         print(f"av: {bead}: its agent was not released and its hand-off could not be forgotten ({kept.said})", flush=True)
     return Answer(False, f"Nothing was {word}: its agent was not released: {held.said}.")
@@ -175,7 +186,7 @@ def _hand_off(project: Path, issue: dict, data: dict, press: Press,
     """Record the hand-off, release the server's agent, and answer what `render` makes of the run: the
     command for Copy attach command, the link for Open. A task handed off already is handed off again
     by neither: its marker says whether its turn was cut (`cut` carries the continue prompt/word), and
-    an agent still held is released before either answer, so neither answer can open a second writer.
+    an agent still held blocks either answer so neither can open a second writer.
 
     A hand-off that could not be recorded or released leaves its agent held. Neither action returns a launch command on failure."""
     bead = press.bead
