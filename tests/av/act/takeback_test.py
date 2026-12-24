@@ -317,6 +317,19 @@ def test_a_refused_take_back_is_not_tried_again(tracker: Tracker, host: Host, re
     assert refused == [TEXT] and host.agents == {}
 
 
+def test_try_again_clears_a_failed_take_back_only_after_success(tracker, host, refused, monkeypatch):
+    bead, _ = handed(tracker, host, "attached")
+    with finished():
+        look(tracker)
+    assert refused == [TEXT]
+    assert not step(tracker.project, "try_again", bead).done
+    assert meta(tracker, bead)[runs.TERMINAL] == runs.ATTACHED
+    monkeypatch.setattr(supervisor, "resume", host.resume)
+    assert step(tracker.project, "try_again", bead).done
+    assert runs.TERMINAL not in meta(tracker, bead)
+    assert runs.RELEASED not in meta(tracker, bead)
+
+
 def test_a_hand_off_is_left_alone_when_processes_cannot_be_listed(tracker: Tracker, host: Host, writes: list[list[str]],
                                                                   resumes: list[str], monkeypatch: pytest.MonkeyPatch):
     copied, _ = handed(tracker, host)

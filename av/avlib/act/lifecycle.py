@@ -1,13 +1,9 @@
-"""A task's agent from Start on: Start and Trust and start, Stop, Resume, Try again, what the panel shows before a
-Start (`start_plan`), and `reattach` for a server handing over. It holds what those steps and Cancel (cancelling.py)
-share about a running agent, kept under `LOCK`: the tasks cancelled while starting (`CANCELLED`), the heartbeat times
-(`_TOUCHED`), the Try again sends already taken (`_RETRIED`) and the blocker override record's read-modify-write
-(`_uncovered`, `override_blocker`); the text last sent is sent.py's. `_now` is read here by that name, so a test replaces
-it on this module. A step's `press` argument hides the module of that name inside the step: `_fresh_brief`, which takes
-none, is the one that reads `press.call`. It also holds `override_blocker`, the confirm naming a worktree blocker pid,
-which the board posts and `av override-blocker` runs. A /todo plan's epic is handed to plans.py where it differs from a task: the
-worktree its Start works in and its brief. A task a merge left behind main is told so with what its agent is continued
-with (`continue_session`, `owed`). Of the act modules it imports plans, press, sent and teardown.
+"""Manage board agents from Start through retries, cancellation and server reattachment.
+
+LOCK protects cancelled starts, heartbeat times, retry claims and blocker overrides.
+A retry of a live agent claims its send under LOCK. Resuming a stopped session
+clears the terminal handoff only after the board takes ownership.
+Plans supply their own worktree and brief. sent.py owns the last message.
 """
 
 from __future__ import annotations
@@ -539,8 +535,12 @@ def resume(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     run = run_of(issue)
     if isinstance(run, Answer):
         return run
-    back = continue_session(project, issue, run, RESUME_TEXT, press.changed)
-    if back.done and state.handed(issue) and (refused := runs.forget(project, press.bead, [runs.TERMINAL])):
+    return _resume_handoff(project, issue, run, RESUME_TEXT, press)
+
+
+def _resume_handoff(project: Path, issue: dict, run: runs.Run, text: str, press: Press) -> Answer:
+    back = continue_session(project, issue, run, text, press.changed)
+    if back.done and state.handed(issue) and (refused := runs.forget(project, press.bead, [runs.TERMINAL, runs.HANDOFF_AT])):
         kept = f"Its hand-off to a terminal could not be forgotten ({refused.said}), so it reads Handed to a terminal again once it stops; a Resume then forgets it."
         return Answer(True, f"{back.said} {kept}")
     return back
@@ -582,7 +582,7 @@ def try_again(project: Path, issue: dict, data: dict, press: Press) -> Answer:
             runs.clear_ops(project, press.bead, [runs.RETRY])
             return Answer(False, f"Nothing sent: {refused.said}")
         return Answer(True, "The message that failed was sent again.")
-    return continue_session(project, issue, run, text, press.changed)
+    return _resume_handoff(project, issue, run, text, press)
 
 
 def start_plan(project: Path, bead: Any) -> dict:
