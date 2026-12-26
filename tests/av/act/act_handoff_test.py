@@ -9,7 +9,7 @@ from act_support import _REAL_HARNESSES, Agents, Host, Tracker, meta, shown_view
 from avlib import runs
 from avlib import tracker as avlib_tracker
 from avlib.acp import supervisor
-from avlib.act.landing import step
+from avlib.act.landing import confirm_handoff, prepare_handoff, step
 from fake_bd import is_record
 
 pytestmark = pytest.mark.pure
@@ -208,5 +208,63 @@ def test_open_refuses_without_a_link_when_its_agent_cannot_be_released(
     assert not answer.done and "was not released" in answer.said and "did not end" in answer.said
     assert "av-attach://" not in answer.said and "codex resume" not in answer.said
     # Written, then forgotten: no marker or hand-off time survives the refused release.
+    assert "av_terminal" not in meta(tracker, bead) and "av_handoff_at" not in meta(tracker, bead)
+    assert supervisor.holds(session)
+
+
+def test_a_prepared_copy_lands_only_on_its_confirm(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    assert step(tracker.project, "start", bead).done
+    session = meta(tracker, bead)["av_session"]
+
+    prepared = prepare_handoff(tracker.project, bead)
+    assert prepared["done"] and prepared["token"]
+    # Prepared is not landed: the agent is still held and nothing is recorded.
+    assert host.agents != {} and "av_terminal" not in meta(tracker, bead)
+
+    wrong = confirm_handoff(tracker.project, bead, "not the token")
+    assert not wrong["done"] and host.agents != {} and "av_terminal" not in meta(tracker, bead)
+
+    landed = confirm_handoff(tracker.project, bead, prepared["token"])
+    assert landed["done"] and landed["said"] == prepared["said"]
+    assert host.agents == {} and not supervisor.holds(session)
+    assert meta(tracker, bead)["av_terminal"] == "copied"
+
+
+def test_a_second_prepare_makes_the_first_token_stale(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    assert step(tracker.project, "start", bead).done
+    first = prepare_handoff(tracker.project, bead)
+    second = prepare_handoff(tracker.project, bead)
+
+    stale = confirm_handoff(tracker.project, bead, first["token"])
+    assert not stale["done"] and host.agents != {} and "av_terminal" not in meta(tracker, bead)
+    assert confirm_handoff(tracker.project, bead, second["token"])["done"]
+    assert host.agents == {} and meta(tracker, bead)["av_terminal"] == "copied"
+
+
+def test_a_paste_racing_the_confirm_stops_it(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    assert step(tracker.project, "start", bead).done
+    prepared = prepare_handoff(tracker.project, bead)
+    worktree = str(tracker.project / ".worktrees" / bead)
+    host.users[worktree] = [("codex", 9999)]  # a terminal already working there
+
+    answer = confirm_handoff(tracker.project, bead, prepared["token"])
+
+    assert not answer["done"] and "already works" in answer["said"]
+    assert host.agents != {} and "av_terminal" not in meta(tracker, bead)
+
+
+def test_a_failed_release_after_copying_rolls_the_marker_back(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    bead = tracker.bd.create("one task")
+    assert step(tracker.project, "start", bead).done
+    session = meta(tracker, bead)["av_session"]
+    prepared = prepare_handoff(tracker.project, bead)
+    monkeypatch.setattr(supervisor, "release", lambda held: supervisor.Refusal("the agent did not end"))
+
+    answer = confirm_handoff(tracker.project, bead, prepared["token"])
+
+    assert not answer["done"] and "was not released" in answer["said"] and "again" in answer["said"]
     assert "av_terminal" not in meta(tracker, bead) and "av_handoff_at" not in meta(tracker, bead)
     assert supervisor.holds(session)

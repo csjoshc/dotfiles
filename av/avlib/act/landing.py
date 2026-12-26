@@ -53,7 +53,7 @@ from avlib import passkey, pulls, runs
 from avlib.acp import harnesses
 from avlib.act import autocontinue, hooks, lifecycle, press, refresher, review
 from avlib.act.cancelling import cancel, cleaned, reopen, warned
-from avlib.act.handoff import hand_off, open_in_terminal, reclaim
+from avlib.act.handoff import confirm, hand_off, open_in_terminal, prepare, reclaim
 from avlib.act.lifecycle import resume, start, stop, try_again
 from avlib.act.messages import DETAILS_CAP, TITLE_CAP, answer, still
 from avlib.act.press import FETCH_TIMEOUT, SAID_CAP, TIMEOUT, Answer, Press, Refused, ask, beads, named, offered, show
@@ -488,6 +488,28 @@ def _open_link(run: runs.Run, row: harnesses.Harness, cut: bool, bead: str) -> s
 def _open(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     """Open: handoff's hand-off, answered with the av-attach link the panel launches next."""
     return open_in_terminal(project, issue, data, press, _open_link)
+
+
+def prepare_handoff(project: Path, bead: Any) -> dict[str, Any]:
+    """Ready a Copy attach command for the panel's clipboard, without landing it: the command and the
+    token its confirm names. Refused as a step is when the state offers no Copy attach command."""
+    bead = named(bead)
+    issue, data = offered(project, bead, "terminal")
+    answer, token = prepare(project, issue, data, Press("terminal", bead, None, None, show))
+    return {"done": answer.done, "said": answer.said, "token": token}
+
+
+def confirm_handoff(project: Path, bead: Any, token: Any) -> dict[str, Any]:
+    """Land a prepared copy whose command reached the clipboard, and refresh the board after it."""
+    bead = named(bead)
+    if not isinstance(token, str) or not token:
+        raise Refused("a confirmed copy names the token its prepare gave")
+    issue, data = offered(project, bead, "terminal")
+    try:
+        answer = confirm(project, issue, data, Press("terminal", bead, None, None, show), token)
+    finally:
+        show(project)
+    return {"done": answer.done, "said": answer.said}
 
 
 _RUN: dict[str, Callable[[Path, dict, dict, Press], Answer]] = {

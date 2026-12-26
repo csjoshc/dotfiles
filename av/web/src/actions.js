@@ -80,17 +80,22 @@ async function openLink(task) {
   return answer;
 }
 
-// The answer is the command alone. A browser that refuses the clipboard leaves the command to be
-// copied by hand, so the refusal carries it.
+// The command is prepared first, copied, and only then confirmed: the server records the hand-off
+// and lets its agent go on the confirm, so a clipboard refusal leaves the agent held and the task
+// unhanded — and no command is shown that a paste could use while it still is.
 async function copy(task) {
-  const answer = await api.post("/act", { task, verb: "terminal" });
-  if (!answer.done) return answer;
+  const prepared = await api.post("/hand-off-prepare", { task });
+  if (!prepared.done) return prepared;
   try {
-    await navigator.clipboard.writeText(answer.said);
-    return { done: true, copied: true };
+    await navigator.clipboard.writeText(prepared.said);
   } catch {
-    return { done: false, said: `The browser refused the clipboard. Copy the command by hand:\n${answer.said}` };
+    return {
+      done: false,
+      said: "The browser refused the clipboard. Nothing was copied and the agent is still attached: press Copy attach command again.",
+    };
   }
+  const confirmed = await api.post("/hand-off-confirm", { task, token: prepared.token });
+  return confirmed.done ? { done: true, copied: true } : confirmed;
 }
 
 async function changes(task) {

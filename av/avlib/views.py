@@ -142,7 +142,10 @@ def _handoff(i: dict) -> dict | None:
     age = runs.handoff_age(i)
     unpasted = marks[runs.TERMINAL] in (runs.COPIED, runs.CUT)
     return {"at": marks.get(runs.HANDOFF_AT, ""), "age": age,
-            "aged": unpasted and (age is None or age >= runs.HANDOFF_AGED)}
+            "aged": unpasted and (age is None or age >= runs.HANDOFF_AGED),
+            # The command itself, so a handed card shows it inline and it can be copied again
+            # without another hand-off (and never a second release).
+            "command": state.handoff_command(i)}
 
 
 def task_view(i: dict, data: dict, repo_key: str) -> dict:

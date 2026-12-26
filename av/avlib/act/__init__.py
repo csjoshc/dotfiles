@@ -20,14 +20,17 @@ press the state does not offer is refused with the state named, so a stale page 
   and the task shows Failed. An agent whose session bd will not record is stopped at once, since no press
   could reach it: the task shows Stopped, and Resume starts a fresh one.
 - Copy attach command hands the task's session over to the harness's own TUI in whatever terminal the
-  user pastes it in: the server's agent is released before the answer, so one process writes the session
-  at a time, and the answer is the command, `(cd '<worktree>' && <the row's resume command>)`, which the
-  panel puts on the clipboard. The hand-off is recorded (runs.TERMINAL, "copied", or "cut" when it cut a
-  turn, whose command then hands the TUI handoff.CONTINUE_TEXT) and the task shows
-  Handed to a terminal until Resume takes it back. A Reply reaches the TUI through the harness's own
-  delivery (deliver, harness.py), since no agent of the server holds the session. Where the row has no
-  resume command, a press is refused with the reason the board shows (board.no_terminal). No terminal
-  tab is opened.
+  user pastes it in, in two steps (`handoff.prepare`/`confirm`, over their own routes): the panel
+  prepares the command, puts it on the clipboard, then confirms, and only the confirm records the
+  hand-off (runs.TERMINAL, "copied", or "cut" when it cut a turn, whose command then hands the TUI
+  handoff.CONTINUE_TEXT) and lets the server's agent go, so one process writes the session at a time
+  and a refused clipboard leaves the agent held. The command is `(cd '<worktree>' && <the row's resume
+  command>)`; a handed card carries it inline (`state.handoff_command`), to copy again with no second
+  release. The task shows Handed to a terminal until Resume takes it back. A Reply reaches the TUI
+  through the harness's own delivery (deliver, harness.py), since no agent of the server holds the
+  session. Where the row has no resume command, a press is refused with the reason the board shows
+  (board.no_terminal). No terminal tab is opened. The `terminal` step verb still lands a hand-off
+  outright for callers that already hold the command.
 - Open is that hand-off's other answer (`handoff.open_in_terminal`, wired by landing's dispatch with its
   link render): the same record and release first, then the av-attach link (`attach.link`, written only
   as `attach.parse` accepts one) instead of the command, and

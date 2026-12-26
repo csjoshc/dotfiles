@@ -16,25 +16,23 @@ Of the act modules it imports only press.
 
 from __future__ import annotations
 
-import re
-import shlex
+import secrets
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from avlib import procs, runs
 from avlib.acp import harnesses, supervisor
 from avlib.act.press import Answer, Press, Refused, bring_back, run_of
 from avlib.board import state
 
-# A session id an attach command may name: the ids the harnesses give (UUIDs, `thread-...`), never a word a shell reads.
-_SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
 # What a Copy attach command marks the run with: the record's own values, under the names act has for them.
 COPIED = runs.COPIED
 CUT = runs.CUT
-# The prompt a copied command hands the TUI when the hand-off cut a turn: the terminal it opens in
-# picks the turn up instead of showing a conversation that stopped mid-way.
-CONTINUE_TEXT = "Continue where you left off."
+# The prompt a copied command hands the TUI when the hand-off cut a turn (`state.attach_command` builds it).
+CONTINUE_TEXT = state.CONTINUE_TEXT
 # The statuses of a held agent whose turn a release would cut; an idle, starting or failed agent has none.
 _TURN = ("working", "waiting")
 # The agent each hand-off released, by (project, bead): the pid supervisor.release answered, which led a process group
@@ -94,19 +92,8 @@ def pasted(project: Path, bead: str, users: list[tuple[str, int]], issue: dict |
 
 
 def _attach(run: runs.Run, row: harnesses.Harness, prompt: str = "") -> str:
-    """The command that takes the task's session up in a terminal: into the worktree, quoted for a POSIX shell,
-    then the row's resume command, in a subshell. "" when the session id is not one a shell would read as one word.
-    A row's `{prompt}` word takes `prompt`, quoted as one shell word, and is left out when there is none.
-    The subshell keeps the user's own shell out of the worktree once the TUI quits: a shell left there would make
-    the clean-up after Merge keep the worktree (procs.users)."""
-    if not _SESSION_ID.fullmatch(run.session):
-        return ""
-    resume = " ".join(
-        shlex.quote(run.session if word == "{session}" else prompt if word == "{prompt}" else word)
-        for word in row.resume or ()
-        if word != "{prompt}" or prompt
-    )
-    return "(cd '" + run.worktree.replace("'", "'\\''") + "' && " + resume + ")"
+    """The command that takes the task's session up in a terminal (`state.attach_command` builds it)."""
+    return state.attach_command(run, row, prompt)
 
 
 def _released_identity(session: str) -> tuple[str, tuple[int, int] | None]:
@@ -273,3 +260,93 @@ def open_in_terminal(project: Path, issue: dict, data: dict, press: Press,
     by landing's dispatch so this module reads no attach module), so the terminal it opens is the only
     writer. Where the hand-off cannot land, no link is answered."""
     return _hand_off(project, issue, data, press, render, opened=True)
+
+
+# A prepared copy, by (project, bead): the token its confirm must name, and the session, worktree and
+# harness it was made for. In this process alone, for minutes: a restart between prepare and confirm
+# simply refuses the confirm, and the panel copies again. A second prepare replaces the first, so a
+# stale confirmation can never release a replacement session.
+_PREPARED: dict[tuple[str, str], dict[str, Any]] = {}
+_PREPARED_TTL = 120.0  # seconds a prepared copy may wait for its clipboard write and confirm
+
+
+def prepare(project: Path, issue: dict, data: dict, press: Press) -> tuple[Answer, str]:
+    """Ready a Copy attach command without landing it: build the command, bring the worktree back, and
+    keep a token for the confirm that follows the clipboard write. Nothing is recorded and no agent is
+    released, so a clipboard refusal leaves the task exactly as it stood, still held by its agent."""
+    bead = press.bead
+    if why := state.no_terminal(issue, data):
+        raise Refused(why)
+    run = run_of(issue)
+    if isinstance(run, Answer):
+        return run, ""
+    if not run.session:
+        return Answer(False, f"Nothing to copy: the agent on {bead} has no session yet."), ""
+    marker = runs.marker(issue)
+    cut = marker == CUT if marker else (supervisor.status(run.session) or {}).get("status") in _TURN
+    command = _command(run, harnesses.HARNESSES[run.harness or state.harness(issue)], cut, bead)
+    if isinstance(command, Answer):
+        return command, ""
+    if isinstance(restored := bring_back(project, run), Answer):
+        return restored, ""
+    token = secrets.token_urlsafe(18)
+    _PREPARED[(str(project), bead)] = {
+        "token": token, "session": run.session, "worktree": run.worktree,
+        "harness": run.harness or state.harness(issue), "cut": cut, "command": command,
+        "until": time.monotonic() + _PREPARED_TTL,
+    }
+    return Answer(True, command), token
+
+
+def _own(user: tuple[str, int], held_pid: int | None) -> bool:
+    """Whether `user` is the held agent itself or works in the group/session it leads."""
+    if held_pid is None:
+        return False
+    if user[1] == held_pid:
+        return True
+    return isinstance(user, procs.Process) and user.leaders is not None and held_pid in user.leaders
+
+
+def confirm(project: Path, issue: dict, data: dict, press: Press, token: Any) -> Answer:
+    """Land a prepared copy whose command reached the clipboard: record the hand-off and release the
+    agent, as `hand_off` does. The token must be the current prepare's, unexpired, and still for the
+    session, worktree and harness it read; a terminal already working in the worktree is a paste that
+    raced the release, and stops it: in doubt, the agent stays held and nothing is recorded."""
+    bead = press.bead
+    key = (str(project), bead)
+    record = _PREPARED.get(key)
+    stale = Answer(False, f"Nothing was copied: this copy of {bead}'s command is no longer current. Copy attach command again.")
+    if record is None or not isinstance(token, str) or not secrets.compare_digest(token, record["token"]):
+        return stale
+    if time.monotonic() > record["until"]:
+        _PREPARED.pop(key, None)
+        return stale
+    run = run_of(issue)
+    if isinstance(run, Answer):
+        _PREPARED.pop(key, None)
+        return run
+    if (not run.session or run.session != record["session"] or run.worktree != record["worktree"]
+            or (run.harness or state.harness(issue)) != record["harness"]):
+        _PREPARED.pop(key, None)
+        return stale
+    if state.handed(issue) and not supervisor.holds(run.session):
+        _PREPARED.pop(key, None)
+        return Answer(True, record["command"])
+    users = procs.users(Path(run.worktree))
+    if isinstance(users, str):
+        _PREPARED.pop(key, None)
+        return Answer(False, f"Nothing was copied: {users}. Copy attach command again.")
+    held = supervisor.holding(run.session)
+    held_pid = int(held.process.pid) if held is not None else None
+    if racing := [user for user in procs.blockers(users) if not _own(user, held_pid)]:
+        _PREPARED.pop(key, None)
+        return Answer(
+            False,
+            f"Nothing was copied: a process (pid {racing[0][1]}) already works in {bead}'s worktree, so its "
+            "agent was not let go. Quit it there, then copy attach command again.",
+        )
+    stopped = _record_then_release(project, issue, run, record["cut"], "copied")
+    _PREPARED.pop(key, None)
+    if stopped:
+        return Answer(False, f"{stopped.said} Copy attach command again once its agent can be let go.")
+    return Answer(True, record["command"])

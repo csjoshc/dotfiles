@@ -55,6 +55,26 @@ function BulkCheck({ task, checked, onBulk }) {
   );
 }
 
+// A handed card carries its attach command inline, so it can be copied again without another
+// hand-off: clicking it copies that text alone and never opens the drawer or presses the server.
+function HandedCommand({ task }) {
+  const command = task.substate === "handed" ? task.handoff?.command : "";
+  if (!command) return null;
+  return (
+    <code
+      className="card-command"
+      id={cardPart(task.short, "command")}
+      title={command}
+      onClick={(event) => {
+        event.stopPropagation();
+        navigator.clipboard?.writeText(command).catch(() => {});
+      }}
+    >
+      {command}
+    </code>
+  );
+}
+
 // Only the card's own focus opens its summary: a child's (the bulk box) would trap Tab in the popover.
 const opensSummary = (event, setOpen) => {
   if (event.target === event.currentTarget) setOpen(true);
@@ -139,6 +159,7 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
           {tag}
         </span>
       </span>
+      <HandedCommand task={task} />
     </div>
   );
   return (

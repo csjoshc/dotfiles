@@ -261,11 +261,13 @@ def test_a_permission_card_notes_only_a_card_with_no_answer_to_press():
 
 
 def test_a_handed_task_view_carries_the_channel_and_held_when_filled():
-    data = _shape([_issue("p-1", status="in_progress", **_started("task/p-1", av_terminal="copied"))])
+    data = _shape([_issue("p-1", status="in_progress", **_started("task/p-1", av_terminal="copied", av_session="s1"))])
     [task] = data["issues"]
     data["delivery"] = {"p-1": {"harness": "codex", "subject": "/x.md"}}
     unfilled = views.task_view(task, data, "dot")["handoff"]
     assert unfilled["channel"] == "the codex queue" and "held" not in unfilled
+    # The attach command rides along, so the handed card shows it inline.
+    assert unfilled["command"] == "(cd '/work/task/p-1' && codex resume s1)"
     data["delivery"]["p-1"]["held"] = 0
     assert views.task_view(task, data, "dot")["handoff"]["held"] == 0
 

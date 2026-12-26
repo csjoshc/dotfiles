@@ -22,7 +22,7 @@ from typing import Any
 from avlib import core, tasks
 from avlib.act import refresher
 from avlib.act.cancelling import cancel_plan
-from avlib.act.landing import create_plan, merge, merge_plan, register_passkey, step
+from avlib.act.landing import confirm_handoff, create_plan, merge, merge_plan, prepare_handoff, register_passkey, step
 from avlib.act.lifecycle import start_plan
 from avlib.act.messages import create, reply, view_changes
 from avlib.act.press import enrolled, named, task
@@ -50,6 +50,23 @@ def _step(row: str, body: dict[str, Any]) -> dict[str, Any]:
     answer = step(project, body.get("verb"), body.get("bead"), body.get("harness"), body.get("folder"), refresher.changed,
                       body.get("request"), body.get("pid"), body.get("confirm"))
     return {"done": answer.done, "said": answer.said}
+
+
+def _hand_off_prepare(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Ready a Copy attach command for the panel's clipboard, without landing the hand-off: the
+    command and its token, which the confirm names once the write has reached the clipboard."""
+    project = _board_project(row, body)
+    if project is None:
+        raise core.Refused("only a board page prepares a hand-off")
+    return prepare_handoff(project, body.get("bead"))
+
+
+def _hand_off_confirm(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Land a prepared hand-off whose command reached the clipboard: record it and let the agent go."""
+    project = _board_project(row, body)
+    if project is None:
+        raise core.Refused("only a board page confirms a hand-off")
+    return confirm_handoff(project, body.get("bead"), body.get("token"))
 
 
 def _plan(row: str, body: dict[str, Any], read: Callable[[Path, Any], dict]) -> dict[str, Any]:
@@ -173,6 +190,8 @@ def _task(row: str, body: dict[str, Any]) -> dict[str, Any]:
 # JSON object. The shell listener's table of POSTs holds these, beside the posts of any page.
 POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     "/act": _step,
+    "/hand-off-prepare": _hand_off_prepare,
+    "/hand-off-confirm": _hand_off_confirm,
     "/task": _task,
     "/cancel-plan": lambda row, body: _plan(row, body, cancel_plan),
     "/create": _create,

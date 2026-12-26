@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
@@ -102,6 +103,38 @@ def harness(i: dict) -> str:
     meta = i.get("metadata")
     named = meta.get(runs.HARNESS) if isinstance(meta, dict) else None
     return runs.current_harness(named) if isinstance(named, str) and named else DEFAULT_HARNESS
+
+
+# The prompt a copied command hands the TUI when the hand-off cut a turn.
+CONTINUE_TEXT = "Continue where you left off."
+# A session id an attach command may name: the ids the harnesses give (UUIDs, `thread-...`), never a word a shell reads.
+_SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
+
+
+def attach_command(run: runs.Run, row: harnesses.Harness, prompt: str = "") -> str:
+    """The command that takes the task's session up in a terminal: into the worktree, quoted for a POSIX shell,
+    then the row's resume command, in a subshell. "" when the session id is not one a shell would read as one word.
+    A row's `{prompt}` word takes `prompt`, quoted as one shell word, and is left out when there is none."""
+    if not _SESSION_ID.fullmatch(run.session):
+        return ""
+    resume = " ".join(
+        shlex.quote(run.session if word == "{session}" else prompt if word == "{prompt}" else word)
+        for word in row.resume or ()
+        if word != "{prompt}" or prompt
+    )
+    return "(cd '" + run.worktree.replace("'", "'\\''") + "' && " + resume + ")"
+
+
+def handoff_command(issue: dict) -> str:
+    """The attach command of a handed-off task, as its card shows it inline so it can be copied again
+    without another hand-off: "" when the task has no run, session or resume command to build it from."""
+    run = runs.read(issue)
+    if run is None or not run.session:
+        return ""
+    row = harnesses.HARNESSES.get(run.harness or harness(issue))
+    if row is None:
+        return ""
+    return attach_command(run, row, CONTINUE_TEXT if runs.marker(issue) == runs.CUT else "")
 
 
 def shape(exported: str, ready: str) -> dict:
@@ -384,8 +417,8 @@ ACTIONS = {
     "terminal": (
         "Copy attach command",
         "Copies the command that continues this conversation in the agent's own TUI, in its worktree: paste it in "
-        "any terminal. The board lets go of the conversation first, so only that terminal writes it, and the task "
-        "shows Handed to a terminal until Resume takes it back.",
+        "any terminal. Once it is on the clipboard the board lets go of the conversation, so only that terminal "
+        "writes it, and the task shows Handed to a terminal until Resume takes it back.",
     ),
     "stop": ("Stop", "Interrupts the agent's turn and ends it. The worktree, branch and any PR stay. The task shows Stopped."),
     "resume": (
