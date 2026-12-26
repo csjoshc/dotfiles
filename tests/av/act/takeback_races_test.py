@@ -319,32 +319,57 @@ def test_what_the_released_agent_left_is_not_the_terminal(tracker: Tracker, host
     assert resumes == [TEXT] and "av_terminal" not in meta(tracker, bead)
 
 
-def test_a_hand_off_an_earlier_server_made_is_marked_by_no_process(tracker: Tracker, host: Host, writes: list[list[str]],
+def test_a_hand_off_before_a_restart_is_taken_back_from_its_kept_identity(tracker: Tracker, host: Host, writes: list[list[str]],
                                                                    resumes: list[str], monkeypatch: pytest.MonkeyPatch):
     bead, worktree = handed(tracker, host)
     writes.clear()
-    # The server restarts before any look: the next one holds the tracker's record of the hand-off, and not
-    # which agent it released.
+    # The server restarts before any look: this process knows no released agent, but the bead kept
+    # the identity and leaders the hand-off let go.
     monkeypatch.setattr(handoff, "_RELEASED", {}, raising=False)
-    host.users[worktree] = [TUI]
-
+    assert runs.marks(next(i for i in read(tracker)["issues"] if i["id"] == bead))[runs.HANDOFF_AGENT]
+    # What that agent left, and nothing else, marks nothing: its group is the kept leaders'.
+    host.users[worktree] = [left("node", 7001)]
     for _ in range(2):
         with finished():
             look(tracker)
-
-    # What works there may be what that agent left: it cannot be told from a terminal, so nothing is marked.
     assert writes == [] and meta(tracker, bead)["av_terminal"] == "copied"
-    # The command copied again releases no agent, and tells nothing of the one the first press released.
+    # The command copied again releases no agent and overwrites nothing, so the kept identity stands.
     assert step(tracker.project, "terminal", bead).done
+    writes.clear()
+    # A terminal pasted beside the leftover is told from it by the kept leaders, and marks attached.
+    host.users[worktree] = [left("node", 7001), procs.Process(*TUI, (5150, 5150))]
     with finished():
         look(tracker)
-    assert writes == [] and meta(tracker, bead)["av_terminal"] == "copied"
-    # Its end is not seen either: Resume is the user's, once nothing works there.
+    assert writes == [["bd", "update", bead, "--set-metadata", "av_terminal=attached"]]
+    # Its end is seen once nothing works there: resumed exactly once, and the kept identity goes with the marker.
+    host.users[worktree] = [left("node", 7001)]
+    with finished():
+        look(tracker)
+    assert resumes == [] and meta(tracker, bead)["av_terminal"] == "attached"
     host.users[worktree] = []
     with finished():
         look(tracker)
-    assert resumes == [] and host.agents == {}
-    assert step(tracker.project, "resume", bead).done and "av_terminal" not in meta(tracker, bead)
+    assert resumes == [TEXT] and host.agent(bead)["resumed"]
+    kept = meta(tracker, bead)
+    assert not any(key in kept for key in runs.HANDOFF_KEYS)
+
+
+def test_a_recycled_leader_group_is_not_the_released_agents_leftovers(tracker: Tracker, host: Host, writes: list[list[str]],
+                                                                   monkeypatch: pytest.MonkeyPatch):
+    bead, worktree = handed(tracker, host)
+    writes.clear()
+    monkeypatch.setattr(handoff, "_RELEASED", {}, raising=False)
+    # The kept token carries the started stamp of the agent that was let go: a later process that
+    # recycled its pid leads a group of the same number, but is not that agent.
+    token = procs.identity(procs.Process("codex", RELEASED, (RELEASED, RELEASED), started="then", exe="/opt/codex"))
+    tracker.bd.beads[bead]["metadata"][runs.HANDOFF_AGENT] = token
+    host.users[worktree] = [
+        left("node", 7001),
+        procs.Process("codex", RELEASED, (RELEASED, RELEASED), started="later", exe="/opt/codex"),
+    ]
+    with finished():
+        look(tracker)
+    assert writes == [["bd", "update", bead, "--set-metadata", "av_terminal=attached"]]
 
 
 def test_a_hand_off_the_record_refused_is_released_at_the_next_press_and_named(

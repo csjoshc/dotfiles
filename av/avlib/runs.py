@@ -89,6 +89,12 @@ CLEANUPS = ("merge", "cancel")
 # one key at a time, so a key an older av does not know is ignored, not overwritten.
 BLOCKER_OVERRIDE = "av_blocker_override"  # identities confirmed to share the worktree, comma-joined (procs.identity)
 HANDOFF_AT = "av_handoff_at"
+# Who a hand-off let go, kept so a take-back after a restart can still tell that agent's leftovers
+# from a terminal: its identity token (procs.identity), and the (pgid, sid) it led. A bare pid is
+# never kept alone: the token's started/exe fields are what tell a recycled pid from the same agent.
+HANDOFF_AGENT = "av_handoff_agent"
+HANDOFF_LEADERS = "av_handoff_leaders"
+HANDOFF_KEYS = (TERMINAL, HANDOFF_AT, HANDOFF_AGENT, HANDOFF_LEADERS)
 # How long in seconds a hand-off may go unpasted before the board offers to reclaim it: a command
 # pasted within the half hour is a terminal's, and an older one was probably lost with its clipboard.
 HANDOFF_AGED = 30 * 60
@@ -96,7 +102,7 @@ CONTINUES = "av_continues"
 ASKED = "av_asked"
 RETRY = "av_retry"
 REATTACH_FAILED = "av_reattach_failed"
-OPS = (HANDOFF_AT, CONTINUES, ASKED, RETRY, REATTACH_FAILED)
+OPS = (HANDOFF_AT, HANDOFF_AGENT, HANDOFF_LEADERS, CONTINUES, ASKED, RETRY, REATTACH_FAILED)
 # Continues a task gets in a row before the next quiet end is the user's again. Kept here, beside the
 # count it bounds, so the board can read the same cap the agent's continue rule uses.
 CONTINUES_CAP = 3

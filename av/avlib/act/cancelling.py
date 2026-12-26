@@ -40,7 +40,7 @@ def cancel(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     to a terminal is forgotten first, or nothing is cancelled: the task is closed last, and a look that came
     meanwhile would take the conversation of a live task back (takeback.py)."""
     bead, run, said = press.bead, runs.read(issue), []
-    if state.handed(issue) and (refused := runs.forget(project, bead, [runs.TERMINAL])):
+    if state.handed(issue) and (refused := runs.forget(project, bead, [runs.TERMINAL, runs.HANDOFF_AGENT, runs.HANDOFF_LEADERS])):
         return Answer(False, f"Nothing was cancelled: its hand-off to a terminal could not be forgotten ({refused.said}). Cancel tries again.")
     agent = data["agents"].get(bead)
     if run and run.session and supervisor.holds(run.session):
@@ -140,7 +140,7 @@ def cleaned(project: Path, issue: dict, head: str) -> tuple[list[str], str]:
     # The task is closed only after the clean-up: a look that came meanwhile would find a live task whose
     # terminal ended, and take its conversation back into the worktree being removed (takeback.py).
     unforgotten = []
-    if state.handed(issue) and (refused := runs.forget(project, issue["id"], [runs.TERMINAL])):
+    if state.handed(issue) and (refused := runs.forget(project, issue["id"], [runs.TERMINAL, runs.HANDOFF_AGENT, runs.HANDOFF_LEADERS])):
         unforgotten = [f"Its hand-off to a terminal could not be forgotten ({refused.said})."]
     own = plans.branch(project, issue)
     said, ended = stop_agent(project, issue, run)

@@ -8,7 +8,8 @@ then would open a second writer on a held session.
 
 It tells the take-back (takeback.py) what the released agent left running from a terminal a pasted command
 started (`pasted`): that agent led a process group and a session, each hand-off keeps which agent it released
-(`_RELEASED`), and a listing of a worktree's processes says who leads each (`procs.Process`).
+(`_RELEASED` in this process, and its identity token and leaders on the bead beyond a restart), and a listing
+of a worktree's processes says who leads each (`procs.Process`).
 
 Of the act modules it imports only press.
 """
@@ -38,20 +39,58 @@ CONTINUE_TEXT = "Continue where you left off."
 _TURN = ("working", "waiting")
 # The agent each hand-off released, by (project, bead): the pid supervisor.release answered, which led a process group
 # and a session (supervisor._spawn), so what that agent left running is told from a terminal by them. 0 for a
-# hand-off that released none. Kept in this process alone: a hand-off an earlier server made names none here.
+# hand-off that released none. This process's copy only: beyond a restart the bead's kept identity and leaders
+# (`runs.HANDOFF_AGENT`/`HANDOFF_LEADERS`) say the same, which `pasted` reads when this holds nothing.
 _RELEASED: dict[tuple[str, str], int] = {}
 
 
-def pasted(project: Path, bead: str, users: list[tuple[str, int]]) -> bool:
+def _leaders(text: str | None) -> tuple[int, int] | None:
+    """The (pgid, sid) `text` keeps, or None when it keeps none a reader can trust."""
+    try:
+        pgid, sid = (int(part) for part in str(text).split(","))
+    except (ValueError, AttributeError):
+        return None
+    pair = (pgid, sid)
+    return pair if pair != (0, 0) else None
+
+
+def pasted(project: Path, bead: str, users: list[tuple[str, int]], issue: dict | None = None) -> bool:
     """Whether one of `users`, the processes that work in the worktree of the handed-off `bead`, may be what a
     pasted command started. What the agent the hand-off released left running is not: a process of the group
     or the session that agent led, or one that ended before the system said who leads it, which the next look
-    asks again. And none is one when this server does not know which agent was released, the hand-off being
-    an earlier server's: what that agent left cannot be told from a terminal then."""
+    asks again. This server's own release is read from `_RELEASED`; an earlier server's, from the identity and
+    leaders the hand-off kept on the bead (`issue`, as the look read it), under the same rule with the pair
+    exact: a group whose leader's identity no longer matches the kept token is a recycled pid's, whose members
+    count as a terminal's. A hand-off that kept no identity names none, and nothing is marked."""
     agent = _RELEASED.get((str(project), bead))
-    if agent is None:
+    if agent is not None:
+        return any(not isinstance(user, procs.Process) or (user.leaders is not None and agent not in user.leaders) for user in users)
+    if issue is None:
         return False
-    return any(not isinstance(user, procs.Process) or (user.leaders is not None and agent not in user.leaders) for user in users)
+    marks = runs.marks(issue)
+    token = marks.get(runs.HANDOFF_AGENT)
+    if token is None:
+        return False
+    if token == "none":
+        return any(not isinstance(user, procs.Process) or user.leaders is not None for user in users)
+    leaders = _leaders(marks.get(runs.HANDOFF_LEADERS))
+    pid_text = token.split(":", 1)[0]
+    pid = int(pid_text) if pid_text.isdigit() else None
+    leader = next((user for user in users if isinstance(user, procs.Process) and user[1] == pid), None)
+    reused = leader is not None and not procs.identity_matches(token, leader)
+
+    def leftover(user: tuple[str, int]) -> bool:
+        if not isinstance(user, procs.Process):
+            return False
+        if user.leaders is None:
+            return True  # ended before the system said who leads it: the next look asks again
+        if leaders is not None and user.leaders != leaders:
+            return False  # another group entirely, whatever pid it now holds
+        if procs.identity_matches(token, user):
+            return True
+        return not reused and leaders is not None and user.leaders == leaders
+
+    return any(not leftover(user) for user in users)
 
 
 def _attach(run: runs.Run, row: harnesses.Harness, prompt: str = "") -> str:
@@ -70,21 +109,48 @@ def _attach(run: runs.Run, row: harnesses.Harness, prompt: str = "") -> str:
     return "(cd '" + run.worktree.replace("'", "'\\''") + "' && " + resume + ")"
 
 
+def _released_identity(session: str) -> tuple[str, tuple[int, int] | None]:
+    """The held agent's identity token and leaders, read while it still runs; ("", None) when this
+    process holds no such agent to read (a test's stand-in answers the pid alone)."""
+    agent = supervisor.holding(session)
+    if agent is None:
+        return "", None
+    argv = getattr(agent.process, "args", ()) or ()
+    name = str(argv[0]) if argv else agent.harness
+    user = procs.process(name, int(agent.process.pid), argv)
+    return procs.identity(user), user.leaders
+
+
+def _kept_identity(project: Path, bead: str, identity: str, leaders: tuple[int, int] | None) -> None:
+    """Keep who a hand-off released on the bead, beside its marker and time, so a restarted server
+    can still tell that agent's leftovers from a terminal. A failure changes nothing the press did:
+    this process's `_RELEASED` still answers until it goes."""
+    kept_leaders = f"{leaders[0]},{leaders[1]}" if leaders else "0,0"
+    for key, value in ((runs.HANDOFF_AGENT, identity), (runs.HANDOFF_LEADERS, kept_leaders)):
+        if refused := runs.mark(project, bead, key, value):
+            print(f"av: {bead}: who its hand-off released was not kept ({refused.said})", flush=True)
+
+
 def _release(project: Path, issue: dict, session: str) -> supervisor.Refusal | None:
     """Release the agent this server holds on `session`, and note which agent the hand-off released
-    (`_RELEASED`): after the hand-off is recorded, so a look between the two finds the record with no
-    released agent and marks nothing attached (a delay, never a false take-back). A
-    press that makes the hand-off and holds no agent notes that it released none, unless an earlier press of
-    the same hand-off released one; one that copies the command of an earlier hand-off again notes nothing.
-    None, or why the agent was not released."""
+    (`_RELEASED`, and kept on the bead for a restarted server): after the hand-off is recorded, so a look
+    between the two finds the record with no released agent and marks nothing attached (a delay, never a
+    false take-back). A press that makes the hand-off and holds no agent notes that it released none, unless
+    an earlier press of the same hand-off released one; one that copies the command of an earlier hand-off
+    again notes nothing. None, or why the agent was not released."""
     key = (str(project), issue["id"])
     if supervisor.holds(session):
+        identity, leaders = _released_identity(session)
         pid = supervisor.release(session)
         if isinstance(pid, supervisor.Refusal):
             return pid
         _RELEASED[key] = pid
-    elif not state.handed(issue):
-        _RELEASED.setdefault(key, 0)
+        if not identity:
+            identity = procs.identity(procs.Process(state.harness(issue), pid, (pid, pid)))
+        _kept_identity(project, issue["id"], identity, leaders or (pid, pid))
+    elif not state.handed(issue) and key not in _RELEASED:
+        _RELEASED[key] = 0
+        _kept_identity(project, issue["id"], "none", None)
     return None
 
 
@@ -104,8 +170,8 @@ def _aged(issue: dict, now: datetime | None = None) -> bool:
 
 
 def reclaim(project: Path, issue: dict, data: dict, press: Press) -> Answer:
-    """Reclaim a hand-off that was never pasted: forget its marker and its time, so the board holds
-    the task again and Copy attach command makes a fresh one. Refused while it is younger than
+    """Reclaim a hand-off that was never pasted: forget its marker, its time and who it released, so the
+    board holds the task again and Copy attach command makes a fresh one. Refused while it is younger than
     `runs.HANDOFF_AGED`, since a terminal may still be about to take the command it copied, and while
     anything works in its worktree, which may be that terminal before a look marks it."""
     bead = press.bead
@@ -120,7 +186,7 @@ def reclaim(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     if users:
         # A terminal may be there before the next look marks it: reclaim only what nothing works in.
         return Answer(False, "Nothing was reclaimed: a process still works in its worktree; quit it there first.")
-    if refused := runs.forget(project, bead, [runs.TERMINAL, runs.HANDOFF_AT]):
+    if refused := runs.forget(project, bead, list(runs.HANDOFF_KEYS)):
         return Answer(False, f"Its hand-off could not be forgotten ({refused.said}), so it stays handed to a terminal.")
     return Answer(True, f"The hand-off on {bead} was reclaimed: the board holds it again.")
 
@@ -140,7 +206,7 @@ def _record_then_release(project: Path, issue: dict, run: runs.Run, cut: bool, w
     held = _release(project, issue, run.session)
     if held is None:
         return None
-    if written and (kept := runs.forget(project, bead, [runs.TERMINAL, runs.HANDOFF_AT])):
+    if written and (kept := runs.forget(project, bead, list(runs.HANDOFF_KEYS))):
         # The task would read handed with its agent still running: two writers on one session.
         print(f"av: {bead}: its agent was not released and its hand-off could not be forgotten ({kept.said})", flush=True)
     return Answer(False, f"Nothing was {word}: its agent was not released: {held.said}.")

@@ -79,17 +79,15 @@ def test_ops_state_survives_restart(tracker):
 
 
 @pytest.mark.pure
-def test_released_pgid_not_trusted_after_reboot(tracker, monkeypatch):
-    """A release records the pid a hand-off let go of in this process only (`_RELEASED`); no bare pgid
-    is written to the bead, so after a reboot one names whatever process now has that number."""
+def test_handoff_time_records_no_released_identity(tracker, monkeypatch):
+    """Recording when a hand-off happened writes no agent: who was released is kept by the hand-off
+    itself at release time (`runs.HANDOFF_AGENT`), identity token and leaders together, never a bare pid."""
     project = Path("/repo")
     bead = "t-1"
     assert runs.hand_off(project, bead, TODO) is None
-    # The hand-off writes when it happened and the marker, never the pid it released: that identity
-    # lives in the process alone (act/handoff.py), so a reused pgid cannot classify a new process.
     row = next(i for i in (json.loads(line) for line in tracker.export().splitlines()) if i.get("id") == bead)
     meta = row.get("metadata") or {}
-    assert not any("pid" in key or "pgid" in key for key in meta) and "4242" not in json.dumps(meta)
+    assert runs.HANDOFF_AGENT not in meta and runs.HANDOFF_LEADERS not in meta
 
 
 @pytest.mark.pure

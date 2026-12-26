@@ -22,7 +22,7 @@ def refuse_to_run(*_args):
 def test_the_record_declares_every_key_and_value():
     declared = {name: getattr(runs, name, None) for name in (
         "RUN_KEYS", "HARNESS", "TERMINAL", "COPIED", "CUT", "ATTACHED", "TAKEN", "DRIVER", "TODO_DRIVE", "BEHIND", "CLEANUP", "BLOCKER_OVERRIDE", "CLEANUPS",
-        "HANDOFF_AT", "CONTINUES", "ASKED", "RETRY", "REATTACH_FAILED", "OPS", "MARKS",
+        "HANDOFF_AT", "HANDOFF_AGENT", "HANDOFF_LEADERS", "HANDOFF_KEYS", "CONTINUES", "ASKED", "RETRY", "REATTACH_FAILED", "OPS", "MARKS",
     )}
 
     assert declared == {
@@ -40,12 +40,15 @@ def test_the_record_declares_every_key_and_value():
         "BLOCKER_OVERRIDE": "av_blocker_override",
         "CLEANUPS": ("merge", "cancel"),
         "HANDOFF_AT": "av_handoff_at",
+        "HANDOFF_AGENT": "av_handoff_agent",
+        "HANDOFF_LEADERS": "av_handoff_leaders",
+        "HANDOFF_KEYS": ("av_terminal", "av_handoff_at", "av_handoff_agent", "av_handoff_leaders"),
         "CONTINUES": "av_continues",
         "ASKED": "av_asked",
         "RETRY": "av_retry",
         "REATTACH_FAILED": "av_reattach_failed",
-        "OPS": ("av_handoff_at", "av_continues", "av_asked", "av_retry", "av_reattach_failed"),
-        "MARKS": ("av_terminal", "av_driver", "av_behind", "av_cleanup", "av_blocker_override", "av_handoff_at", "av_continues", "av_asked", "av_retry", "av_reattach_failed"),
+        "OPS": ("av_handoff_at", "av_handoff_agent", "av_handoff_leaders", "av_continues", "av_asked", "av_retry", "av_reattach_failed"),
+        "MARKS": ("av_terminal", "av_driver", "av_behind", "av_cleanup", "av_blocker_override", "av_handoff_at", "av_handoff_agent", "av_handoff_leaders", "av_continues", "av_asked", "av_retry", "av_reattach_failed"),
     }
 
 
