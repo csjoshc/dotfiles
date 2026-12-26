@@ -154,6 +154,7 @@ files = [
   "tests/av/routes_shell/passkey_window_test.py",
   "tests/av/routes_shell/theme_test.py",
   "tests/av/routes_tb_test.py",
+  "tests/av/server_restart_log_test.py",
   "tests/av/server_test.py",
   "tests/av/state_test.py",
   "tests/av/transport/document_test.py",
