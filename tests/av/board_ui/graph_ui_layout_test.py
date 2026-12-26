@@ -136,7 +136,7 @@ def _sorts(page) -> dict[str, str]:
 
 
 def _titles(page) -> list[str]:
-    return _js(page, "[...document.querySelectorAll('.list-row .list-title')].map((td) => td.textContent)")
+    return _js(page, "[...document.querySelectorAll('.list-row .list-title')].map((td) => td.firstChild.textContent)")
 
 
 def test_the_list_sorts_by_ready_order_first_and_by_any_header_it_is_given(board_at):

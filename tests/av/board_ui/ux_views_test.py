@@ -375,3 +375,20 @@ def test_a_board_card_and_a_graph_node_open_on_space(board_at):
     _js(page, f"document.getElementById('node-' + {json.dumps(short)}).focus()")
     page("press", "Space")
     wait_for(lambda: _in_page(page, f"drawer-{short}"), "the node's drawer")
+
+
+def test_a_scrolled_graph_draws_only_the_nodes_in_view(board_at):
+    """Past the overscan, nodes off the scrolled viewport are not drawn; scrolling on brings
+    the far ones in and lets the near ones go."""
+    page, _seed = board_at(tasks=120)
+    page("set", "viewport", "375", "812")
+    page("click", "#view-switch-graph")
+    _js(page, "window.__board.dispatch({ type: 'setGraphDone', on: true })")
+    ids = lambda: _js(page, "[...document.querySelectorAll('.graph-node')].map((el) => el.id)")
+    total = len(_tasks())
+    wait_for(lambda: 0 < len(ids()) < total, "the first window of nodes")
+    first = ids()
+    _js(page, "document.querySelector('.graph-view').scrollLeft = document.querySelector('.graph-view').scrollWidth")
+    assert _js(page, "document.querySelector('.graph-view').scrollLeft") > 0
+    wait_for(lambda: ids() and ids()[0] != first[0], "the far nodes")
+    assert first[0] not in ids()
