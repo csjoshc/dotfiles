@@ -356,7 +356,9 @@ def test_the_list_keeps_its_first_columns_at_375(board_at):
     for cell in cells[:3]:  # state, id, title
         assert cell["right"] <= width + 1, (cell, width)
     sub = _js(page, f"document.getElementById({json.dumps(first)}).querySelector('.list-sub')?.textContent ?? ''")
-    assert " · " in sub, sub
+    visible = _js(page, f"document.getElementById({json.dumps(first)}).querySelector('.list-sub')?.checkVisibility()")
+    segments = sub.split(" · ")
+    assert visible and len(segments) == 3 and all(segments), (visible, sub)
 
 
 

@@ -112,6 +112,7 @@ function useCards(state, tasks, given, now) {
 
 export function FilterBar({ state, dispatch, tasks, facets: given, now }) {
   const input = useRef(null);
+  const toggle = useRef(null);
   // The repo filter on the one repo there is filters nothing: Clear would change nothing.
   const filtered =
     Object.entries(state.filters).some(
@@ -125,6 +126,7 @@ export function FilterBar({ state, dispatch, tasks, facets: given, now }) {
       <button
         type="button"
         id="filter-sheet-toggle"
+        ref={toggle}
         className="filter-sheet-toggle"
         aria-expanded={sheet}
         aria-controls="filter-bar"
@@ -167,7 +169,10 @@ export function FilterBar({ state, dispatch, tasks, facets: given, now }) {
           type="button"
           id="filter-sheet-close"
           className="filter-sheet-close"
-          onClick={() => setSheet(false)}
+          onClick={() => {
+            setSheet(false);
+            toggle.current?.focus();
+          }}
         >
           Done
         </button>

@@ -237,15 +237,14 @@ const GraphNode = memo(function GraphNode({ node, where, dim, selected, said, hi
     <button
       type="button"
       id={`node-${task.short}`}
-      role="gridcell"
       className={dim ? "graph-node graph-dim" : "graph-node"}
       data-state={task.state}
-      aria-selected={selected}
+      aria-pressed={selected}
       aria-describedby={said ? `waits-${task.short}` : undefined}
       style={{ left: where.x, top: where.y, width: where.w, height: NODE_H }}
       title={task.title}
       onClick={() => onOpen(task.uid)}
-      onFocus={onFocus}
+      onFocus={(event) => onFocus(task.uid, event)}
     >
       <span className="graph-line">
         <code className="graph-id">{shortId(task, several)}</code>
@@ -270,6 +269,7 @@ export function GraphView({ state, dispatch, tasks: all }) {
   const box = useRef(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [scroll, setScroll] = useState({ x: 0, y: 0 });
+  const [focused, setFocused] = useState(null);
   useEffect(() => {
     const element = box.current;
     if (!element) return undefined;
@@ -317,7 +317,8 @@ export function GraphView({ state, dispatch, tasks: all }) {
   // The spotlight is the drawer's task while it shows: a selection the filter hides, or one whose
   // drawer has closed, lights and dims nothing.
   const spot = state.drawer && at.has(state.drawer.uid) ? state.drawer.uid : null;
-  const always = useMemo(() => new Set([selected, spot].filter(Boolean)), [selected, spot]);
+  // The focused node stays drawn too: windowing it away would drop the focus to the body.
+  const always = useMemo(() => new Set([selected, spot, focused].filter(Boolean)), [selected, spot, focused]);
   const visible = useMemo(
     () => windowed(ordered, at, { width: size.width, height: size.height, scale, x: scroll.x, y: scroll.y }, always),
     [ordered, at, size.width, size.height, scale, scroll, always],
@@ -332,7 +333,8 @@ export function GraphView({ state, dispatch, tasks: all }) {
   );
   // The browser scrolls to a node taking focus only when it is wholly out of view, so a focused
   // one asks for the nearest edge itself, to be seen whole at any width.
-  const shown = useCallback((event) => {
+  const shown = useCallback((uid, event) => {
+    setFocused(uid);
     event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, []);
   const shorts = useMemo(() => new Map(tasks.map((task) => [task.uid, task.short])), [tasks]);
@@ -383,8 +385,6 @@ export function GraphView({ state, dispatch, tasks: all }) {
         <div className="graph-canvas" style={{ width: canvas.width * scale, height: canvas.height * scale }}>
           <div
             className="graph-plane"
-            role="grid"
-            aria-label="Task graph"
             style={{ width: canvas.width, height: canvas.height, transform: scale < 1 ? `scale(${scale})` : undefined }}
           >
             <svg

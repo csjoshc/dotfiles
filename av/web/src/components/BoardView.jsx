@@ -137,7 +137,9 @@ function BulkFoot({ state, dispatch, foot }) {
 // At a phone's width the columns stack (BoardView.css): this picker brings the chosen one to
 // the top of the stack, and a selection stepping to another column follows it there.
 function scrollColumnTo(canvas, key) {
-  canvas.current?.querySelector(`.col[data-col="${key}"]`)?.scrollIntoView({ block: "start" });
+  // A folded lane's columns are hidden: bring the first open lane's column to the top instead.
+  const shown = canvas.current?.querySelector(`.lane-cols:not([hidden]) .col-wrap[data-col="${key}"]`);
+  (shown ?? canvas.current?.querySelector(`.col-wrap[data-col="${key}"]`))?.scrollIntoView({ block: "start" });
 }
 
 function PhoneColumnPicker({ heads, selected, onPick }) {

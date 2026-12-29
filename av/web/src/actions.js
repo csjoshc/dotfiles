@@ -82,10 +82,13 @@ async function openLink(task) {
 
 // The command is prepared first, copied, and only then confirmed: the server records the hand-off
 // and lets its agent go on the confirm, so a clipboard refusal leaves the agent held and the task
-// unhanded — and no command is shown that a paste could use while it still is.
+// unhanded, and no command is shown that a paste could use while it still is.
 async function copy(task) {
   const prepared = await api.post("/hand-off-prepare", { task });
   if (!prepared.done) return prepared;
+  if (typeof prepared.said !== "string" || !prepared.said || !prepared.token) {
+    return { done: false, said: "The server gave no command to copy. Press Copy attach command again." };
+  }
   try {
     await navigator.clipboard.writeText(prepared.said);
   } catch {
@@ -95,7 +98,13 @@ async function copy(task) {
     };
   }
   const confirmed = await api.post("/hand-off-confirm", { task, token: prepared.token });
-  return confirmed.done ? { done: true, copied: true } : confirmed;
+  if (confirmed.done) return { done: true, copied: true };
+  // The clipboard holds a command the server never confirmed: say so plainly, so it is not pasted
+  // onto a session the agent still holds.
+  return {
+    done: false,
+    said: `The command reached your clipboard but was not confirmed, so do not paste it: ${confirmed.said} Press Copy attach command again.`,
+  };
 }
 
 async function changes(task) {

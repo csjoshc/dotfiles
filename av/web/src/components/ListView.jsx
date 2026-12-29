@@ -125,6 +125,8 @@ const Row = ({ item: entry, context: { dispatch, selected, heads, fold }, ...pro
   };
   const keyed = (event) => {
     // A row is the tab stop, so it takes what a button takes: Space must not scroll the page instead.
+    // A press on a control inside the row (the blocker button) is that control's own, not the row's.
+    if (event.target !== event.currentTarget) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       open();
@@ -237,7 +239,7 @@ function Cells(_index, entry, { repos, epics, now, several, dispatch, allByUid }
         {task.title}
         {/* A phone's second line (ListView.css): the epic, agent and age the hidden cells hold. */}
         <span className="list-sub">
-          {epics.get(task.epic) ?? "No epic"} · {task.agent?.harness ?? "no agent"} · {ago(task.updated, now)}
+          {task.epic ? (epics.get(task.epic) ?? "-") : "No epic"} · {task.agent?.harness ?? "no agent"} · {ago(task.updated, now)}
         </span>
       </td>
       <LabelsCell task={task} />

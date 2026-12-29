@@ -326,6 +326,10 @@
 /* A phone's width: the columns stack under the picker that brings one to the top, and the grouped
    heads row (the same choices, drawn wide) gives its place to the picker. */
 @media (max-width: 45rem) {
+  /* The sticky picker takes the top of the view: a column scrolled to the top keeps its head clear of it. */
+  .board-view {
+    scroll-padding-top: calc(var(--space-4) + 3.25rem);
+  }
   .board-phone-picker {
     position: sticky;
     top: calc(-1 * var(--space-4));

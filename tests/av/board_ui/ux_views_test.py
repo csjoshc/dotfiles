@@ -368,9 +368,10 @@ def test_a_board_card_and_a_graph_node_open_on_space(board_at):
     page("press", "Escape")
     page("click", "#view-switch-graph")
     wait_for(lambda: _js(page, "document.querySelector('.graph-node') !== null"), "a graph node")
-    assert _js(page, "document.querySelector('.graph-plane').getAttribute('role')") == "grid"
-    assert _js(page, "document.querySelector('.graph-plane').getAttribute('aria-label')") == "Task graph"
-    assert _js(page, "document.querySelector('.graph-node').getAttribute('role')") == "gridcell"
+    # The graph is no ARIA grid (its nodes are buttons, positioned on a canvas with no rows);
+    # the List table above is the grid. Pin the button semantics the nodes actually carry.
+    assert _js(page, "document.querySelector('.graph-node').tagName") == "BUTTON"
+    assert _js(page, "document.querySelector('.graph-node').getAttribute('aria-pressed')") is not None
     short = _js(page, "document.querySelector('.graph-node').id.slice('node-'.length)")
     _js(page, f"document.getElementById('node-' + {json.dumps(short)}).focus()")
     page("press", "Space")
@@ -388,7 +389,15 @@ def test_a_scrolled_graph_draws_only_the_nodes_in_view(board_at):
     total = len(_tasks())
     wait_for(lambda: 0 < len(ids()) < total, "the first window of nodes")
     first = ids()
+    chosen = first[1]
+    page("click", f"#{chosen}")
+    wait_for(lambda: _in_page(page, f"drawer-{chosen.removeprefix('node-')}"), "the chosen node's drawer")
+    page("press", "Escape")
     _js(page, "document.querySelector('.graph-view').scrollLeft = document.querySelector('.graph-view').scrollWidth")
     assert _js(page, "document.querySelector('.graph-view').scrollLeft") > 0
     wait_for(lambda: ids() and ids()[0] != first[0], "the far nodes")
     assert first[0] not in ids()
+    # The selected node stays drawn wherever the scroll leaves it, and scrolling back redraws the near ones.
+    assert chosen in ids()
+    _js(page, "document.querySelector('.graph-view').scrollLeft = 0")
+    wait_for(lambda: first[0] in ids(), "the near nodes again")

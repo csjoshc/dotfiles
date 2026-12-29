@@ -31,7 +31,7 @@ def _attach(repo, bead: str) -> str:
 def test_copy_attach_command_fills_the_clipboard(board_at, seeded):
     seed = seeded()
     bead, repo = seed.task("working"), seed.repos[0]
-    page, _, drawer = _open(board_at, bead)
+    page, view, drawer = _open(board_at, bead)
     copy = f"{drawer}-action-terminal"
     wait_for(lambda: _in_page(page, copy), "Copy attach command")
     _js(page, CLIPBOARD % "{ window.avCopied = text; return Promise.resolve(); }")
@@ -41,15 +41,20 @@ def test_copy_attach_command_fills_the_clipboard(board_at, seeded):
     assert _js(page, "window.avCopied") == _attach(repo, bead)
     wait_for(lambda: "Copied" in _text(page, f"{drawer}-actions"), "Copied to show")
     assert not _toasts(page)
-    # The handed card carries the command inline, and clicking it copies that text alone.
+    # The handed card carries the command inline, and pressing it copies that text alone: no
+    # drawer opens, and the task stays handed (no second hand-off was pressed).
     wait_for(
         lambda: _js(page, "document.querySelector('.card-command')?.textContent") == _attach(repo, bead),
         "the command on the handed card",
     )
+    page("press", "Escape")
+    wait_for(lambda: not _in_page(page, drawer), "the drawer to close")
     _js(page, "window.avCopied = null")
     page("click", ".card-command")
     wait_for(lambda: _js(page, "window.avCopied"), "the command to be copied again")
     assert _js(page, "window.avCopied") == _attach(repo, bead)
+    assert not _in_page(page, f"drawer-{view['short']}")
+    assert next(v for v in _tasks() if v["id"] == bead)["handoff"]
 
 
 def test_a_refused_clipboard_keeps_the_agent_attached(board_at, seeded):

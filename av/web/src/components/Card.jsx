@@ -56,22 +56,32 @@ function BulkCheck({ task, checked, onBulk }) {
 }
 
 // A handed card carries its attach command inline, so it can be copied again without another
-// hand-off: clicking it copies that text alone and never opens the drawer or presses the server.
+// hand-off: pressing it copies that text alone and never opens the drawer or presses the server.
 function HandedCommand({ task }) {
   const command = task.substate === "handed" ? task.handoff?.command : "";
+  const [label, setLabel] = useState("");
   if (!command) return null;
+  const copy = async (event) => {
+    event.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(command);
+      setLabel("Copied");
+    } catch {
+      setLabel("Copy failed: select the command");
+    }
+    setTimeout(() => setLabel(""), 2000);
+  };
   return (
-    <code
+    <button
+      type="button"
       className="card-command"
       id={cardPart(task.short, "command")}
       title={command}
-      onClick={(event) => {
-        event.stopPropagation();
-        navigator.clipboard?.writeText(command).catch(() => {});
-      }}
+      aria-label={`Copy attach command: ${command}`}
+      onClick={copy}
     >
-      {command}
-    </code>
+      {label || command}
+    </button>
   );
 }
 
