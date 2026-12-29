@@ -83,11 +83,16 @@ def test_board_json_carries_each_boards_last_change(servers, tmp_path, monkeypat
     for index, repo in enumerate(seed.repos):
         snapshot = paths.snapshot_path(paths.page_path(repo.project))
         snapshot.parent.mkdir(parents=True, exist_ok=True)
-        if not snapshot.exists():
-            snapshot.write_text("")
-        stamp = 1_700_000_000.0 + index
-        os.utime(snapshot, (stamp, stamp))
-        stamps[repo.key] = stamp
+        if index == 0:
+            if not snapshot.exists():
+                snapshot.write_text("")
+            stamp = 1_700_000_000.0 + index
+            os.utime(snapshot, (stamp, stamp))
+            stamps[repo.key] = stamp
+        else:
+            # Never written: the entry says 0, and the header shows no age for it.
+            snapshot.unlink(missing_ok=True)
+            stamps[repo.key] = 0.0
     monkeypatch.setattr(paths, "watcher_running", lambda project: project == seed.repos[0].project)
 
     status, _, body = page("GET", f"/p/{signed}/board.json", host=own_host(signed))

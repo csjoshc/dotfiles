@@ -66,7 +66,8 @@ def trim_closed(data: dict, now: datetime | None = None, days: int = DONE_DAYS) 
         "issues": [i for i in data["issues"] if i["id"] in keep],
         "by_id": only(data["by_id"]),
         "children": links(data["children"]),
-        "parents": only(data["parents"]),
+        # A kept child of a trimmed parent loses the link, so no lookup names a bead the payload dropped.
+        "parents": {key: value for key, value in data["parents"].items() if key in keep and value in keep},
         "prerequisites": links(data["prerequisites"]),
         "dependents": links(data["dependents"]),
         "blocked": links(data["blocked"]),

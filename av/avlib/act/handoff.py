@@ -57,8 +57,8 @@ def pasted(project: Path, bead: str, users: list[tuple[str, int]], issue: dict |
     pasted command started. What the agent the hand-off released left running is not: a process of the group
     or the session that agent led, or one that ended before the system said who leads it, which the next look
     asks again. This server's own release is read from `_RELEASED`; an earlier server's, from the identity and
-    leaders the hand-off kept on the bead (`issue`, as the look read it), under the same rule with the pair
-    exact: a group whose leader's identity no longer matches the kept token is a recycled pid's, whose members
+    leaders the hand-off kept on the bead (`issue`, as the look read it), under the same membership rule: a
+    group whose leader's identity no longer matches the kept token is a recycled pid's, whose members
     count as a terminal's. A hand-off that kept no identity names none, and nothing is marked."""
     agent = _RELEASED.get((str(project), bead))
     if agent is not None:
@@ -82,11 +82,11 @@ def pasted(project: Path, bead: str, users: list[tuple[str, int]], issue: dict |
             return False
         if user.leaders is None:
             return True  # ended before the system said who leads it: the next look asks again
-        if leaders is not None and user.leaders != leaders:
+        if leaders is not None and user.leaders[0] not in leaders and user.leaders[1] not in leaders:
             return False  # another group entirely, whatever pid it now holds
         if procs.identity_matches(token, user):
             return True
-        return not reused and leaders is not None and user.leaders == leaders
+        return not reused and leaders is not None and (user.leaders[0] in leaders or user.leaders[1] in leaders)
 
     return any(not leftover(user) for user in users)
 
@@ -96,15 +96,24 @@ def _attach(run: runs.Run, row: harnesses.Harness, prompt: str = "") -> str:
     return state.attach_command(run, row, prompt)
 
 
-def _released_identity(session: str) -> tuple[str, tuple[int, int] | None]:
+def _released_identity(session: str, worktree: str | None = None) -> tuple[str, tuple[int, int] | None]:
     """The held agent's identity token and leaders, read while it still runs; ("", None) when this
-    process holds no such agent to read (a test's stand-in answers the pid alone)."""
+    process holds no such agent to read (a test's stand-in answers the pid alone). The token comes
+    from the agent's row in the worktree listing where one is there, whose started stamp is what
+    tells a later process that recycled the pid from this agent."""
     agent = supervisor.holding(session)
     if agent is None:
         return "", None
+    pid = int(agent.process.pid)
+    if worktree:
+        listed = procs.users(Path(worktree))
+        if not isinstance(listed, str):
+            row = next((user for user in listed if isinstance(user, procs.Process) and user[1] == pid), None)
+            if row is not None:
+                return procs.identity(row), row.leaders
     argv = getattr(agent.process, "args", ()) or ()
     name = str(argv[0]) if argv else agent.harness
-    user = procs.process(name, int(agent.process.pid), argv)
+    user = procs.process(name, pid, argv)
     return procs.identity(user), user.leaders
 
 
@@ -127,7 +136,8 @@ def _release(project: Path, issue: dict, session: str) -> supervisor.Refusal | N
     again notes nothing. None, or why the agent was not released."""
     key = (str(project), issue["id"])
     if supervisor.holds(session):
-        identity, leaders = _released_identity(session)
+        run = runs.read(issue)
+        identity, leaders = _released_identity(session, run.worktree if run else None)
         pid = supervisor.release(session)
         if isinstance(pid, supervisor.Refusal):
             return pid
@@ -135,7 +145,9 @@ def _release(project: Path, issue: dict, session: str) -> supervisor.Refusal | N
         if not identity:
             identity = procs.identity(procs.Process(state.harness(issue), pid, (pid, pid)))
         _kept_identity(project, issue["id"], identity, leaders or (pid, pid))
-    elif not state.handed(issue) and key not in _RELEASED:
+    elif not state.handed(issue):
+        # Always record released-none here, even over a stale entry from an earlier hand-off of
+        # this task in this process: the bead's token must say none, or a restart reads no identity.
         _RELEASED[key] = 0
         _kept_identity(project, issue["id"], "none", None)
     return None
@@ -175,6 +187,7 @@ def reclaim(project: Path, issue: dict, data: dict, press: Press) -> Answer:
         return Answer(False, "Nothing was reclaimed: a process still works in its worktree; quit it there first.")
     if refused := runs.forget(project, bead, list(runs.HANDOFF_KEYS)):
         return Answer(False, f"Its hand-off could not be forgotten ({refused.said}), so it stays handed to a terminal.")
+    _RELEASED.pop((str(project), bead), None)
     return Answer(True, f"The hand-off on {bead} was reclaimed: the board holds it again.")
 
 
@@ -190,12 +203,22 @@ def _record_then_release(project: Path, issue: dict, run: runs.Run, cut: bool, w
             # An unrecorded hand-off would leave the task Stopped while a TUI may write the session: a Resume would add a second writer.
             return Answer(False, f"The hand-off could not be recorded ({refused.said}), so nothing was {word} and its agent is still held.")
         _recorded(project, bead)
+    # Checked again at the last moment before the release: the writes above took time, and a paste
+    # that landed in them already writes the session. Roll the record back rather than let go into it.
+    racing, unlisted = _races(run, run.session)
+    if racing or unlisted:
+        if written and (kept := runs.forget(project, bead, list(runs.HANDOFF_KEYS))):
+            print(f"av: {bead}: a process raced its hand-off and the record could not be forgotten ({kept.said})", flush=True)
+        why = unlisted or f"a process (pid {racing[0][1]}) already works in its worktree"
+        return Answer(False, f"Nothing was {word}: {why}, so its agent was not released.")
     held = _release(project, issue, run.session)
     if held is None:
         return None
     if written and (kept := runs.forget(project, bead, list(runs.HANDOFF_KEYS))):
         # The task would read handed with its agent still running: two writers on one session.
         print(f"av: {bead}: its agent was not released and its hand-off could not be forgotten ({kept.said})", flush=True)
+    elif written:
+        _RELEASED.pop((str(project), bead), None)
     return Answer(False, f"Nothing was {word}: its agent was not released: {held.said}.")
 
 
@@ -307,6 +330,21 @@ def _own(user: tuple[str, int], held_pid: int | None) -> bool:
     return isinstance(user, procs.Process) and user.leaders is not None and held_pid in user.leaders
 
 
+def _races(run: runs.Run, session: str) -> tuple[list[tuple[str, int]], str | None]:
+    """The processes already working in `run`'s worktree that the held agent does not own, and why
+    they could not be listed when that failed: a paste that raced the release, in either form."""
+    users = procs.users(Path(run.worktree))
+    if isinstance(users, str):
+        return [], users
+    held = supervisor.holding(session)
+    held_pid = int(held.process.pid) if held is not None else None
+    if held_pid is None:
+        # No process to read a pid from (a test's stand-in holds the session without one): a
+        # listing row that says who leads it is the agent's own side, a plain pair is not.
+        return [user for user in procs.blockers(users) if not isinstance(user, procs.Process) or user.leaders is None], None
+    return [user for user in procs.blockers(users) if not _own(user, held_pid)], None
+
+
 def confirm(project: Path, issue: dict, data: dict, press: Press, token: Any) -> Answer:
     """Land a prepared copy whose command reached the clipboard: record the hand-off and release the
     agent, as `hand_off` does. The token must be the current prepare's, unexpired, and still for the
@@ -316,7 +354,7 @@ def confirm(project: Path, issue: dict, data: dict, press: Press, token: Any) ->
     key = (str(project), bead)
     record = _PREPARED.get(key)
     stale = Answer(False, f"Nothing was copied: this copy of {bead}'s command is no longer current. Copy attach command again.")
-    if record is None or not isinstance(token, str) or not secrets.compare_digest(token, record["token"]):
+    if record is None or not isinstance(token, str) or not secrets.compare_digest(token.encode(), record["token"].encode()):
         return stale
     if time.monotonic() > record["until"]:
         _PREPARED.pop(key, None)
@@ -332,13 +370,11 @@ def confirm(project: Path, issue: dict, data: dict, press: Press, token: Any) ->
     if state.handed(issue) and not supervisor.holds(run.session):
         _PREPARED.pop(key, None)
         return Answer(True, record["command"])
-    users = procs.users(Path(run.worktree))
-    if isinstance(users, str):
+    racing, unlisted = _races(run, run.session)
+    if unlisted:
         _PREPARED.pop(key, None)
-        return Answer(False, f"Nothing was copied: {users}. Copy attach command again.")
-    held = supervisor.holding(run.session)
-    held_pid = int(held.process.pid) if held is not None else None
-    if racing := [user for user in procs.blockers(users) if not _own(user, held_pid)]:
+        return Answer(False, f"Nothing was copied: {unlisted}. Copy attach command again.")
+    if racing:
         _PREPARED.pop(key, None)
         return Answer(
             False,

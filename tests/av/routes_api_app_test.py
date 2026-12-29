@@ -105,6 +105,20 @@ def test_pending_reconciles_a_notes_waiting_thoughts(servers, tmp_path):
     assert json.loads(store.path(note).read_text())["thoughts"] == shown
 
 
+def test_pending_survives_a_thoughts_file_it_cannot_reconcile(servers, tmp_path):
+    """A corrupt thoughts file must not turn the recovery read into a refusal: pending still
+    lists the thread's live requests, and the reconcile failure is only logged."""
+    note = tmp_path / "note.md"
+    note.write_text("# Note\n")
+    subject = deliver.thread_of({"path": str(note)})
+    deliver.submit_requests(subject, [{"kind": "chat", "text": "Q1", "id": "e" * 24}])
+    store.path(note).write_text("not json")
+
+    listed = listed_as_pending(servers, path=str(note))
+
+    assert [request["id"] for request in listed] == ["e" * 24]
+
+
 def test_the_api_refuses_to_bind_an_app_it_may_not_proxy(servers, tmp_path):
     project = str(tmp_path)
     # A server that bound no app at all would pass the rest of this test, so it binds one first.

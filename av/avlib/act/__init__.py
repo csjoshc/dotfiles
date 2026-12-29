@@ -29,8 +29,8 @@ press the state does not offer is refused with the state named, so a stale page 
   release. The task shows Handed to a terminal until Resume takes it back. A Reply reaches the TUI
   through the harness's own delivery (deliver, harness.py), since no agent of the server holds the
   session. Where the row has no resume command, a press is refused with the reason the board shows
-  (board.no_terminal). No terminal tab is opened. The `terminal` step verb still lands a hand-off
-  outright for callers that already hold the command.
+  (board.no_terminal). No terminal tab is opened. The `terminal` step verb is the same two steps
+  in one server-side call, for callers that already hold the command.
 - Open is that hand-off's other answer (`handoff.open_in_terminal`, wired by landing's dispatch with its
   link render): the same record and release first, then the av-attach link (`attach.link`, written only
   as `attach.parse` accepts one) instead of the command, and

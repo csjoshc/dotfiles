@@ -53,7 +53,7 @@ from avlib import passkey, pulls, runs
 from avlib.acp import harnesses
 from avlib.act import autocontinue, hooks, lifecycle, press, refresher, review
 from avlib.act.cancelling import cancel, cleaned, reopen, warned
-from avlib.act.handoff import confirm, hand_off, open_in_terminal, prepare, reclaim
+from avlib.act.handoff import confirm, open_in_terminal, prepare, reclaim
 from avlib.act.lifecycle import resume, start, stop, try_again
 from avlib.act.messages import DETAILS_CAP, TITLE_CAP, answer, still
 from avlib.act.press import FETCH_TIMEOUT, SAID_CAP, TIMEOUT, Answer, Press, Refused, ask, beads, named, offered, show
@@ -490,6 +490,15 @@ def _open(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     return open_in_terminal(project, issue, data, press, _open_link)
 
 
+def _terminal(project: Path, issue: dict, data: dict, press: Press) -> Answer:
+    """Copy attach command as one server-side step: prepare, then confirm with its own token, so the
+    step verb lands a hand-off only through the same guarded confirm the panel's copy uses."""
+    answer, token = prepare(project, issue, data, press)
+    if not answer.done:
+        return answer
+    return confirm(project, issue, data, press, token)
+
+
 def prepare_handoff(project: Path, bead: Any) -> dict[str, Any]:
     """Ready a Copy attach command for the panel's clipboard, without landing it: the command and the
     token its confirm names. Refused as a step is when the state offers no Copy attach command."""
@@ -522,7 +531,7 @@ _RUN: dict[str, Callable[[Path, dict, dict, Press], Answer]] = {
     "deny": answer,
     "cancel": cancel,
     "reopen": reopen,
-    "terminal": hand_off,
+    "terminal": _terminal,
     "open": _open,
     "take_back": reclaim,
     "review": review.request_review,

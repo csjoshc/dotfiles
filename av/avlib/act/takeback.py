@@ -131,6 +131,8 @@ def _take_back(project: Path, bead: str, changed: Callable[[Path], None]) -> Non
                 if refused := runs.forget(project, bead, list(runs.HANDOFF_KEYS)):
                     print(f"av: {bead}: it was continued, but its hand-off could not be forgotten ({refused.said}): "
                           "a Resume forgets it once it runs", flush=True)
+                else:
+                    handoff._RELEASED.pop((str(project), bead), None)
         finally:
             changed(project)
     finally:

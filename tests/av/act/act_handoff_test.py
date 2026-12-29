@@ -6,9 +6,10 @@ import shlex
 
 import pytest
 from act_support import _REAL_HARNESSES, Agents, Host, Tracker, meta, shown_view
-from avlib import runs
+from avlib import procs, runs
 from avlib import tracker as avlib_tracker
 from avlib.acp import supervisor
+from avlib.act import handoff
 from avlib.act.landing import confirm_handoff, prepare_handoff, step
 from fake_bd import is_record
 
@@ -249,6 +250,70 @@ def test_a_paste_racing_the_confirm_stops_it(tracker: Tracker, host: Host):
     prepared = prepare_handoff(tracker.project, bead)
     worktree = str(tracker.project / ".worktrees" / bead)
     host.users[worktree] = [("codex", 9999)]  # a terminal already working there
+
+    answer = confirm_handoff(tracker.project, bead, prepared["token"])
+
+    assert not answer["done"] and "already works" in answer["said"]
+    assert host.agents != {} and "av_terminal" not in meta(tracker, bead)
+
+
+def test_an_expired_prepared_copy_cannot_land(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    assert step(tracker.project, "start", bead).done
+    prepared = prepare_handoff(tracker.project, bead)
+    handoff._PREPARED[(str(tracker.project), bead)]["until"] = 0.0
+
+    answer = confirm_handoff(tracker.project, bead, prepared["token"])
+
+    assert not answer["done"] and "no longer current" in answer["said"]
+    assert host.agents != {} and "av_terminal" not in meta(tracker, bead)
+
+
+def test_a_confirm_for_a_replaced_session_cannot_land(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    assert step(tracker.project, "start", bead).done
+    prepared = prepare_handoff(tracker.project, bead)
+    tracker.bd.beads[bead]["metadata"]["av_session"] = "a-replacement-session"
+
+    answer = confirm_handoff(tracker.project, bead, prepared["token"])
+
+    assert not answer["done"] and "no longer current" in answer["said"]
+    assert host.agents != {} and "av_terminal" not in meta(tracker, bead)
+
+
+def test_a_confirm_with_no_prepare_and_a_replayed_confirm_land_nothing(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    assert step(tracker.project, "start", bead).done
+
+    assert not confirm_handoff(tracker.project, bead, "never prepared")["done"]
+    assert host.agents != {} and "av_terminal" not in meta(tracker, bead)
+
+    prepared = prepare_handoff(tracker.project, bead)
+    assert confirm_handoff(tracker.project, bead, prepared["token"])["done"]
+    assert not confirm_handoff(tracker.project, bead, prepared["token"])["done"]
+
+
+def test_a_prepared_copy_of_an_already_handed_task_lands_without_releasing_again(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    assert step(tracker.project, "start", bead).done
+    assert step(tracker.project, "terminal", bead).done
+    assert host.agents == {}
+
+    prepared = prepare_handoff(tracker.project, bead)
+    landed = confirm_handoff(tracker.project, bead, prepared["token"])
+
+    assert prepared["done"] and landed["done"] and landed["said"] == prepared["said"]
+    assert meta(tracker, bead)["av_terminal"] == "copied" and host.agents == {}
+
+
+def test_a_paste_landing_during_the_confirm_writes_stops_the_release(tracker: Tracker, host: Host,
+                                                                   monkeypatch: pytest.MonkeyPatch):
+    bead = tracker.bd.create("one task")
+    assert step(tracker.project, "start", bead).done
+    prepared = prepare_handoff(tracker.project, bead)
+    # Nobody there at the confirm's first look; a terminal appears before the release itself.
+    answers = iter([[], [("codex", 9999)]])
+    monkeypatch.setattr(procs, "users", lambda worktree: next(answers))
 
     answer = confirm_handoff(tracker.project, bead, prepared["token"])
 

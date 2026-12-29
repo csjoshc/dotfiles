@@ -356,13 +356,25 @@ def test_a_hand_off_before_a_restart_is_taken_back_from_its_kept_identity(tracke
 
 def test_a_recycled_leader_group_is_not_the_released_agents_leftovers(tracker: Tracker, host: Host, writes: list[list[str]],
                                                                    monkeypatch: pytest.MonkeyPatch):
-    bead, worktree = handed(tracker, host)
+    # The writer's own token: the held agent as the listing names it, started stamp and all, with a
+    # stand-in holding() so the release reads that row instead of the pid alone.
+    bead = tracker.bd.create("one task")
+    assert step(tracker.project, "start", bead).done
+    worktree = str(tracker.project / ".worktrees" / bead)
+    host.users[worktree] = [procs.Process("codex", RELEASED, (RELEASED, RELEASED), started="then", exe="/opt/codex")]
+    monkeypatch.setattr(
+        supervisor, "holding",
+        lambda session: SimpleNamespace(
+            process=SimpleNamespace(pid=RELEASED, args=("/opt/codex",)), state={"status": "idle"}
+        ),
+    )
+    assert step(tracker.project, "terminal", bead).done
+    token = runs.marks(next(i for i in read(tracker)["issues"] if i["id"] == bead))[runs.HANDOFF_AGENT]
+    assert token.split(":")[1] == "then", "the kept token carries the started stamp"
     writes.clear()
     monkeypatch.setattr(handoff, "_RELEASED", {}, raising=False)
-    # The kept token carries the started stamp of the agent that was let go: a later process that
-    # recycled its pid leads a group of the same number, but is not that agent.
-    token = procs.identity(procs.Process("codex", RELEASED, (RELEASED, RELEASED), started="then", exe="/opt/codex"))
-    tracker.bd.beads[bead]["metadata"][runs.HANDOFF_AGENT] = token
+    # A later process recycled the pid (its started stamp differs): its group is not the released
+    # agent's leftovers, so what works there counts as a terminal.
     host.users[worktree] = [
         left("node", 7001),
         procs.Process("codex", RELEASED, (RELEASED, RELEASED), started="later", exe="/opt/codex"),
