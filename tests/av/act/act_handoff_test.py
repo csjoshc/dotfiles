@@ -281,6 +281,17 @@ def test_a_confirm_for_a_replaced_session_cannot_land(tracker: Tracker, host: Ho
     assert host.agents != {} and "av_terminal" not in meta(tracker, bead)
 
 
+def test_a_surrogate_token_refuses_cleanly_instead_of_crashing(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    assert step(tracker.project, "start", bead).done
+    prepare_handoff(tracker.project, bead)
+
+    answer = confirm_handoff(tracker.project, bead, "\ud800")
+
+    assert not answer["done"] and "no longer current" in answer["said"]
+    assert host.agents != {} and "av_terminal" not in meta(tracker, bead)
+
+
 def test_a_confirm_with_no_prepare_and_a_replayed_confirm_land_nothing(tracker: Tracker, host: Host):
     bead = tracker.bd.create("one task")
     assert step(tracker.project, "start", bead).done

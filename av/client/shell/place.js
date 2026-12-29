@@ -23,20 +23,20 @@ export function keepPlace() {
   }
 }
 
-// One scroll attempt: put the window and each kept scroller back, answering whether any is not
-// there yet (the page may still be drawing itself around them).
+// One scroll attempt: put the window and each kept scroller back. An attempt that lands short
+// (the page shrank since) counts as settled, not pending forever; a scroller not drawn yet does.
 function restoreScroll(place) {
   let pending = false;
-  if (scrollY !== place.y) {
-    scrollTo(0, place.y);
-    pending = true;
-  }
+  if (scrollY !== place.y) scrollTo(0, place.y);
   for (const [selector, kept] of Object.entries(place.scrollers || {})) {
     const el = document.querySelector(selector);
-    if (el && (el.scrollLeft !== kept.x || el.scrollTop !== kept.y)) {
+    if (!el) {
+      pending = true;
+      continue;
+    }
+    if (el.scrollLeft !== kept.x || el.scrollTop !== kept.y) {
       el.scrollLeft = kept.x;
       el.scrollTop = kept.y;
-      pending = true;
     }
   }
   return pending;
@@ -45,7 +45,8 @@ function restoreScroll(place) {
 // One focus attempt: focus the kept field (and its caret) only while nothing else has taken the
 // focus meanwhile. Answers whether the field is still to come.
 function restoreFocus(place, state) {
-  const active = place.focus && document.getElementById(place.focus);
+  if (!place.focus) return false;
+  const active = document.getElementById(place.focus);
   if (!active) return true;
   if (state.focused) return false;
   if (document.activeElement !== document.body && document.activeElement !== active) return false;
@@ -74,8 +75,10 @@ export function restorePlace() {
   // arrive a moment later: settle over a bounded window of frames until both hold.
   const state = { focused: false };
   const settle = (tries) => {
-    const pending = restoreScroll(place) || restoreFocus(place, state);
-    if (pending && tries > 0) requestAnimationFrame(() => settle(tries - 1));
+    // Both every frame: neither may starve the other by staying pending.
+    const scrolled = restoreScroll(place);
+    const focusedPending = restoreFocus(place, state);
+    if ((scrolled || focusedPending) && tries > 0) requestAnimationFrame(() => settle(tries - 1));
   };
   settle(120);
 }

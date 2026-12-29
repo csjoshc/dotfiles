@@ -354,7 +354,8 @@ def confirm(project: Path, issue: dict, data: dict, press: Press, token: Any) ->
     key = (str(project), bead)
     record = _PREPARED.get(key)
     stale = Answer(False, f"Nothing was copied: this copy of {bead}'s command is no longer current. Copy attach command again.")
-    if record is None or not isinstance(token, str) or not secrets.compare_digest(token.encode(), record["token"].encode()):
+    if record is None or not isinstance(token, str) or not secrets.compare_digest(
+            token.encode("utf-8", "surrogatepass"), record["token"].encode()):
         return stale
     if time.monotonic() > record["until"]:
         _PREPARED.pop(key, None)

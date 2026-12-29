@@ -79,6 +79,10 @@ function HandedCommand({ task }) {
       title={command}
       aria-label={`Copy attach command: ${command}`}
       onClick={copy}
+      // The card's own keys are the card's: a press here is the button's alone, and Tab leaves by
+      // the page's own order instead of the card's Tab handling trapping it.
+      onKeyDown={(event) => event.stopPropagation()}
+      onKeyUp={(event) => event.stopPropagation()}
     >
       {label || command}
     </button>

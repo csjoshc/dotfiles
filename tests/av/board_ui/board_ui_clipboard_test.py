@@ -55,6 +55,15 @@ def test_copy_attach_command_fills_the_clipboard(board_at, seeded):
     assert _js(page, "window.avCopied") == _attach(repo, bead)
     assert not _in_page(page, f"drawer-{view['short']}")
     assert next(v for v in _tasks() if v["id"] == bead)["handoff"]
+    # The button's own keys are its alone: Tab leaves it to the page's order, Space copies again.
+    _js(page, "document.querySelector('.card-command').focus()")
+    page("press", "Tab")
+    assert not _js(page, "document.activeElement?.classList.contains('card-command')")
+    _js(page, "document.querySelector('.card-command').focus()")
+    _js(page, "window.avCopied = null")
+    page("press", "Space")
+    wait_for(lambda: _js(page, "window.avCopied"), "Space to copy again")
+    assert _js(page, "window.avCopied") == _attach(repo, bead)
 
 
 def test_a_refused_clipboard_keeps_the_agent_attached(board_at, seeded):
