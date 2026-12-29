@@ -53,6 +53,7 @@ from avlib import passkey, pulls, runs
 from avlib.acp import harnesses
 from avlib.act import autocontinue, hooks, lifecycle, press, refresher, review
 from avlib.act.cancelling import cancel, cleaned, reopen, warned
+from avlib.act.handoff import clipboard as clipboard
 from avlib.act.handoff import hand_off, open_in_terminal, reclaim
 from avlib.act.lifecycle import resume, start, stop, try_again
 from avlib.act.messages import DETAILS_CAP, TITLE_CAP, answer, still

@@ -27,9 +27,11 @@ refuses, is missing or runs out of time is an answer (`Refusal`, or a `Teardown`
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -284,6 +286,15 @@ def retry_armed(issue: dict) -> bool:
 def reattach_reason(issue: dict) -> str:
     """Why a handover could not continue the conversation (`REATTACH_FAILED`), "" when none was kept."""
     return ops(issue).get(REATTACH_FAILED, "")
+
+
+def attach_id(run: Run, at: str) -> str:
+    return hashlib.sha256(json.dumps([vars(run), at], sort_keys=True).encode()).hexdigest()
+
+
+def attach_command(project: str, bead: str, run: Run, at: str) -> str:
+    """The clipboard carries a reference. Only a completed handoff can resolve it."""
+    return shlex.join(["av", "tb", "attach", project, bead, attach_id(run, at)])
 
 
 def hand_off(project: Path, bead: str, at: str) -> Refusal | None:

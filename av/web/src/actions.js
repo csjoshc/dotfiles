@@ -80,17 +80,23 @@ async function openLink(task) {
   return answer;
 }
 
-// The answer is the command alone. A browser that refuses the clipboard leaves the command to be
-// copied by hand, so the refusal carries it.
 async function copy(task) {
-  const answer = await api.post("/act", { task, verb: "terminal" });
-  if (!answer.done) return answer;
+  const body = { task, verb: "terminal" };
+  const plan = await api.post("/act", { ...body, copy: "prepare" });
+  if (!plan.done) return plan;
   try {
-    await navigator.clipboard.writeText(answer.said);
-    return { done: true, copied: true };
+    await navigator.clipboard.writeText(plan.said);
   } catch {
-    return { done: false, said: `The browser refused the clipboard. Copy the command by hand:\n${answer.said}` };
+    return { done: false, said: "The browser refused the clipboard. Allow clipboard access and retry Copy." };
   }
+  return confirmCopy(body, plan.confirm);
+}
+
+async function confirmCopy(body, confirm) {
+  if (!confirm) return { done: true, copied: true };
+  const result = await api.post("/act", { ...body, copy: confirm });
+  if (!result.done) return { done: false, said: `${result.said} Check the card and retry Copy before pasting.` };
+  return { done: true, copied: true };
 }
 
 async function changes(task) {

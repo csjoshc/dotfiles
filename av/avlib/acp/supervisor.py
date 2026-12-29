@@ -169,10 +169,12 @@ def _open(spec: AgentSpec) -> Agent | Refusal:
             return Refusal(f"an agent already runs {spec.bead}")
         _OPENING.add(key)
     try:
-        process = _spawn(row, Path(spec.worktree))
-        agent = Agent(spec, process)
-        with _TABLE:
-            _TASKS[key] = agent
+        # A paste checks held() under this lock. Publish the agent before unlocking.
+        with core.claim_worktree(Path(spec.worktree)):
+            process = _spawn(row, Path(spec.worktree))
+            agent = Agent(spec, process)
+            with _TABLE:
+                _TASKS[key] = agent
     except OSError as e:
         return Refusal(f"{spec.harness} could not start: {e.strerror or e}")
     finally:
@@ -368,12 +370,20 @@ def answer(session: str, request: Any, option_id: str) -> Refusal | None:
     return None
 
 
-def release(session: str) -> int | Refusal:
+def release(session: str, *, expected: Agent | None = None) -> int | Refusal:
     """End a held session's process as `stop` does: the pid that ended."""
     agent = holding(session)
     if agent is None:
         return Refusal(f"no agent of this server holds {session}")
+    return _end_owner(agent, expected)
+
+
+def _end_owner(agent: Agent, expected: Agent | None) -> int | Refusal:
+    if expected is not None and agent is not expected:
+        return Refusal("the session owner changed")
     pid = agent.end()
+    if not agent.ended.is_set():
+        return Refusal("the agent has not exited")
     _forget(agent)
     agent._call(agent.on_change)
     return pid

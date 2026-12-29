@@ -113,6 +113,7 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
     >
       <BulkCheck task={task} checked={checked} onBulk={onBulk} />
       <span className="card-title">{task.title}</span>
+      <AttachCommand handoff={task.handoff} />
       <span className="card-meta">
         <i className="card-dot" aria-hidden="true" />
         <code className="card-id" title={task.id}>
@@ -158,3 +159,12 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
     </Popover.Root>
   );
 });
+
+function AttachCommand({ handoff }) {
+  if (!handoff?.command) return null;
+  return (
+    <code style={{ overflowWrap: "anywhere", userSelect: "text" }} onClick={(event) => event.stopPropagation()}>
+      {handoff.command}
+    </code>
+  );
+}

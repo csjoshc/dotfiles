@@ -311,9 +311,10 @@ def test_a_handed_off_task_stays_in_working(board_at, seeded, posts):
     assert (shown["summary"]["label"], shown["summary"]["verb"], shown["summary"]["words"]) == ("Handed to a terminal", "resume", "Resume")
     assert _offers(page, drawer)[0] == "Resume" and _filled(page, drawer) == ["Resume"]
     run = seed.repos[0].tracker.bd.beads[bead]["metadata"]
-    # The hand-off cuts a turn still running; the fake codex row's resume takes no prompt word.
-    assert _js(page, "window.avCopied") == f"(cd '{run['av_worktree']}' && codex resume {run['av_session']})"
-    assert [body["verb"] for body in posts.made("/act")] == ["terminal"] and run["av_terminal"] == "cut"
+    assert _js(page, "window.avCopied").startswith("av tb attach ")
+    prepare, confirmed = posts.made("/act")
+    assert prepare["copy"] == "prepare" and confirmed["copy"] == run["av_handoff_at"]
+    assert run["av_terminal"] == "cut"
     assert not supervisor.holds(run["av_session"])
 
     said = _tip(page, f"{drawer}-action-resume")

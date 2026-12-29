@@ -448,7 +448,10 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
   `av/web/test-components.sh [file]...` runs the riddle page's component tests (`av/web/src/riddle/*.test.jsx`) on it in happy-dom, from the `devDependencies` the same `npm ci` installs.
   A missing adapter leaves its harness unavailable on the board, with the command to run; without the venv's `cryptography`, Merge is disabled and says to run `dt up av-runtime`.
   Codex trust for `.worktrees/`: codex-acp trusts each board session's folder in memory. When `~/.codex/config.toml` does not trust the repository, the board asks first with Trust and start, whose press is the consent; that file is never written.
-  Copy attach command needs no terminal setup: the panel puts `(cd '<worktree>' && <the harness's resume command>)` on the clipboard, to paste in any terminal. The subshell keeps the shell it is pasted in out of the worktree after the TUI quits, so the clean-up after Merge does not keep the worktree for that shell.
+  Copy attach command puts an `av tb attach` command on the clipboard.
+  Paste it on the board host with `av` and `bd` installed and the server running.
+  The board releases its agent only after the clipboard accepts the command.
+  An early paste cannot start the terminal. Retry from the handed card once the release completes.
 - The av-attach link handler (`dt up av-client`, `av/attach_setup.py`): what makes this machine open an `av-attach://` link with the helper linked as `~/.local/bin/av-attach`.
 - `skills/av/SKILL.md` tells an agent in any harness when to open a page and how to answer its requests, and lists the limits of pages and of the app view.
 - The av server restarts itself onto changed code: about a second after `av/av.py` or a file of `av/avlib/` changes on disk (a pull, an edit), and once no request is in flight (a step, a merge with its passkey wait and clean-up, any API call, or an agent's turn; an open page's event stream and a request forwarded to an app do not count), it starts a process running the new code on its own three listening sockets and exits when that one says it serves, so no request is refused; open pages reconnect and reload.
