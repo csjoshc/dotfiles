@@ -218,6 +218,8 @@ SPECS: dict[str, Spec] = {
         also=(_ANSWER, {"requests": [{"kind": "chat", "text": "One of a turn."}]}),
     ),
     "shell POST /theme": Spec("doc", body={"theme": "dark"}, writes=True),
+    "shell POST /hand-off-prepare": _board(bead="@running"),
+    "shell POST /hand-off-confirm": _board(bead="@running", token="@handoff_token", writes=True),
     "shell POST /act": _board(
         verb="start", bead="@ready", writes=True, said=("harness",), also=({"harness": "codex", "folder": "@shop"},)
     ),

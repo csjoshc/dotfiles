@@ -233,6 +233,11 @@
   gap: var(--space-2);
 }
 
+/* The title cell's second line: drawn only at a phone's width, where its cells are hidden. */
+.list-sub {
+  display: none;
+}
+
 /* A phone's width: the row's first three cells — state, id and the wrapping title — are the row;
    the repo, epic, agent and stamp cells wait for a window that can show them. */
 @media (max-width: 37.5rem) {
@@ -248,6 +253,13 @@
     display: none;
   }
   .list-title {
+    white-space: normal;
     overflow-wrap: anywhere;
+  }
+  .list-sub {
+    display: block;
+    color: var(--fg-soft);
+    font-size: var(--type-small);
+    font-weight: var(--quiet-weight);
   }
 }

@@ -6,6 +6,11 @@ freebuff has no inbox: the step handler of its root template takes held requests
 boundaries instead (PULL).
 A session this server holds over ACP (a task the board started, the acp package) takes a post as a prompt
 through the ACP client instead, whatever its harness.
+
+`NAMES` is every harness whose terminal session av can post to. It is not the ACP start table
+(acp/harnesses.py), which offers only codex, opencode and the freebuff terminal for board-started
+tasks: claude and omp sessions a user runs in a terminal stay routable here even though av never
+starts them, and devin is absent because it has no inbox av can post to (its hooks pull instead).
 """
 
 from __future__ import annotations

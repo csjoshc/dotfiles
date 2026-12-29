@@ -174,6 +174,7 @@ class _Asker(Protocol):
     state: dict[str, Any]
     calls: dict[str, dict[str, Any]]
     requests: dict[Any, dict[str, Any]]
+    _denied_unshown: dict[str, Any] | None
     on_change: Callable[[str], None] | None
     _lock: Any  # an RLock, held while the turn state changes
     _heard_at: float
@@ -211,7 +212,15 @@ def asked(agent: _Asker, message: dict[str, Any]) -> None:
         print(f"av: {agent.bead}: a permission request was denied unshown: {shown}", flush=True)
         deny = _option(options, "reject_once", "reject_always")
         outcome = {"outcome": "selected", "optionId": deny} if deny else {"outcome": "cancelled"}
-        agent._tell(agent._note("permission", f"{'denied' if deny else 'withdrawn'} unshown: {shown}"))
+        denied = agent._note("permission", f"{'denied' if deny else 'withdrawn'} unshown: {shown}")
+        with agent._lock:
+            agent._denied_unshown = {
+                "title": _named(title if isinstance(title, str) else "", keep=""),
+                "reason": _named(shown),
+                "at": denied["at"],
+            }
+        agent._tell(denied)
+        asking(agent)
         return agent._put({"id": message["id"], "result": {"outcome": outcome}})
     asking(agent)
 
@@ -242,9 +251,10 @@ def asking(agent: _Asker) -> None:
         if not agent.turn:
             return  # the turn ended: its status is the end's
         first = next(iter(agent.requests.values()), None)
-        state = {"status": "waiting", "request": first["card"]} if first else {
+        denied = {"denied": agent._denied_unshown} if agent._denied_unshown else {}
+        state = {"status": "waiting", "request": first["card"], **denied} if first else {
             "status": "working", **({"detail": agent.detail} if agent.detail else {}),
-            **({"kind": agent.kind} if agent.kind else {})}
+            **({"kind": agent.kind} if agent.kind else {}), **denied}
         if state == agent.state:
             return
         agent.state = state

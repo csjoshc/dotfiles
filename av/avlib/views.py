@@ -54,8 +54,9 @@ COLUMNS = {
     "cancelled": "done",
 }
 
-# How many days the Done column keeps a closed task; it folds older ones away. The client reads it in
-# `rules`, and the shaped board trims to the same window (`board.trim_closed`).
+# How many days the Done column keeps a closed task; it folds older ones away (the List still
+# shows them). The client reads it in `rules`; the payload itself trims closed history only at
+# the sweep's prune horizon (`snapshot`), past which a bead is slated for deletion anyway.
 DONE_DAYS = state.DONE_DAYS
 
 
@@ -141,7 +142,10 @@ def _handoff(i: dict) -> dict | None:
     age = runs.handoff_age(i)
     unpasted = marks[runs.TERMINAL] in (runs.COPIED, runs.CUT)
     return {"at": marks.get(runs.HANDOFF_AT, ""), "age": age,
-            "aged": unpasted and (age is None or age >= runs.HANDOFF_AGED)}
+            "aged": unpasted and (age is None or age >= runs.HANDOFF_AGED),
+            # The command itself, so a handed card shows it inline and it can be copied again
+            # without another hand-off (and never a second release).
+            "command": state.handoff_command(i)}
 
 
 def task_view(i: dict, data: dict, repo_key: str) -> dict:
@@ -178,6 +182,7 @@ def task_view(i: dict, data: dict, repo_key: str) -> dict:
         "actions": [_action(i, data, name, verb, primary) for verb in offered],
         "primary": primary,
         "request": request,
+        "denied": _denied(data["agents"].get(bead)),
         "epic": _epic(bead, data),
         "is_epic": bead in data["children"],
         "priority": i.get("priority"),
@@ -252,6 +257,18 @@ def _summary(i: dict) -> str:
         out.append(row)
         total += added
     return "\n".join(out)
+
+
+def _denied(agent: dict | None) -> dict | None:
+    """The request this turn denied unshown, as the drawer draws it; None when the agent denied none."""
+    denied = agent.get("denied") if agent else None
+    if not isinstance(denied, dict):
+        return None
+    return {
+        "title": str(denied.get("title") or ""),
+        "reason": str(denied.get("reason") or ""),
+        "at": denied.get("at"),
+    }
 
 
 def _card(agent: dict | None) -> dict | None:
@@ -371,6 +388,10 @@ def snapshot(repos: list[tuple[str, str, dict | None]]) -> dict:
             for f in data["findings"]
         ]
         out["repos"].append({"key": key, "name": name, "error": "", "findings": findings})
+        # Past the prune horizon a closed bead is only payload weight: the snapshot drops it (its
+        # prune finding above stands, built from the untrimmed data), so the stream's diffs remove
+        # it like any other gone task.
+        data = state.trim_closed(data, days=sweep.OLD.days)
         views.extend(task_view(i, data, key) for i in data["issues"])
     shorts(views)
     out["tasks"] = views

@@ -4,8 +4,12 @@ and the hub. It says where each is and whether a file is one, and imports no oth
 
 from __future__ import annotations
 
+import fcntl
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import IO
 
 from avlib import core
 
@@ -48,6 +52,40 @@ def is_page(path: Path) -> bool:
 
 def lock_path(top: Path) -> Path:
     return top.joinpath(*DIR, "watch.lock")
+
+
+def watch_log_path(top: Path) -> Path:
+    """The watcher process's output, beside its lock: status names it so a stuck board can be read."""
+    return top.joinpath(*DIR, "watch.log")
+
+
+def locked(held: IO[str]) -> bool:
+    """Whether `held`, just opened, takes the board's lock without waiting."""
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+@contextmanager
+def gated(top: Path) -> Iterator[None]:
+    """Held while the board's lock is tried. A look at the lock (`watcher_running`) takes it for a moment, and
+    a watcher that tried it then would find the board taken and leave; under this gate the two take turns."""
+    lock = lock_path(top)
+    with lock.with_name(lock.name + ".gate").open("a") as gate:
+        fcntl.flock(gate, fcntl.LOCK_EX)
+        yield
+
+
+def watcher_running(top: Path) -> bool:
+    """Whether a watcher holds the board's lock; a pid file would read a reused pid as one."""
+    try:
+        # The lock is let go before the gate is.
+        with gated(top), lock_path(top).open("a") as held:
+            return not locked(held)
+    except OSError:
+        return False
 
 
 def snapshot_path(path: Path) -> Path:

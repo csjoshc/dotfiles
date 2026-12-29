@@ -57,6 +57,24 @@
   gap: var(--space-1) var(--space-2);
   min-width: 0;
 }
+/* A handed card's attach command, cut to one line with the whole on hover: press copies it again. */
+.card-command {
+  display: block;
+  width: 100%;
+  margin-top: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  overflow: hidden;
+  color: var(--fg-soft);
+  font-family: ui-monospace, monospace;
+  font-size: var(--type-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: copy;
+}
 .card-dot {
   flex: none;
   width: 0.5rem;

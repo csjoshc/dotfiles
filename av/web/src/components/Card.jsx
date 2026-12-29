@@ -55,6 +55,40 @@ function BulkCheck({ task, checked, onBulk }) {
   );
 }
 
+// A handed card carries its attach command inline, so it can be copied again without another
+// hand-off: pressing it copies that text alone and never opens the drawer or presses the server.
+function HandedCommand({ task }) {
+  const command = task.substate === "handed" ? task.handoff?.command : "";
+  const [label, setLabel] = useState("");
+  if (!command) return null;
+  const copy = async (event) => {
+    event.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(command);
+      setLabel("Copied");
+    } catch {
+      setLabel("Copy failed: select the command");
+    }
+    setTimeout(() => setLabel(""), 2000);
+  };
+  return (
+    <button
+      type="button"
+      className="card-command"
+      id={cardPart(task.short, "command")}
+      title={command}
+      aria-label={`Copy attach command: ${command}`}
+      onClick={copy}
+      // The card's own keys are the card's: a press here is the button's alone, and Tab leaves by
+      // the page's own order instead of the card's Tab handling trapping it.
+      onKeyDown={(event) => event.stopPropagation()}
+      onKeyUp={(event) => event.stopPropagation()}
+    >
+      {label || command}
+    </button>
+  );
+}
+
 // Only the card's own focus opens its summary: a child's (the bulk box) would trap Tab in the popover.
 const opensSummary = (event, setOpen) => {
   if (event.target === event.currentTarget) setOpen(true);
@@ -139,6 +173,7 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
           {tag}
         </span>
       </span>
+      <HandedCommand task={task} />
     </div>
   );
   return (

@@ -23,6 +23,8 @@ def test_server_status_json_fields(monkeypatch, capsys):
     monkeypatch.setattr(av.runtime, "job_pid", lambda: 4100)
     monkeypatch.setattr(av.runtime, "venv_gap", lambda: None)
     monkeypatch.setattr(av, "running_version", lambda: "abc123")
+    board = core.state_dir() / "repo"
+    monkeypatch.setattr(av.repos, "registered", lambda: {board: "page.repo"})
 
     av.cmd_server(argparse.Namespace(action="status", json=True))
     got = json.loads(capsys.readouterr().out)
@@ -36,6 +38,8 @@ def test_server_status_json_fields(monkeypatch, capsys):
         "ports": {"api": core.api_port(), "page": core.page_port(), "content": core.content_port()},
         "state_dir": str(core.state_dir()),
         "log": str(core.state_dir() / "server.log"),
+        # The board watcher logs beside its board, not in av's state, so status names it per board.
+        "watch_logs": {str(board): str(board / ".agent-local" / "av" / "board" / "watch.log")},
     }
     # Without a supervisor the server is the one ensure() spawned, and no pid stands for launchd.
     monkeypatch.setattr(av.runtime, "supervised", lambda: False)

@@ -120,3 +120,26 @@ export function PermissionCard({ state, task }) {
     </div>
   );
 }
+
+// A request the board could not draw was denied at once, with nothing to answer: say what asked and
+// why it could not be shown, beside any request still open. The activity keeps the same words.
+export function DeniedNotice({ task }) {
+  const { denied } = task;
+  if (!denied) return null;
+  const id = drawerPart(drawerRoot(task.short), "denied");
+  const asked = new Date(denied.at ?? "");
+  const when = Number.isNaN(asked.getTime()) ? null : asked;
+  return (
+    <div className="permission permission-denied" role="group" aria-labelledby={`${id}-wants`}>
+      <p className="permission-wants" id={`${id}-wants`}>
+        The agent asked{denied.title ? `: ${denied.title}` : " for permission"}.
+      </p>
+      <p className="permission-note">Denied unshown: {denied.reason}</p>
+      {when && (
+        <p className="permission-who">
+          asked <time dateTime={when.toISOString()}>{stamp.format(when)}</time>
+        </p>
+      )}
+    </div>
+  );
+}

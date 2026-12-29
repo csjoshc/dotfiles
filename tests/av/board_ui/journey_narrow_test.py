@@ -121,8 +121,8 @@ def _viewport_w(page) -> int:
 
 
 def test_nothing_spills_at_375(board_at):
-    """The page itself has no sideways scroll: only the columns, the filter bar and the list
-    scroll sideways, inside their place."""
+    """The page itself has no sideways scroll: the columns stack, the filter bar is a sheet
+    behind its press, and the list fits its place."""
     page, _ = board_at()
     page("set", "viewport", "375", "812")
     tasks = _tasks()
@@ -131,35 +131,39 @@ def test_nothing_spills_at_375(board_at):
     for selector in ("#app-header", "#filter-bar"):
         assert not _overhang(page, selector), selector
 
-    # The columns' own box scrolls sideways inside its place, never the page under it.
+    # Each view keeps the page narrow inside its own place.
     for view in ("list", "board"):
         page("click", f"#view-switch-{view}")
         wait_for(lambda: not _page_scrolls_sideways(page), f"the {view} view to keep the page narrow")
 
 
-def test_every_column_can_be_reached_at_375(board_at):
-    """Scrolled sideways to its end, the board's Done column is in view and each column head
-    can be read."""
+def test_column_picker_and_filter_sheet_at_375(board_at):
+    """The columns stack full-width at 375 px: the picker offers every column and brings the
+    chosen one into view, and the filters open as a sheet behind their press."""
     page, _ = board_at()
     page("set", "viewport", "375", "812")
-    tasks = _tasks()
-    _loaded(page, tasks)
-    if _there(page, "col-done-head"):
-        page("click", "#col-done-head")
-    wait_for(lambda: _js(page, "document.querySelector('.col[data-col=\"done\"]') !== null") or None, "the Done column")
-    _js(
-        page,
-        "(() => { const c = document.querySelector('.col[data-col=\"done\"]');"
-        " c.scrollIntoView({ inline: 'end' }); return 1; })()",
-    )
-    box = wait_for(lambda: _box(page, ".col[data-col=\"done\"]"), "the Done column's box")
-    assert 0 <= box["left"] and box["right"] <= _viewport_w(page) + 1
-    heads = _js(
-        page,
-        "[...document.querySelectorAll('.col-head')].map((el) => el.textContent.trim())",
-    )
+    _loaded(page, _tasks())
+    wait_for(lambda: _there(page, "board-column-picker"), "the column picker")
+    options = _js(page, "[...document.querySelector('#board-column-picker').options].map((o) => o.textContent)")
     for name in ("To do", "Working", "Needs you", "In review", "Done"):
-        assert any(name in head for head in heads), name
+        assert any(name in option for option in options), name
+    todo = _measured(page, ".col[data-col=\"todo\"]")
+    page("select", "#board-column-picker", "done")
+    done = wait_for(lambda: _box(page, ".col[data-col=\"done\"]"), "the Done column's box")
+    assert 0 <= done["left"] and done["right"] <= _viewport_w(page) + 1
+    assert done["left"] == todo["left"] and done["width"] == todo["width"], "stacked, not sideways"
+    wait_for(lambda: done["top"] < 812, "the Done column brought into view")
+
+    assert _js(page, "getComputedStyle(document.querySelector('#filter-bar')).display") == "none"
+    page("click", "#filter-sheet-toggle")
+    wait_for(lambda: _there(page, "filter-bar"), "the filter sheet")
+    sheet = _measured(page, "#filter-bar")
+    assert 0 <= sheet["left"] and sheet["right"] <= _viewport_w(page) + 1
+    page("click", "#filter-sheet-close")
+    wait_for(
+        lambda: _js(page, "getComputedStyle(document.querySelector('#filter-bar')).display") == "none",
+        "the filter sheet to close",
+    )
 
 
 
@@ -328,8 +332,8 @@ def test_the_panel_can_be_folded_again_at_375(board_at):
 
 
 def test_the_list_keeps_its_first_columns_at_375(board_at):
-    """The List at 375 px: the state, the id and the title of each row are in view without
-    scrolling sideways."""
+    """The List at 375 px: the state, the id and the two-line title of each row are in view
+    without scrolling sideways, the second line carrying epic, agent and age."""
     page, _ = board_at("view=list")
     page("set", "viewport", "375", "812")
     _tasks()
@@ -351,6 +355,10 @@ def test_the_list_keeps_its_first_columns_at_375(board_at):
     width = _viewport_w(page)
     for cell in cells[:3]:  # state, id, title
         assert cell["right"] <= width + 1, (cell, width)
+    sub = _js(page, f"document.getElementById({json.dumps(first)}).querySelector('.list-sub')?.textContent ?? ''")
+    visible = _js(page, f"document.getElementById({json.dumps(first)}).querySelector('.list-sub')?.checkVisibility()")
+    segments = sub.split(" · ")
+    assert visible and len(segments) == 3 and all(segments), (visible, sub)
 
 
 

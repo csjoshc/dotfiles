@@ -18,6 +18,7 @@ import { mountTextSize } from "./shell/text_size.js";
 import { mountPanel } from "./shell/panel.js";
 import { mountTheme } from "./shell/theme.js";
 import { mountThread } from "./shell/thread.js";
+import { keepPlace, restorePlace } from "./shell/place.js";
 
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
 // belongs to. The signed id is the page's whole capability: every call goes under it.
@@ -205,6 +206,8 @@ es.addEventListener("doc", (ev) => {
 document.addEventListener("av:doc", (e) => {
   if (e.detail.layout === (riddlePage ? "plain" : "riddle")) location.reload();
 });
+addEventListener("pagehide", keepPlace);
+restorePlace();
 let lost = false;
 // A note's thoughts, handed on as they came. The page has this one stream, so what shows them listens on the
 // document for `av:thoughts`. A snapshot sent on connect is marked `replay`: it resyncs a dropped page, and

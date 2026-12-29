@@ -35,6 +35,7 @@ export function view(idOrUid, over = {}) {
     actions: [],
     primary: "",
     request: null,
+    denied: null,
     epic: null,
     is_epic: false,
     priority: 2,

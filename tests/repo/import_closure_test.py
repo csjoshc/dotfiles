@@ -159,6 +159,28 @@ def test_staged_judges_the_index_not_the_working_tree(tree: Path):
     assert "pkg/b.py" in result.stdout
 
 
+def test_staged_against_origin_main_finds_growth_from_an_earlier_commit(tree: Path):
+    # The hook's base: origin/main at the fixture tree. Growth lands in one commit, an unrelated
+    # commit follows with a clean index, and the staged check still judges the branch as a whole.
+    git(tree, "update-ref", "refs/remotes/origin/main", "HEAD")
+    write(tree, "tests/unit/test_x.py", "from pkg.a import VALUE\nfrom pkg.b import VALUE as OTHER\n")
+    commit(tree)
+    write(tree, "notes.txt", "unrelated\n")
+    commit(tree)
+    result = run(tree, "--staged")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "FAIL tests/unit/: 1 -> 2, grew by 1: pkg/b.py" in result.stdout, result.stdout
+
+
+def test_staged_against_origin_main_passes_without_growth(tree: Path):
+    git(tree, "update-ref", "refs/remotes/origin/main", "HEAD")
+    write(tree, "tests/unit/test_x.py", "# a comment\nfrom pkg.a import VALUE\n")
+    commit(tree)
+    result = run(tree, "--staged")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "no test tree reaches more" in result.stdout
+
+
 def test_each_test_tree_is_discovered_and_named(tree: Path):
     write(tree, "tests/other/test_y.py", "from pkg.b import VALUE\n")
     commit(tree)

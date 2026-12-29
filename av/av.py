@@ -885,6 +885,8 @@ def server_status() -> dict:
         "ports": {"api": core.api_port(), "page": core.page_port(), "content": core.content_port()},
         "state_dir": str(core.state_dir()),
         "log": str(core.state_dir() / "server.log"),
+        # One watcher per board, so one log per registered board: a stuck board is read here.
+        "watch_logs": {str(project): str(paths.watch_log_path(project)) for project in repos.registered()},
     }
 
 

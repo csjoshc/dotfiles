@@ -11,6 +11,7 @@ import urllib.parse
 import pytest
 from avlib import core, deliver, registry, subjects, threads
 from avlib.board import paths
+from avlib.riddle import store
 from fake_bd import answer_reads
 from server_doubles_support import board_page
 from server_support import APP, address, call, comment, element, open_app, own_host, page, show
@@ -67,6 +68,55 @@ def test_pending_lists_each_request_with_what_it_points_at(servers, tmp_path):
         ("element", "Make it secondary.", about_an_element),
         ("chat", "And thanks.", {}),
     ]
+
+
+def test_pending_reconciles_a_notes_waiting_thoughts(servers, tmp_path):
+    """Asking what is pending puts back a lost wait, clears a finished request's wait, and leaves
+    a declined message declined: the two sources agree without a restart."""
+    note = tmp_path / "note.md"
+    note.write_text("# Note\n")
+    subject = deliver.thread_of({"path": str(note)})
+    live1, live2, gone, declined = "a" * 24, "b" * 24, "c" * 24, "d" * 24
+    deliver.submit_requests(subject, [
+        {"kind": "chat", "text": "Q1", "id": live1},
+        {"kind": "chat", "text": "Q2", "id": live2},
+    ])
+
+    def mine(text, request, **more):
+        return {"by": "you", "text": text, "request": request, "call": "chat", **more}
+
+    def thought(number, message):
+        return {"id": number, "quote": None, "lines": "", "state": "open", "messages": [message]}
+
+    store.path(note).write_text(json.dumps({"version": 1, "thoughts": [
+        thought(1, mine("Q1", live1)),  # its wait was lost from the file
+        thought(2, mine("Q2", live2, waiting=True)),
+        thought(3, mine("Q3", gone, waiting=True)),  # no thread holds this request any more
+        thought(4, mine("Q4", declined, none=True)),  # declined stays declined, never waiting
+    ]}))
+
+    listed = listed_as_pending(servers, path=str(note))
+    assert [request["id"] for request in listed] == [live1, live2]
+    shown = json.loads(store.path(note).read_text())["thoughts"]
+    assert [one["messages"][0].get("waiting") for one in shown] == [True, True, None, None]
+    assert shown[3]["messages"][0]["none"] is True
+    # Asking again changes nothing further.
+    assert [request["id"] for request in listed_as_pending(servers, path=str(note))] == [live1, live2]
+    assert json.loads(store.path(note).read_text())["thoughts"] == shown
+
+
+def test_pending_survives_a_thoughts_file_it_cannot_reconcile(servers, tmp_path):
+    """A corrupt thoughts file must not turn the recovery read into a refusal: pending still
+    lists the thread's live requests, and the reconcile failure is only logged."""
+    note = tmp_path / "note.md"
+    note.write_text("# Note\n")
+    subject = deliver.thread_of({"path": str(note)})
+    deliver.submit_requests(subject, [{"kind": "chat", "text": "Q1", "id": "e" * 24}])
+    store.path(note).write_text("not json")
+
+    listed = listed_as_pending(servers, path=str(note))
+
+    assert [request["id"] for request in listed] == ["e" * 24]
 
 
 def test_the_api_refuses_to_bind_an_app_it_may_not_proxy(servers, tmp_path):

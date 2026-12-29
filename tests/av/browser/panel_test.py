@@ -300,6 +300,26 @@ def test_thread_reply_in_place_diff(show, page, tmp_path):
     assert not page.locator("#av-reply-to").is_visible(), "Cancel hides the reply line"
 
 
+def test_thread_entry_resolves_and_reopens_in_place(show, page, tmp_path):
+    # browser reason: the Resolve/Reopen toggle of a painted panel entry, and what it folds
+    target = tmp_path / "diff.html"
+    target.write_text(diff.page(diff.parse(DIFF), "git diff", "repo on main"))
+    page.goto(show(target))
+    subject = deliver.canonical(str(target))
+    page.locator("#av-input").fill("is the date right?")
+    page.locator("#av-form button").click()
+    [first] = wait_for(lambda: list(threads.Thread(subject).requests.values()), "the message to be filed")
+    entry = page.locator(f'[data-req-entry="{first.id}"]')
+    toggle = entry.locator(".av-toggle")
+    assert toggle.inner_text() == "Resolve"
+    toggle.click()
+    wait_for(lambda: toggle.inner_text() == "Reopen", "the toggle to offer Reopen")
+    assert entry.locator(".av-text").is_hidden(), "a resolved entry keeps its row and folds its words"
+    toggle.click()
+    wait_for(lambda: toggle.inner_text() == "Resolve", "the toggle to offer Resolve again")
+    assert entry.locator(".av-text").is_visible()
+
+
 def panel_width(page) -> float:
     return page.evaluate('document.querySelector("#av-panel").getBoundingClientRect().width')
 

@@ -37,7 +37,7 @@ from server_support import as_the_shell, open_app
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
 import make_fixtures
 from avlib.act import press
-from avlib.act.landing import step
+from avlib.act.landing import prepare_handoff, step
 
 AV = Path(__file__).resolve().parents[2] / "av"
 WAIT = 3.0  # seconds an answer is given: every route of the matrix answers in milliseconds
@@ -309,6 +309,12 @@ class World:
     def confirmed(self) -> str:
         """The challenge of pull request 7's merge, answered by the owner's passkey."""
         return owners_passkey()
+
+    def handoff_token(self) -> str:
+        """The token a prepared Copy attach command for the running task gave, for its confirm."""
+        prepared = prepare_handoff(self.project, self.running)
+        assert prepared["done"], prepared
+        return prepared["token"]
 
     def client(self) -> None:
         """Serve the client's files from a directory of the test's, beside the file no route may serve."""

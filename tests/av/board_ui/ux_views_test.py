@@ -342,3 +342,62 @@ def test_a_graph_that_fits_nearly_whole_is_fitted_without_asking(board_at):
     assert _js(page, f"{head}.innerText") == "Not linked to another task"
     assert _js(page, f"getComputedStyle({head}).textTransform") == "none"
 
+
+
+def test_the_list_is_a_grid_and_a_space_press_opens_the_row(board_at):
+    """The table is a grid with a name, and a row, which is the tab stop, opens on Space as on Enter."""
+    page, _seed = _list(board_at)
+    assert _js(page, "document.querySelector('#list-table').getAttribute('role')") == "grid"
+    assert _js(page, "document.querySelector('#list-table').getAttribute('aria-label')") == "Tasks"
+    task = _tasks()[0]
+    wait_for(lambda: _in_page(page, f"row-{task['short']}"), "the row")
+    _js(page, f"document.getElementById('row-{task['short']}').focus()")
+    page("press", "Space")
+    wait_for(lambda: _in_page(page, f"drawer-{task['short']}"), "the drawer")
+
+
+def test_a_board_card_and_a_graph_node_open_on_space(board_at):
+    """A board card is a button and a graph node a gridcell; Space opens either, as Enter does."""
+    page, _seed = board_at()
+    task = _tasks()[0]
+    wait_for(lambda: _in_page(page, f"card-{task['short']}"), "the card")
+    assert _js(page, f"document.getElementById('card-{task['short']}').getAttribute('role')") == "button"
+    _js(page, f"document.getElementById('card-{task['short']}').focus()")
+    page("press", "Space")
+    wait_for(lambda: _in_page(page, f"drawer-{task['short']}"), "the drawer's card")
+    page("press", "Escape")
+    page("click", "#view-switch-graph")
+    wait_for(lambda: _js(page, "document.querySelector('.graph-node') !== null"), "a graph node")
+    # The graph is no ARIA grid (its nodes are buttons, positioned on a canvas with no rows);
+    # the List table above is the grid. Pin the button semantics the nodes actually carry.
+    assert _js(page, "document.querySelector('.graph-node').tagName") == "BUTTON"
+    assert _js(page, "document.querySelector('.graph-node').getAttribute('aria-pressed')") is not None
+    short = _js(page, "document.querySelector('.graph-node').id.slice('node-'.length)")
+    _js(page, f"document.getElementById('node-' + {json.dumps(short)}).focus()")
+    page("press", "Space")
+    wait_for(lambda: _in_page(page, f"drawer-{short}"), "the node's drawer")
+
+
+def test_a_scrolled_graph_draws_only_the_nodes_in_view(board_at):
+    """Past the overscan, nodes off the scrolled viewport are not drawn; scrolling on brings
+    the far ones in and lets the near ones go."""
+    page, _seed = board_at(tasks=120)
+    page("set", "viewport", "375", "812")
+    page("click", "#view-switch-graph")
+    _js(page, "window.__board.dispatch({ type: 'setGraphDone', on: true })")
+    ids = lambda: _js(page, "[...document.querySelectorAll('.graph-node')].map((el) => el.id)")
+    total = len(_tasks())
+    wait_for(lambda: 0 < len(ids()) < total, "the first window of nodes")
+    first = ids()
+    chosen = first[1]
+    page("click", f"#{chosen}")
+    wait_for(lambda: _in_page(page, f"drawer-{chosen.removeprefix('node-')}"), "the chosen node's drawer")
+    page("press", "Escape")
+    _js(page, "document.querySelector('.graph-view').scrollLeft = document.querySelector('.graph-view').scrollWidth")
+    assert _js(page, "document.querySelector('.graph-view').scrollLeft") > 0
+    wait_for(lambda: ids() and ids()[0] != first[0], "the far nodes")
+    assert first[0] not in ids()
+    # The selected node stays drawn wherever the scroll leaves it, and scrolling back redraws the near ones.
+    assert chosen in ids()
+    _js(page, "document.querySelector('.graph-view').scrollLeft = 0")
+    wait_for(lambda: first[0] in ids(), "the near nodes again")

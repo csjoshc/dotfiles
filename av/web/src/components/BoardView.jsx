@@ -5,7 +5,7 @@
 // welcome line on a board with no task yet, a warning for each shown repo the board cannot read,
 // and a no-match line when the filter leaves nothing, with its totals and a press that clears the
 // filter. Finished and idle epics start folded; each lane's fold is kept in localStorage.
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { actNow, runAction } from "../actions.js";
 import { severalRepos, shortId } from "../state/names.js";
@@ -18,6 +18,8 @@ import "./BoardCards.css";
 import "./BoardChrome.css";
 
 const EMPTY_CHAIN = { needs: new Set(), dependents: new Set() };
+// The columns' names, as the heads draw them (Lane.jsx): the phone picker's words.
+const COL_NAMES = { todo: "To do", working: "Working", needs_you: "Needs you", in_review: "In review", done: "Done" };
 // The loose lane when no task is loose: it is drawn even empty, so the columns and the add button
 // stand on an empty board too.
 const LOOSE = { key: NONE, title: "No epic", done: 0, total: 0, fraction: 0, tasks: [] };
@@ -132,6 +134,43 @@ function BulkFoot({ state, dispatch, foot }) {
   return foot ? createPortal(bar, foot) : bar;
 }
 
+// At a phone's width the columns stack (BoardView.css): this picker brings the chosen one to
+// the top of the stack, and a selection stepping to another column follows it there.
+function scrollColumnTo(canvas, key) {
+  // A folded lane's columns are hidden: bring the first open lane's column to the top instead.
+  const shown = canvas.current?.querySelector(`.lane-cols:not([hidden]) .col-wrap[data-col="${key}"]`);
+  (shown ?? canvas.current?.querySelector(`.col-wrap[data-col="${key}"]`))?.scrollIntoView({ block: "start" });
+}
+
+function PhoneColumnPicker({ heads, selected, onPick }) {
+  const [chosen, setChosen] = useState("todo");
+  const selectedColumn = selected?.column;
+  useEffect(() => {
+    if (selectedColumn) setChosen(selectedColumn);
+  }, [selectedColumn]);
+  const choose = (key) => {
+    setChosen(key);
+    onPick(key);
+  };
+  return (
+    <div className="board-phone-picker">
+      <label htmlFor="board-column-picker">Column</label>
+      <select
+        id="board-column-picker"
+        className="board-column-select"
+        value={chosen}
+        onChange={(event) => choose(event.target.value)}
+      >
+        {heads.map(({ key, count }) => (
+          <option key={key} value={key}>
+            {COL_NAMES[key] ?? key} ({count})
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 export function BoardView({ state, dispatch, tasks, now, foot = null }) {
   const canvas = useRef(null);
   // The scroller the virtual columns render against: the board view's own element.
@@ -192,6 +231,7 @@ export function BoardView({ state, dispatch, tasks, now, foot = null }) {
   const { opened, fold } = useFolds(state.folds, dispatch, busy, filtering ? JSON.stringify([query, filters]) : "");
   // The lanes whose Done is unfolded, by lane key ("" the ungrouped board's).
   const [doneOpen, setDoneOpen] = useState(() => new Set());
+  const pickColumn = (key) => scrollColumnTo(canvas, key);
   const flipDone = (key) =>
     setDoneOpen((was) => {
       const next = new Set(was);
@@ -240,6 +280,7 @@ export function BoardView({ state, dispatch, tasks, now, foot = null }) {
       ref={canvas}
       style={{ "--lane-cols": template }}
     >
+      <PhoneColumnPicker heads={heads} selected={selectedTask} onPick={pickColumn} />
       {unread.length > 0 && (
         <div id="board-unread" className="board-unread" role="alert">
           {unread.map(({ key, name, error }) => (

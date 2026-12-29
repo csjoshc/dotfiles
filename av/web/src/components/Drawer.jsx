@@ -17,7 +17,7 @@ import { ActivityFeed, feedEntries } from "./ActivityFeed.jsx";
 import { DrawerFields } from "./DrawerFields.jsx";
 import { DrawerHead, MissingDrawerHead } from "./DrawerHead.jsx";
 import { DrawerDescription, DrawerEmpties, DrawerHistory, DrawerTicket } from "./DrawerParts.jsx";
-import { PermissionCard } from "./PermissionCard.jsx";
+import { DeniedNotice, PermissionCard } from "./PermissionCard.jsx";
 import { ReplyBox, useQuietReply } from "./ReplyBox.jsx";
 import "./Drawer.css";
 
@@ -59,6 +59,16 @@ function HandedChip({ task, root }) {
         </button>
       )}
     </div>
+  );
+}
+
+// The open permission request, and the one this turn denied unshown beside it.
+function PermissionSection({ root, task, ...part }) {
+  return (
+    <section id={`${root}-permission`} aria-live="polite">
+      {task.request && <PermissionCard key={task.uid} state={part.state} dispatch={part.dispatch} task={task} chord={part.chord} />}
+      {task.denied && <DeniedNotice task={task} />}
+    </section>
   );
 }
 
@@ -256,9 +266,7 @@ export function Drawer({ state, dispatch, tasks, now }) {
         <section id={`${root}-actions`} className="drawer-actions">
           <ActionBar {...part} />
         </section>
-        <section id={`${root}-permission`} aria-live="polite">
-          {task.request && <PermissionCard key={task.uid} {...part} />}
-        </section>
+        <PermissionSection {...part} root={root} />
         {!quiet.description && <DrawerDescription root={root} data={data} failed={failed} onRetry={fetchDetail} />}
         {(data ? Boolean(data.ticket) : task.ticket) && (
           <DrawerTicket root={root} data={data} failed={failed} doc={doc} onOpenDoc={openDoc} onRetry={fetchDetail} />

@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 
 from avlib import runs, sweep
 from avlib.acp import harnesses
@@ -24,9 +26,60 @@ CANCEL_REASON = "Cancelled from the board"
 # The close reasons a merged pull writes (the sweep's merged rule, todo's sync): the durable record
 # that a done task merged, where the shaped pull may no longer be listed.
 _MERGED_CLOSE = re.compile(r"(?:PR #[1-9][0-9]* merged|Merged pull request #[1-9][0-9]*)")
-# How many days the board keeps a closed task before its history is trimmed away (`inputs.trim_closed`).
+# How many days the board keeps a closed task before its history is trimmed away (`trim_closed`).
 # `views.DONE_DAYS` is the same window the client folds its Done column by.
 DONE_DAYS = 7
+
+
+def _closed_before(issue: dict, cutoff: datetime) -> bool:
+    """Whether `issue` is closed and was closed before `cutoff`. One closed with no date is kept:
+    nothing says it is old, and dropping it would hide a task the tracker still holds."""
+    if issue.get("status") in sweep.LIVE:
+        return False
+    try:
+        closed = datetime.fromisoformat(str(issue.get("closed_at") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if closed.tzinfo is None:
+        closed = closed.replace(tzinfo=UTC)
+    return closed < cutoff
+
+
+def trim_closed(data: dict, now: datetime | None = None, days: int = DONE_DAYS) -> dict:
+    """The shaped `data` with the closed beads older than `days` dropped, and every lookup that names
+    a bead filtered with them, so a card cannot point at a task the payload no longer holds. Open
+    beads, and closed ones inside the window, keep their objects and values. Nothing to trim returns
+    `data` itself, so a caller can run this on every read without copying a board it keeps whole."""
+    cutoff = (now or datetime.now(UTC)) - timedelta(days=days)
+    keep = {i["id"] for i in data["issues"] if not _closed_before(i, cutoff)}
+    if len(keep) == len(data["issues"]):
+        return data
+
+    def only(mapping: dict) -> dict:
+        return {key: value for key, value in mapping.items() if key in keep}
+
+    def links(mapping: dict) -> dict:
+        return {key: [each for each in linked if each in keep] for key, linked in mapping.items() if key in keep}
+
+    return {
+        **data,
+        "issues": [i for i in data["issues"] if i["id"] in keep],
+        "by_id": only(data["by_id"]),
+        "children": links(data["children"]),
+        # A kept child of a trimmed parent loses the link, so no lookup names a bead the payload dropped.
+        "parents": {key: value for key, value in data["parents"].items() if key in keep and value in keep},
+        "prerequisites": links(data["prerequisites"]),
+        "dependents": links(data["dependents"]),
+        "blocked": links(data["blocked"]),
+        "runs": only(data["runs"]),
+        "agents": only(data["agents"]),
+        "delivery": only(data.get("delivery", {})),
+        "reviews": only(data["reviews"]),
+        "pulls": only(data["pulls"]),
+        "layers": only(data["layers"]),
+        "edges": [edge for edge in data["edges"] if edge[0] in keep and edge[1] in keep],
+        "findings": [f for f in data["findings"] if not f.get("bead") or f["bead"] in keep],
+    }
 
 
 def run_record(i: dict) -> dict | None:
@@ -51,6 +104,38 @@ def harness(i: dict) -> str:
     meta = i.get("metadata")
     named = meta.get(runs.HARNESS) if isinstance(meta, dict) else None
     return runs.current_harness(named) if isinstance(named, str) and named else DEFAULT_HARNESS
+
+
+# The prompt a copied command hands the TUI when the hand-off cut a turn.
+CONTINUE_TEXT = "Continue where you left off."
+# A session id an attach command may name: the ids the harnesses give (UUIDs, `thread-...`), never a word a shell reads.
+_SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
+
+
+def attach_command(run: runs.Run, row: harnesses.Harness, prompt: str = "") -> str:
+    """The command that takes the task's session up in a terminal: into the worktree, quoted for a POSIX shell,
+    then the row's resume command, in a subshell. "" when the session id is not one a shell would read as one word.
+    A row's `{prompt}` word takes `prompt`, quoted as one shell word, and is left out when there is none."""
+    if not _SESSION_ID.fullmatch(run.session):
+        return ""
+    resume = " ".join(
+        shlex.quote(run.session if word == "{session}" else prompt if word == "{prompt}" else word)
+        for word in row.resume or ()
+        if word != "{prompt}" or prompt
+    )
+    return "(cd '" + run.worktree.replace("'", "'\\''") + "' && " + resume + ")"
+
+
+def handoff_command(issue: dict) -> str:
+    """The attach command of a handed-off task, as its card shows it inline so it can be copied again
+    without another hand-off: "" when the task has no run, session or resume command to build it from."""
+    run = runs.read(issue)
+    if run is None or not run.session:
+        return ""
+    row = harnesses.HARNESSES.get(run.harness or harness(issue))
+    if row is None:
+        return ""
+    return attach_command(run, row, CONTINUE_TEXT if runs.marker(issue) == runs.CUT else "")
 
 
 def shape(exported: str, ready: str) -> dict:
@@ -333,8 +418,8 @@ ACTIONS = {
     "terminal": (
         "Copy attach command",
         "Copies the command that continues this conversation in the agent's own TUI, in its worktree: paste it in "
-        "any terminal. The board lets go of the conversation first, so only that terminal writes it, and the task "
-        "shows Handed to a terminal until Resume takes it back.",
+        "any terminal. Once it is on the clipboard the board lets go of the conversation, so only that terminal "
+        "writes it, and the task shows Handed to a terminal until Resume takes it back.",
     ),
     "stop": ("Stop", "Interrupts the agent's turn and ends it. The worktree, branch and any PR stay. The task shows Stopped."),
     "resume": (

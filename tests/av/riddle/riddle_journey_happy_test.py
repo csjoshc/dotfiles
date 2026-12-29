@@ -361,3 +361,15 @@ def test_a_note_edited_on_disk_moves_a_conversations_card_then_says_its_words_ar
     assert (back["states"], back["buttons"]) == ([], ON_A_PASSAGE) and owner.marked(riddle, one, BINARY)
     assert riddle.js("window.neverReloaded") is True
 
+
+def test_opening_a_note_prunes_drafts_of_notes_av_no_longer_keeps(riddle):
+    # browser reason: a reload of a riddle page against the caps' note registry
+    owner.start(riddle)
+    owner.write(riddle, "keep this draft")
+    riddle.wait('JSON.parse(localStorage.getItem(riddlePage.key) ?? "{}").text === "keep this draft"', "the draft to be kept")
+    riddle.js('localStorage.setItem("av-riddle:note:/gone.md", JSON.stringify({ drafts: [], text: "orphan" }))')
+    riddle.page("reload")
+    owner.settle(riddle)
+    assert riddle.js('localStorage.getItem("av-riddle:note:/gone.md")') is None
+    assert owner.typed(riddle) == "keep this draft"
+

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import { view } from "../test-views.js";
 import { GUARD } from "./guard.js";
-import { PermissionCard, SHOWN_CAP } from "./PermissionCard.jsx";
+import { DeniedNotice, PermissionCard, SHOWN_CAP } from "./PermissionCard.jsx";
 
 const state = { pending: {} };
 const deny = { verb: "deny", label: "Deny" };
@@ -12,6 +12,21 @@ const request = { id: 1001, wants: "Run a command", asked_at: "2026-12-05T13:00:
 function taskWith(shown, actions = [allow, deny], extra = {}) {
   return view("r1/north-7", { actions, request: { ...request, shown, ...extra } });
 }
+
+describe("DeniedNotice", () => {
+  it("draws what asked and why it could not be shown, with nothing to answer", () => {
+    const denied = {
+      title: "Look at it",
+      reason: "its content holds a block of type image, which the board cannot draw as text",
+      at: "2026-12-05T13:00:00Z",
+    };
+    render(<DeniedNotice task={view("r1/north-7", { denied })} />);
+    expect(screen.getByText("The agent asked: Look at it.")).toBeVisible();
+    expect(screen.getByText(/Denied unshown: its content holds/)).toBeVisible();
+    expect(screen.queryAllByRole("button")).toEqual([]);
+    expect(document.querySelector("time").dateTime).toBe("2026-12-05T13:00:00.000Z");
+  });
+});
 
 describe("PermissionCard", () => {
   it.each([

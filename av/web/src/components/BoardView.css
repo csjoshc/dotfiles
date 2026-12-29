@@ -309,3 +309,48 @@
   font-size: var(--type-small);
   font-weight: var(--quiet-weight);
 }
+/* The phone column picker: wider windows show every column and no picker. */
+.board-phone-picker {
+  display: none;
+}
+.board-column-select {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-1);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--type-small);
+  cursor: pointer;
+}
+/* A phone's width: the columns stack under the picker that brings one to the top, and the grouped
+   heads row (the same choices, drawn wide) gives its place to the picker. */
+@media (max-width: 45rem) {
+  /* The sticky picker takes the top of the view: a column scrolled to the top keeps its head clear of it. */
+  .board-view {
+    scroll-padding-top: calc(var(--space-4) + 3.25rem);
+  }
+  .board-phone-picker {
+    position: sticky;
+    top: calc(-1 * var(--space-4));
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) 0;
+    background: var(--bg);
+    color: var(--fg-soft);
+    font-size: var(--type-small);
+    font-weight: 600;
+  }
+  .col-heads {
+    display: none;
+  }
+  .lane-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .col-head.rail {
+    writing-mode: horizontal-tb;
+    justify-self: start;
+  }
+}

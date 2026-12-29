@@ -11,7 +11,7 @@
 // columns top-aligned and the view at its top; one that shows whole at AUTO_SCALE or more is drawn
 // that much smaller instead. "Fit to view" (the store's `graphFit`) draws it as small as it takes, down to
 // MIN_SCALE.
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { layout, ROOMY, wide, withoutDone } from "../state/graph.js";
 import { shortId } from "../state/names.js";
 import { openDrawer, select, setGraphDone, setGraphFit, setGraphWidth } from "../state/store.js";
@@ -30,6 +30,9 @@ const SECTION_GAP = 32; // between the linked columns and the unlinked rows
 const AUTO_SCALE = 0.8;
 // The smallest scale "Fit to view" draws at: an overview, its words read again with the fit off.
 const MIN_SCALE = 0.35;
+// Canvas units past the scrolled viewport a node still draws in: enough that a scroll through a
+// large graph does not show the canvas filling in behind the reader's eye.
+const OVERSCAN = 480;
 
 /**
  * Each node's box and the canvas that holds them, for the size the view has, with the nodes in
@@ -170,9 +173,103 @@ function notice(state, all, tasks) {
   return "";
 }
 
+// The tasks drawn, with the done ones folded out unless asked for, and how many each hides.
+function shownTasks(all, graphDone) {
+  return graphDone ? { tasks: all, folded: new Map() } : withoutDone(all);
+}
+
+// Each node's description, by uid: what it waits on and what waits on it, by id.
+function saidMap(tasks, folded) {
+  const waits = new Map(tasks.map((task) => [task.uid, []]));
+  const waiters = new Map(tasks.map((task) => [task.uid, []]));
+  for (const task of tasks) {
+    for (const need of task.needs ?? []) {
+      if (waits.has(need)) {
+        waits.get(task.uid).push(need);
+        waiters.get(need).push(task.uid);
+      }
+    }
+  }
+  const ids = new Map(tasks.map((task) => [task.uid, task.id]));
+  return new Map(
+    tasks.map((task) => {
+      const on = waits.get(task.uid).map((need) => ids.get(need));
+      const by = waiters.get(task.uid).map((who) => ids.get(who));
+      const parts = [];
+      if (on.length) parts.push(`waits on ${on.join(", ")}`);
+      if (by.length) parts.push(`${by.join(", ")} ${by.length > 1 ? "wait" : "waits"} on it`);
+      const hidden = folded.get(task.uid);
+      if (hidden) parts.push(`${hidden} done ${hidden > 1 ? "prerequisites" : "prerequisite"} hidden`);
+      return [task.uid, parts.join("; ")];
+    }),
+  );
+}
+
+// The nodes the scrolled viewport (in canvas units, at its scale) holds, with overscan, plus any
+// `always` holds: the selection and the drawer's task stay drawn wherever the scroll leaves them.
+// An unmeasured view (the unit tests' stand-in) holds every node, as it did before windowing.
+function windowed(ordered, at, view, always) {
+  const all = new Set(ordered.map((node) => node.task.uid));
+  if (!view.width || !view.height) return { nodes: ordered, uids: all };
+  const scale = Math.max(view.scale, 0.01);
+  const left = view.x / scale - OVERSCAN;
+  const right = (view.x + view.width) / scale + OVERSCAN;
+  const top = view.y / scale - OVERSCAN;
+  const bottom = (view.y + view.height) / scale + OVERSCAN;
+  const nodes = ordered.filter((node) => {
+    const where = at.get(node.task.uid);
+    return always.has(node.task.uid) || (where.x < right && where.x + where.w > left && where.y + NODE_H > top && where.y < bottom);
+  });
+  return { nodes, uids: new Set(nodes.map((node) => node.task.uid)) };
+}
+
+// The edges with an end still drawn, the spotlight's last so they lie on top.
+function visibleEdges(edges, spot, uids) {
+  return edges
+    .filter((edge) => uids.has(edge.from) || uids.has(edge.to))
+    .map((edge) => ({ ...edge, on: spot === edge.from || spot === edge.to }))
+    .sort((a, b) => a.on - b.on);
+}
+
+const GraphNode = memo(function GraphNode({ node, where, dim, selected, said, hidden, several, onOpen, onFocus }) {
+  const task = node.task;
+  return (
+    <button
+      type="button"
+      id={`node-${task.short}`}
+      className={dim ? "graph-node graph-dim" : "graph-node"}
+      data-state={task.state}
+      aria-pressed={selected}
+      aria-describedby={said ? `waits-${task.short}` : undefined}
+      style={{ left: where.x, top: where.y, width: where.w, height: NODE_H }}
+      title={task.title}
+      onClick={() => onOpen(task.uid)}
+      onFocus={(event) => onFocus(task.uid, event)}
+    >
+      <span className="graph-line">
+        <code className="graph-id">{shortId(task, several)}</code>
+        {hidden !== undefined && (
+          <span className="graph-folded" aria-hidden="true">
+            +{hidden} done
+          </span>
+        )}
+      </span>
+      <span className="graph-title">{task.title}</span>
+      <span className="graph-state">{task.label}</span>
+      {said && (
+        <span id={`waits-${task.short}`} className="graph-waits" hidden>
+          {said}
+        </span>
+      )}
+    </button>
+  );
+});
+
 export function GraphView({ state, dispatch, tasks: all }) {
   const box = useRef(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const [scroll, setScroll] = useState({ x: 0, y: 0 });
+  const [focused, setFocused] = useState(null);
   useEffect(() => {
     const element = box.current;
     if (!element) return undefined;
@@ -196,13 +293,16 @@ export function GraphView({ state, dispatch, tasks: all }) {
   }, [dispatch]);
 
   const selected = state.selected;
-  const done = all.filter((task) => task.column === "done").length;
-  const { tasks, folded } = state.graphDone ? { tasks: all, folded: new Map() } : withoutDone(all);
+  const done = useMemo(() => all.filter((task) => task.column === "done").length, [all]);
+  const { tasks, folded } = useMemo(() => shownTasks(all, state.graphDone), [all, state.graphDone]);
   const note = notice(state, all, tasks);
-  const several = new Set(tasks.map((task) => task.repo)).size > 1;
-  const placed = layout(tasks);
+  const several = useMemo(() => new Set(tasks.map((task) => task.repo)).size > 1, [tasks]);
+  const placed = useMemo(() => layout(tasks), [tasks]);
   const fit = state.graphFit;
-  const { at, canvas, vertical, head, ordered, scale } = places(placed, size.width, size.height, fit);
+  const { at, canvas, vertical, head, ordered, scale } = useMemo(
+    () => places(placed, size.width, size.height, fit),
+    [placed, size.width, size.height, fit],
+  );
   // On entry, and when the switches change what draws, the view scrolls to its top and across to
   // the first node Tab reaches: the top of the first column.
   const first = useRef(null);
@@ -217,42 +317,28 @@ export function GraphView({ state, dispatch, tasks: all }) {
   // The spotlight is the drawer's task while it shows: a selection the filter hides, or one whose
   // drawer has closed, lights and dims nothing.
   const spot = state.drawer && at.has(state.drawer.uid) ? state.drawer.uid : null;
-  const edges = placed.edges
-    .map((edge) => ({ ...edge, on: spot === edge.from || spot === edge.to }))
-    .sort((a, b) => a.on - b.on); // a selected node's edges draw last: on top
-  const open = (uid) => () => {
-    dispatch(select(uid));
-    dispatch(openDrawer(uid));
-  };
+  // The focused node stays drawn too: windowing it away would drop the focus to the body.
+  const always = useMemo(() => new Set([selected, spot, focused].filter(Boolean)), [selected, spot, focused]);
+  const visible = useMemo(
+    () => windowed(ordered, at, { width: size.width, height: size.height, scale, x: scroll.x, y: scroll.y }, always),
+    [ordered, at, size.width, size.height, scale, scroll, always],
+  );
+  const edges = useMemo(() => visibleEdges(placed.edges, spot, visible.uids), [placed.edges, spot, visible.uids]);
+  const open = useCallback(
+    (uid) => {
+      dispatch(select(uid));
+      dispatch(openDrawer(uid));
+    },
+    [dispatch],
+  );
   // The browser scrolls to a node taking focus only when it is wholly out of view, so a focused
   // one asks for the nearest edge itself, to be seen whole at any width.
-  const shown = (event) => {
+  const shown = useCallback((uid, event) => {
+    setFocused(uid);
     event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
-  };
-  const shorts = new Map(tasks.map((task) => [task.uid, task.short]));
-
-  // Each node's description says what it waits on and what waits on it, by id.
-  const waits = new Map(tasks.map((task) => [task.uid, []]));
-  const waiters = new Map(tasks.map((task) => [task.uid, []]));
-  for (const task of tasks) {
-    for (const need of task.needs ?? []) {
-      if (waits.has(need)) {
-        waits.get(task.uid).push(need);
-        waiters.get(need).push(task.uid);
-      }
-    }
-  }
-  const ids = new Map(tasks.map((task) => [task.uid, task.id]));
-  const tell = (uid) => {
-    const on = waits.get(uid).map((need) => ids.get(need));
-    const by = waiters.get(uid).map((who) => ids.get(who));
-    const parts = [];
-    if (on.length) parts.push(`waits on ${on.join(", ")}`);
-    if (by.length) parts.push(`${by.join(", ")} ${by.length > 1 ? "wait" : "waits"} on it`);
-    const hidden = folded.get(uid);
-    if (hidden) parts.push(`${hidden} done ${hidden > 1 ? "prerequisites" : "prerequisite"} hidden`);
-    return parts.join("; ");
-  };
+  }, []);
+  const shorts = useMemo(() => new Map(tasks.map((task) => [task.uid, task.short])), [tasks]);
+  const saidBy = useMemo(() => saidMap(tasks, folded), [tasks, folded]);
 
   return (
     <div className="graph-wrap">
@@ -280,7 +366,11 @@ export function GraphView({ state, dispatch, tasks: all }) {
           </label>
         )}
       </div>
-      <div className="graph-view" ref={box}>
+      <div
+        className="graph-view"
+        ref={box}
+        onScroll={(event) => setScroll({ x: event.currentTarget.scrollLeft, y: event.currentTarget.scrollTop })}
+      >
         {note === "empty" && (
           <p id="graph-empty" className="board-state">
             No task is on the board yet.
@@ -328,41 +418,20 @@ export function GraphView({ state, dispatch, tasks: all }) {
                 Not linked to another task
               </p>
             )}
-            {ordered.map((node) => {
-              const where = at.get(node.task.uid);
-              const said = tell(node.task.uid);
-              return (
-                <button
-                  key={node.task.uid}
-                  type="button"
-                  id={`node-${node.task.short}`}
-                  className={spot && spot !== node.task.uid ? "graph-node graph-dim" : "graph-node"}
-                  data-state={node.task.state}
-                  aria-pressed={selected === node.task.uid}
-                  aria-describedby={said ? `waits-${node.task.short}` : undefined}
-                  style={{ left: where.x, top: where.y, width: where.w, height: NODE_H }}
-                  title={node.task.title}
-                  onClick={open(node.task.uid)}
-                  onFocus={shown}
-                >
-                  <span className="graph-line">
-                    <code className="graph-id">{shortId(node.task, several)}</code>
-                    {folded.has(node.task.uid) && (
-                      <span className="graph-folded" aria-hidden="true">
-                        +{folded.get(node.task.uid)} done
-                      </span>
-                    )}
-                  </span>
-                  <span className="graph-title">{node.task.title}</span>
-                  <span className="graph-state">{node.task.label}</span>
-                  {said && (
-                    <span id={`waits-${node.task.short}`} className="graph-waits" hidden>
-                      {said}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+            {visible.nodes.map((node) => (
+              <GraphNode
+                key={node.task.uid}
+                node={node}
+                where={at.get(node.task.uid)}
+                dim={Boolean(spot && spot !== node.task.uid)}
+                selected={selected === node.task.uid}
+                said={saidBy.get(node.task.uid)}
+                hidden={folded.get(node.task.uid)}
+                several={several}
+                onOpen={open}
+                onFocus={shown}
+              />
+            ))}
           </div>
         </div>
       </div>
