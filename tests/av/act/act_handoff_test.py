@@ -282,3 +282,40 @@ def test_attach_checks_ownership_and_excludes_a_second_paste(tracker, host, agen
     with pytest.raises(SystemExit) as attached:
         av.main()
     assert attached.value.code == 0
+
+
+def test_resume_cannot_start_after_paste_claims_the_worktree(tracker, host, agents, monkeypatch):
+    import av
+
+    project = tracker.project
+    bead = tracker.bd.create("one task")
+    assert step(project, "start", bead).done
+    plan = handoff.clipboard(project, bead, "prepare")
+    assert handoff.clipboard(project, bead, plan["confirm"])["done"]
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(av.sys, "argv", shlex.split(plan["said"]))
+    monkeypatch.setattr(av, "api_get", lambda path: supervisor.held(project))
+
+    def launch(argv):
+        # Resume's earlier process listing saw an empty worktree.
+        answer = step(project, "resume", bead)
+        assert not answer.done and "terminal" in answer.said
+        return 0
+
+    monkeypatch.setattr(av.subprocess, "call", launch)
+    with pytest.raises(SystemExit) as attached:
+        av.main()
+    assert attached.value.code == 0
+    assert step(project, "resume", bead).done
+
+
+def test_confirmation_refuses_another_writer(tracker, host, agents):
+    project = tracker.project
+    bead = tracker.bd.create("one task")
+    assert step(project, "start", bead).done
+    plan = handoff.clipboard(project, bead, "prepare")
+    host.users[str(project / ".worktrees" / bead)] = [("codex", 99999)]
+    with pytest.raises(handoff.Refused, match="another"):
+        handoff.clipboard(project, bead, plan["confirm"])
+    assert supervisor.holds(meta(tracker, bead)["av_session"])
+    assert "av_terminal" not in meta(tracker, bead)

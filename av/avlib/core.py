@@ -19,6 +19,8 @@ import secrets
 import socket
 import subprocess
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -263,6 +265,20 @@ def read_pid() -> int | None:
 def record_pid(pid: int) -> None:
     """Write `pid` to server.pid whole: a reader sees the old pid or the new one, never part of one."""
     atomic.write(pidfile(), f"{pid}\n")
+
+
+@contextmanager
+def claim_worktree(worktree: Path) -> Iterator[int]:
+    """Exclude terminal pastes through agent registration, and agent starts while pasted."""
+    fd = os.open(worktree, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as busy:
+            raise BlockingIOError("a terminal or agent is taking this worktree") from busy
+        yield fd
+    finally:
+        os.close(fd)
 
 
 def claim_server() -> bool:
