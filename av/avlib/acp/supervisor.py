@@ -169,10 +169,12 @@ def _open(spec: AgentSpec) -> Agent | Refusal:
             return Refusal(f"an agent already runs {spec.bead}")
         _OPENING.add(key)
     try:
-        process = _spawn(row, Path(spec.worktree))
-        agent = Agent(spec, process)
-        with _TABLE:
-            _TASKS[key] = agent
+        # A paste checks held() under this lock. Publish the agent before unlocking.
+        with core.claim_worktree(Path(spec.worktree)):
+            process = _spawn(row, Path(spec.worktree))
+            agent = Agent(spec, process)
+            with _TABLE:
+                _TASKS[key] = agent
     except OSError as e:
         return Refusal(f"{spec.harness} could not start: {e.strerror or e}")
     finally:

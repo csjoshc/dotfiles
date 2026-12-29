@@ -742,8 +742,6 @@ def cmd_tb(args: argparse.Namespace) -> None:
 
 
 def _tb_attach(args: argparse.Namespace) -> None:
-    import fcntl
-
     from avlib.act.handoff import pasted_command, still_handed
 
     project = Path(args.project).resolve()
@@ -752,17 +750,12 @@ def _tb_attach(args: argparse.Namespace) -> None:
         if not ready:
             die("Handoff unavailable. Check the board and retry Copy attach command.")
         worktree, command = ready
-        # Be visible to Resume before the final check. Hold the lock throughout the terminal.
-        lock = os.open(worktree, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with core.claim_worktree(worktree) as lock:
             os.fchdir(lock)
-            agents = api_get("/api/tasks?" + urllib.parse.urlencode({"project": str(project)}))
+            agents = checked(api_get("/api/tasks?" + urllib.parse.urlencode({"project": str(project)})))
             if args.id in agents or not still_handed(project, args.id, args.ticket):
                 die("The session changed. Check the board before attaching.")
             raise SystemExit(subprocess.call(["/bin/sh", "-c", command]))
-        finally:
-            os.close(lock)
     except (OSError, ValueError, RuntimeError) as error:
         die(f"Cannot attach. Check the board and retry Copy attach command ({error}).")
 

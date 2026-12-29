@@ -278,10 +278,22 @@ def _no_owner():
     return None
 
 
+def _check_writers(run: runs.Run, owner) -> None:
+    users = procs.users(Path(run.worktree))
+    if isinstance(users, str):
+        raise Refused(f"Cannot check for another writer: {users}")
+    agent = owner()
+    pid = agent.process.pid if agent else None
+    for user in procs.blockers(users):
+        if user[1] != pid and pid not in (getattr(user, "leaders", None) or ()):
+            raise Refused("Quit the other session first: another writer is in the worktree.")
+
+
 def _confirm(project, issue, run, at, owner):
     restored = bring_back(project, run)
     if isinstance(restored, Answer):
         raise Refused(restored.said)
+    _check_writers(run, owner)
     cut = (supervisor.status(run.session) or {}).get("status") in _TURN
     stopped = _record_then_release(project, issue, run, cut, at=at, owner=owner)
     return {"done": stopped is None, "said": stopped.said if stopped else ""}
