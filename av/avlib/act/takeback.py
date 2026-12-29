@@ -123,6 +123,9 @@ def _take_back(project: Path, bead: str, changed: Callable[[Path], None]) -> Non
         if found is None or procs.users(Path(found[1].worktree)) != []:
             return
         issue, run = found
+        # An attached marker can outlive its session or the host boot.
+        if handoff.released_group(issue) is None:
+            return
         settled = (str(project), bead, runs.marks(issue).get(runs.HANDOFF_AT, ""))
         with _LOCK:
             if settled in _SETTLED:

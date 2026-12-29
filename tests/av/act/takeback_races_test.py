@@ -354,6 +354,24 @@ def test_unrelated_release_cannot_identify_a_terminal(tracker, host, monkeypatch
     assert meta(tracker, bead)["av_terminal"] == "copied"
 
 
+@pytest.mark.parametrize("change", ["reboot", "missing", "new-run"])
+def test_attached_handoff_rechecks_release_before_automatic_resume(tracker, host, resumes, monkeypatch, change):
+    bead, _ = handed(tracker, host, "attached")
+    snapshot = read(tracker)
+    record = tracker.bd.beads[bead]["metadata"]
+    if change == "reboot":
+        monkeypatch.setattr(handoff, "_boot", lambda: "boot-b")
+    elif change == "missing":
+        del record[runs.RELEASED]
+    else:
+        record["av_session"] = "replacement"
+    with finished():
+        look(tracker, snapshot)
+    assert resumes == [] and meta(tracker, bead)[runs.TERMINAL] == runs.ATTACHED
+    assert step(tracker.project, "resume", bead).done
+    assert runs.TERMINAL not in meta(tracker, bead)
+
+
 def test_open_cannot_replace_a_copy_in_progress(tracker, host):
     bead = tracker.bd.create("one task")
     assert step(tracker.project, "start", bead).done

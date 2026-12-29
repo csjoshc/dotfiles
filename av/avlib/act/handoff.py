@@ -52,7 +52,8 @@ def _boot() -> str:
         return ""
 
 
-def _released(issue: dict) -> int | None:
+def released_group(issue: dict) -> int | None:
+    """Zero means no agent was released. None means automatic recovery is unsafe."""
     run = runs.read(issue)
     at = runs.marks(issue).get(runs.HANDOFF_AT)
     if not run or not at or not _boot():
@@ -65,7 +66,7 @@ def _released(issue: dict) -> int | None:
 
 def pasted(issue: dict, users: list[tuple[str, int]]) -> bool:
     """Unknown release history cannot distinguish a terminal from a surviving child."""
-    agent = _released(issue)
+    agent = released_group(issue)
     if agent is None:
         return False
     return any(not isinstance(user, procs.Process) or (user.leaders is not None and agent not in user.leaders) for user in users)
