@@ -117,6 +117,11 @@ def _released_identity(session: str, worktree: str | None = None) -> tuple[str, 
     return procs.identity(user), user.leaders
 
 
+def forget_released(project: Path, bead: str) -> None:
+    """Forget this process's released-agent entry for `bead`, as its kept identity was forgotten."""
+    _RELEASED.pop((str(project), bead), None)
+
+
 def _kept_identity(project: Path, bead: str, identity: str, leaders: tuple[int, int] | None) -> None:
     """Keep who a hand-off released on the bead, beside its marker and time, so a restarted server
     can still tell that agent's leftovers from a terminal. A failure changes nothing the press did:
@@ -187,7 +192,7 @@ def reclaim(project: Path, issue: dict, data: dict, press: Press) -> Answer:
         return Answer(False, "Nothing was reclaimed: a process still works in its worktree; quit it there first.")
     if refused := runs.forget(project, bead, list(runs.HANDOFF_KEYS)):
         return Answer(False, f"Its hand-off could not be forgotten ({refused.said}), so it stays handed to a terminal.")
-    _RELEASED.pop((str(project), bead), None)
+    forget_released(project, bead)
     return Answer(True, f"The hand-off on {bead} was reclaimed: the board holds it again.")
 
 
@@ -218,7 +223,7 @@ def _record_then_release(project: Path, issue: dict, run: runs.Run, cut: bool, w
         # The task would read handed with its agent still running: two writers on one session.
         print(f"av: {bead}: its agent was not released and its hand-off could not be forgotten ({kept.said})", flush=True)
     elif written:
-        _RELEASED.pop((str(project), bead), None)
+        forget_released(project, bead)
     return Answer(False, f"Nothing was {word}: its agent was not released: {held.said}.")
 
 
