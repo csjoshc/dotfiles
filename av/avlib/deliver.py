@@ -257,6 +257,11 @@ def submit_requests(subject: str, items: list[dict[str, Any]]) -> dict[str, Any]
     An item may carry the `id` its sender made for it. One the thread has was sent before (a double
     press, a reload while the answer was on its way): it is not filed or sent again, and its entry in
     the answer is the request as it stands, so a repeat reads as a success."""
+    return send_filed(subject, file_requests(subject, items))
+
+
+def file_requests(subject: str, items: list[dict[str, Any]]) -> list[threads.Request]:
+    """Append to the journal while a caller can still protect a related write."""
     kinds.check(items)
     # One filing at a time: a second one that read the journal before this one wrote would not find the
     # ids there, and would file them again. Let go before the flush, which takes FLUSH: never both.
@@ -267,7 +272,11 @@ def submit_requests(subject: str, items: list[dict[str, Any]]) -> dict[str, Any]
             # Checked before the batch is written, so an item cannot answer an earlier item of its own batch.
             if reply_to is not None and (not isinstance(reply_to, str) or reply_to not in th.requests):
                 raise core.Refused("replyTo must name a request of this thread")
-        filed = [th.add_request(i["kind"], i["text"], i.get("args"), i.get("replyTo"), i.get("id")) for i in items]
+        return [th.add_request(i["kind"], i["text"], i.get("args"), i.get("replyTo"), i.get("id")) for i in items]
+
+
+def send_filed(subject: str, filed: list[threads.Request]) -> dict[str, Any]:
+    """Reach the session and its pages after dropping the filing locks."""
     connected = try_flush(subject)
     publish_thread(subject)
     requests = [{"id": r.id, "kind": r.kind, "status": r.status} for r in filed]

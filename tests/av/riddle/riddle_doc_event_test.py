@@ -14,13 +14,14 @@ from functools import partial
 from typing import Any
 
 import pytest
-from avlib import deliver, render
+from avlib import deliver, render, threads
 from avlib.riddle import acts
 from avlib.routes import riddle
 from riddle_acts_support import ASKS, SHOWN, riddles, stored
 from riddle_browser_support import NOTE
 from riddle_routes_test import PRESS, TURN, asked, look, rewrite
 from riddle_thoughts_support import thought
+from routes_api_app_test import listed_as_pending
 from server_support import show
 
 pytestmark = pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
@@ -329,3 +330,17 @@ def test_a_page_opened_under_another_spelling_while_a_say_is_under_way_is_told_i
     [(name, event)] = sent(opened[0])
     assert (name, event["rev"]) == ("thoughts", stored(note)[1])
 
+
+
+def test_pending_cannot_clear_the_wait_between_a_turn_and_its_journal_entry(note, its_page, servers, monkeypatch):
+    signed, _ = its_page
+    seen = []
+
+    def read_pending():
+        seen.extend(listed_as_pending(servers, path=str(note)))
+
+    with held(monkeypatch, threads.Thread, "add_request", read_pending):
+        assert asked(signed, "POST", "turn", TURN)[0] == 200
+
+    assert [request["id"] for request in seen] == [call["id"] for call in TURN["calls"]]
+    assert all(thought["waiting"] for thought in acts.show(note)["thoughts"])
