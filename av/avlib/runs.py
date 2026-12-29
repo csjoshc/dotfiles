@@ -91,6 +91,7 @@ CLEANUPS = ("merge", "cancel")
 # one key at a time, so a key an older av does not know is ignored, not overwritten.
 BLOCKER_OVERRIDE = "av_blocker_override"  # identities confirmed to share the worktree, comma-joined (procs.identity)
 HANDOFF_AT = "av_handoff_at"
+RELEASED = "av_handoff_release"
 # How long in seconds a hand-off may go unpasted before the board offers to reclaim it: a command
 # pasted within the half hour is a terminal's, and an older one was probably lost with its clipboard.
 HANDOFF_AGED = 30 * 60
@@ -205,9 +206,14 @@ def record(project: Path, bead: str, run: Run) -> Refusal | None:
     return _update(project, bead, [word for key, value in pairs for word in ("--set-metadata", f"{key}={value}")])
 
 
+def _handoff_keys(keys: list[str]) -> list[str]:
+    return [*keys, RELEASED] if TERMINAL in keys or HANDOFF_AT in keys else keys
+
+
 def forget(project: Path, bead: str, keys: list[str]) -> Refusal | None:
     """Remove `keys` from the metadata of `bead`, and nothing else. Only av's own keys (`av_`) are
     removed: what others keep there is not this module's. None when bd did it."""
+    keys = _handoff_keys(keys)
     if not keys:
         return None
     if not all(isinstance(key, str) and key.startswith("av_") for key in keys):
@@ -297,9 +303,10 @@ def attach_command(project: str, bead: str, run: Run, at: str) -> str:
     return shlex.join(["av", "tb", "attach", project, bead, attach_id(run, at)])
 
 
-def hand_off(project: Path, bead: str, at: str) -> Refusal | None:
+def hand_off(project: Path, bead: str, at: str, identity: str = "") -> Refusal | None:
     """Record that the conversation of `bead` was handed to a terminal at `at`."""
-    return mark(project, bead, HANDOFF_AT, at)
+    return _update(project, bead, ["--set-metadata", f"{HANDOFF_AT}={at}",
+                                   "--set-metadata", f"{RELEASED}={identity}"])
 
 
 def handoff_age(issue: dict, now: datetime | None = None) -> int | None:

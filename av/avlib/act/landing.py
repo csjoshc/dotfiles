@@ -461,7 +461,22 @@ def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any =
 _SENDS = ("resume", "try_again", "allow", "deny")
 
 
-def _action(project: Path, press: Press) -> Answer:
+def _action(project: Path, action: Press) -> Answer:
+    if action.verb not in ("open", "terminal", "take_back"):
+        return _dispatch(project, action)
+    return _terminal_action(project, action)
+
+
+def _terminal_action(project: Path, action: Press) -> Answer:
+    if not press.claim(project, action.bead, "terminal"):
+        raise Refused("Another handoff is in progress.")
+    try:
+        return _dispatch(project, action)
+    finally:
+        press.release(project, action.bead, "terminal")
+
+
+def _dispatch(project: Path, press: Press) -> Answer:
     issue, data = offered(project, press.bead, press.verb)
     try:
         answer = _RUN[press.verb](project, issue, data, press)

@@ -253,6 +253,7 @@ class Host:
         self.users: dict[str, list[tuple[str, int]]] = {}
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("avlib.act.handoff._boot", lambda: "boot-a")
         for name in ("make", "restore", "teardown"):
             monkeypatch.setattr(runs, name, getattr(self, name))
         for name in ("start", "stop", "resume", "send", "release", "holds", "statuses", "offers"):
