@@ -324,6 +324,23 @@ def no_call(requests: list[Any]) -> None:
         raise checks.Refused("a riddle call is filed by a note's turn")
 
 
+def _file_turn(
+    note: Path, subject: str, calls: list[Any], requests: list[dict[str, Any]]
+) -> tuple[dict[str, Any], list[threads.Request]]:
+    write = acts.prepare_turn(note, [_asked(call) for call in calls])
+    with store.locked(note):
+        shown = write()
+        entries = deliver.file_requests(subject, requests)
+        # Pending may have cleared a wait after a failed append. Retrying files the same id.
+        cleared = acts.not_waiting(shown)
+        if any(entry.id in cleared and entry.status not in threads.DONE for entry in entries):
+            _, changed = _reconcile(note)
+            if changed:
+                # Every id is present, so the same turn returns the repaired view without rendering again.
+                shown = write()
+        return shown, entries
+
+
 def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:
     """`POST /p/<signed>/turn`: the owner's calls on the page's note, `{"calls": [...]}`, filed once.
 
@@ -345,11 +362,7 @@ def turn(row: str, body: dict[str, Any]) -> dict[str, Any]:
     requests = [_request(call) for call in body["calls"]]
     kinds.check(requests)
     try:
-        write = acts.prepare_turn(note, [_asked(call) for call in body["calls"]])
-        # Pending must never see a new wait before its request reaches the journal.
-        with store.locked(note):
-            shown = write()
-            entries = deliver.file_requests(subject, requests)
+        shown, entries = _file_turn(note, subject, body["calls"], requests)
         filed = deliver.send_filed(subject, entries)
         # Delivery's receipt predates the flush, so read the status after posting.
         now = threads.Thread(subject).requests

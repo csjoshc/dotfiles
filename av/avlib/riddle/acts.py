@@ -344,8 +344,8 @@ def reconciled(data: dict[str, Any], unfinished: Iterable[str]) -> dict[str, Any
     return data
 
 
-def _settled(data: dict[str, Any]) -> set[str]:
-    # After reconciliation, a live request without a wait was answered or declined before the journal closed.
+def not_waiting(data: dict[str, Any]) -> set[str]:
+    """Request ids without a wait. Before reconciliation these can include a lost wait."""
     return {
         message["request"]
         for thought in data["thoughts"]
@@ -366,7 +366,7 @@ def reconcile(note: Path, unfinished: Iterable[str]) -> tuple[bool, set[str]]:
         return False, set()
     before = store.revision(note)
     data, rev = store.write(note, lambda held: reconciled(_kept(note, held), unfinished))
-    return rev != before, _settled(data)
+    return rev != before, not_waiting(data)
 
 
 def exported(note: Path, with_thoughts: bool) -> str:

@@ -226,6 +226,17 @@ def test_a_turn_whose_thread_is_read_back_without_its_request_is_answered_and_to
     assert [req["id"] for req in listed_as_pending(servers, path=str(note))] == [SECOND]
     assert [thought["waiting"] for thought in acts.show(note)["thoughts"]] == [False, True]
 
+    # A retry restores the lost request. Its thought must wait before the next pending read.
+    monkeypatch.setattr(deliver, "try_flush", flush)
+    deliver.respond(str(note), "done", [SECOND], None)
+    assert [req["id"] for req in listed_as_pending(servers, path=str(note))] == []
+    status, retry = asked(signed, "POST", "turn", TURN)
+    assert status == 200 and [req["status"] for req in retry["requests"]] == ["held", "done"]
+    assert [thought["waiting"] for thought in retry["thoughts"]] == [True, False]
+    assert told.queue[-1] == ("thoughts", {"thoughts": retry["thoughts"], "rev": retry["rev"]})
+    assert asked(signed, "POST", "thought", PRESS)[0] == 400
+    assert asked(signed, "POST", "thought", {**PRESS, "act": "dismiss"})[0] == 400
+
 
 
 def test_pending_repairs_lost_and_stale_waits_before_restart(note, its_page):
